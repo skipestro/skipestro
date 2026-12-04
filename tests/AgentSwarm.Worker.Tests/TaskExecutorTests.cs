@@ -113,6 +113,23 @@ public sealed class TaskExecutorTests : IDisposable
         Assert.Empty(result.Changes!);
     }
 
+    [Theory]
+    [InlineData("success", "Not logged in · Please run /login", "Not logged in · Please run /login")]
+    [InlineData("error_max_turns", null, "The session ended with 'error_max_turns'.")]
+    public async Task Failed_session_is_reported_by_its_last_words_else_by_its_subtype(string subtype, string? text, string expected)
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var final = new AgentEvent(AgentEvent.Result, SessionId: "s-1", IsError: true, Subtype: subtype, Text: text);
+        var runtime = new ScriptedRuntime(new Run([final], Commit: false, Write: false));
+        await InsertTaskAsync(db, "t1");
+
+        await Executor(db, runtime).RunAsync(Task("t1"), Ct);
+
+        var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
+        Assert.Equal(TaskOutcome.Failed, result.Outcome);
+        Assert.Equal(expected, result.Error);
+    }
+
     [Fact]
     public async Task Repository_the_worker_does_not_serve_fails_the_task()
     {

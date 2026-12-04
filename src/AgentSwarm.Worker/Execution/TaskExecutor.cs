@@ -372,6 +372,10 @@ public sealed class TaskExecutor(
         null => "The agent ended without a result.",
         { Type: AgentEvent.Error } => final.Message,
         { Type: AgentEvent.Cancelled } => "The session was cancelled.",
+
+        // What the agent said last says more than the subtype, which is 'success' even for a session that could
+        // not start (e.g. "Not logged in"); a session stopped by a limit has no text and is named by its subtype.
+        { Text: { } text } when !string.IsNullOrWhiteSpace(text) => Truncate(text.Trim()),
         _ => $"The session ended with '{final.Subtype}'.",
     };
 
