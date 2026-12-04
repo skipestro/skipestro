@@ -47,11 +47,13 @@ $env:Master__Repositories__app__BaseBranch = "main"
 dotnet run --project src/AgentSwarm.Master
 ```
 
-Tell the worker which catalog repositories it serves and how it reaches them: a deploy key with write access, or
-nothing for a remote git can reach on its own (e.g. a local path):
+Tell the worker which catalog repositories it serves and how it reaches them. The machine's SSH key in
+`Worker:SshKeyPath` serves every repository that names no key of its own; a repository's `SshKeyPath` overrides it,
+and an empty one means none, for a remote git can reach on its own (e.g. a local path):
 
 ```powershell
-$env:Worker__Repositories__app__SshKeyPath = "C:\keys\app_deploy_key"
+$env:Worker__SshKeyPath = "C:\keys\worker_key"
+$env:Worker__Repositories__app__SshKeyPath = ""   # a key of its own, none (empty), or left out for the machine's
 dotnet run --project src/AgentSwarm.Worker
 ```
 
@@ -68,8 +70,8 @@ localhost only and has no sign-in.
 ### Tasks from Forgejo
 
 The master takes tasks from Forgejo issues and opens a pull request for each. It acts as a bot user of its own:
-create one, give it write access to the repositories, create an API token for it, and give each worker a deploy
-key with write access. Then tell the master about the forge and put the repository on it:
+create one, give it write access to the repositories, create an API token for it, and give each worker's SSH key
+write access: as the key of a machine user with write access, or as a deploy key per repository. Then tell the master about the forge and put the repository on it:
 
 ```powershell
 $env:Master__Forges__forgejo__Url = "https://forgejo.example/"

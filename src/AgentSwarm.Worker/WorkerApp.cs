@@ -3,15 +3,26 @@ using AgentSwarm.Messaging;
 using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Execution;
 using AgentSwarm.Worker.Workspaces;
+using Microsoft.Extensions.Hosting.WindowsServices;
 
 namespace AgentSwarm.Worker;
 
 /// <summary>Builds the worker's host.</summary>
 public static class WorkerApp
 {
+    /// <summary>Name of the worker's Windows service.</summary>
+    public const string ServiceName = "AgentSwarm-Worker";
+
     public static IHost Build(string[] args, Action<HostApplicationBuilder>? configure = null)
     {
-        var builder = Host.CreateApplicationBuilder(args);
+        // A Windows service starts in the system folder, so as one the worker looks for its files next to itself.
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            Args = args,
+            ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null,
+        });
+        builder.Services.AddWindowsService(service => service.ServiceName = ServiceName);
+        NodeConfiguration.AddFile(builder.Configuration, Environment.GetEnvironmentVariable(NodeConfiguration.Variable));
         configure?.Invoke(builder);
 
         var section = builder.Configuration.GetSection(WorkerOptions.Section);

@@ -1,6 +1,7 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.Json;
 
-namespace AgentSwarm.Master;
+namespace AgentSwarm.Messaging;
 
 /// <summary>
 /// The configuration file of an installed node. The installer keeps it outside the program folder,

@@ -21,18 +21,38 @@ public sealed class WorkerOptions
     public string WorkspaceRoot { get; set; } = "data/workspaces";
 
     /// <summary>
+    /// Private SSH key of this machine, used for fetch and push in every repository that names no key of its
+    /// own. Its public half is added once to the forge account the worker acts as.
+    /// </summary>
+    public string? SshKeyPath { get; set; }
+
+    /// <summary>
     /// Repositories this worker serves, by the name the master's catalog gives them, with the
     /// credentials to reach them. Where to clone them from comes with each task.
     /// </summary>
     public Dictionary<string, RepositoryAccess> Repositories { get; set; } = [];
+
+    /// <summary>
+    /// The SSH key for a repository: its own if it names one, the machine's otherwise; null for none.
+    /// </summary>
+    public string? SshKeyFor(string repository)
+    {
+        if (!Repositories.TryGetValue(repository, out var access))
+        {
+            throw new InvalidOperationException($"Repository '{repository}' is not configured on this worker.");
+        }
+
+        var key = access.SshKeyPath ?? SshKeyPath;
+        return string.IsNullOrWhiteSpace(key) ? null : key;
+    }
 }
 
 /// <summary>How a worker reaches one repository.</summary>
 public sealed class RepositoryAccess
 {
     /// <summary>
-    /// Private SSH key (a deploy key with write access) used for fetch and push; empty to use
-    /// git's own configuration, e.g. for a local path.
+    /// Private SSH key (a deploy key with write access) used for fetch and push instead of the machine's;
+    /// empty to use git's own configuration, e.g. for a local path. Unset, the machine's key applies.
     /// </summary>
     public string? SshKeyPath { get; set; }
 }
@@ -42,8 +62,11 @@ public sealed class SidecarOptions
 {
     public const string Section = "Sidecar";
 
-    /// <summary>Executable that starts the sidecar.</summary>
-    public string Command { get; set; } = "uv";
+    /// <summary>
+    /// Executable that starts the sidecar: by default the one an installed sidecar puts on the PATH. A run from
+    /// the source tree goes through uv instead (appsettings.Development.json); the installer names the program.
+    /// </summary>
+    public string Command { get; set; } = "agentswarm-sidecar";
 
     // Collections start empty: configuration binding appends to a pre-filled list
     // instead of replacing it. Defaults live in appsettings.json.

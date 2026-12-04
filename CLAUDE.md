@@ -79,9 +79,14 @@ there) so they never shadow an API route. Pages derive from `LivePage`, which re
 after the first interactive render. `MasterApp` pins `ApplicationName` to the master assembly so that
 `MapStaticAssets` finds its manifest when a test host builds the app.
 
-**Installed master.** `MasterApp` runs as the Windows service `AgentSwarm-Master` when started as one (content root
-then = its own folder) and serves `GET /health`. `NodeConfiguration` adds the JSON file named by `AGENTSWARM_CONFIG`
-(the installer's settings outside the program folder) after `appsettings.json`, below environment variables.
+**Installed nodes.** `MasterApp` and `WorkerApp` run as the Windows services `AgentSwarm-Master` and
+`AgentSwarm-Worker` when started as one (content root then = their own folder); the master serves `GET /health`.
+`NodeConfiguration` (in Messaging) adds the JSON file named by `AGENTSWARM_CONFIG` (the installer's settings outside
+the program folder) after `appsettings.json`, below environment variables. The worker's `appsettings.json` holds what
+an installed node needs; `dotnet run` uses the Development environment (`Properties/launchSettings.json`), whose
+`appsettings.Development.json` starts the sidecar through `uv` from the source tree. Every process the worker starts
+gets the machine's and user's PATH re-read from the registry (`SearchPath`), since a service keeps its start
+environment.
 
 **Sidecar protocol.** One JSON line on stdin starts the session (snake_case options); stdout carries JSON-line events
 (`session_started`, `message`, `tool_use`, then one final `result` / `error` / `cancelled`); a `cancel` line or stdin

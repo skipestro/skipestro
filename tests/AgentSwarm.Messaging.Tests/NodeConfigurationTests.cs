@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Configuration;
 
-namespace AgentSwarm.Master.Tests;
+namespace AgentSwarm.Messaging.Tests;
 
 public sealed class NodeConfigurationTests : IDisposable
 {
