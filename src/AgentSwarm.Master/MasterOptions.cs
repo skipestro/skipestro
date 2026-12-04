@@ -17,6 +17,46 @@ public sealed class MasterOptions
 
     /// <summary>The repository catalog: the name tasks and workers use, to where the repository lives.</summary>
     public Dictionary<string, CatalogRepository> Repositories { get; set; } = [];
+
+    /// <summary>The forges the catalog refers to, by name.</summary>
+    public Dictionary<string, ForgeOptions> Forges { get; set; } = [];
+
+    /// <summary>Labels that carry a task's state on its issue.</summary>
+    public IssueLabels Labels { get; set; } = new();
+
+    /// <summary>How often the forge work runs: opening pull requests, updating issues.</summary>
+    public TimeSpan ForgeSyncInterval { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How often ready issues are looked for.</summary>
+    public TimeSpan IssuePollInterval { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>How often open pull requests are checked for merges and reviews.</summary>
+    public TimeSpan PullRequestPollInterval { get; set; } = TimeSpan.FromMinutes(2);
+}
+
+/// <summary>One forge: where it is and how the master's bot user signs in.</summary>
+public sealed class ForgeOptions
+{
+    /// <summary>Kind of forge; only <c>forgejo</c> for now.</summary>
+    public string Type { get; set; } = "forgejo";
+
+    /// <summary>Web address of the forge, e.g. https://forge.example/.</summary>
+    public string Url { get; set; } = "";
+
+    /// <summary>API token of the bot user.</summary>
+    public string Token { get; set; } = "";
+}
+
+/// <summary>Names of the labels that carry a task's state on its issue.</summary>
+public sealed class IssueLabels
+{
+    public string Ready { get; set; } = "agent:ready";
+    public string InProgress { get; set; } = "agent:in-progress";
+    public string Review { get; set; } = "agent:review";
+    public string Failed { get; set; } = "agent:failed";
+
+    /// <summary>All of them but <see cref="Ready"/>, which only a human sets.</summary>
+    public IReadOnlyList<string> All => [Ready, InProgress, Review, Failed];
 }
 
 /// <summary>One repository of the catalog.</summary>
@@ -27,4 +67,10 @@ public sealed class CatalogRepository
 
     /// <summary>Branch new task branches start from and pull requests target.</summary>
     public string BaseBranch { get; set; } = "main";
+
+    /// <summary>Name of the forge in <see cref="MasterOptions.Forges"/>; empty for a repository without one.</summary>
+    public string? Forge { get; set; }
+
+    /// <summary>The repository's path on its forge, e.g. <c>team/app</c>.</summary>
+    public string? Project { get; set; }
 }

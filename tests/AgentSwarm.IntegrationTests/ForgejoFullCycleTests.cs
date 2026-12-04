@@ -1,0 +1,174 @@
+using System.Net.Http.Json;
+using System.Text;
+using AgentSwarm.Master;
+using AgentSwarm.Master.Tasks;
+using AgentSwarm.Messaging.Tests;
+using AgentSwarm.Tests.Shared;
+using AgentSwarm.Worker;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+
+namespace AgentSwarm.IntegrationTests;
+
+/// <summary>
+/// A master and a worker against real NATS and Forgejo servers, with the fake sidecar in place of the
+/// agent: a labelled issue becomes a pull request, a review asking for changes is worked into it by
+/// the same session, and the merge ends the task.
+/// </summary>
+public sealed class ForgejoFullCycleTests : IAsyncLifetime
+{
+    private readonly NatsServer _nats = new();
+    private readonly ForgejoServer _forgejo = new();
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "agentswarm-tests", Guid.NewGuid().ToString("N"));
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public async ValueTask InitializeAsync()
+    {
+        await Task.WhenAll(_nats.InitializeAsync().AsTask(), _forgejo.InitializeAsync().AsTask());
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _nats.DisposeAsync();
+        await _forgejo.DisposeAsync();
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A leftover temp folder does not fail a test.
+        }
+    }
+
+    [Fact]
+    public async Task Labelled_issue_goes_through_review_to_a_merged_pull_request()
+    {
+        var token = await _forgejo.CreateUserWithTokenAsync("bot");
+        var project = await _forgejo.CreateRepositoryAsync("app", "bot");
+        var deployKey = await _forgejo.AddDeployKeyAsync(project, Path.Combine(_root, "keys"));
+        var ready = await _forgejo.CreateLabelAsync(project, "agent:ready");
+        var issue = await _forgejo.CreateIssueAsync(project, "Add a file", "Write fake-agent.txt.", ready);
+
+        await using var master = MasterApp.Build([], builder =>
+        {
+            builder.WebHost.UseTestServer();
+            Use(builder.Configuration, new()
+            {
+                ["Master:NatsUrl"] = _nats.Url,
+                ["Master:DatabasePath"] = Path.Combine(_root, "master.db"),
+                ["Master:SchedulerInterval"] = "00:00:00.200",
+                ["Master:ForgeSyncInterval"] = "00:00:00.200",
+                ["Master:IssuePollInterval"] = "00:00:00.300",
+                ["Master:PullRequestPollInterval"] = "00:00:00.300",
+                ["Master:Forges:forgejo:Url"] = _forgejo.Url.ToString(),
+                ["Master:Forges:forgejo:Token"] = token,
+                ["Master:Repositories:app:Url"] = _forgejo.SshUrl(project),
+                ["Master:Repositories:app:BaseBranch"] = "main",
+                ["Master:Repositories:app:Forge"] = "forgejo",
+                ["Master:Repositories:app:Project"] = project,
+            });
+        });
+        await master.StartAsync(Ct);
+
+        var workerSettings = FakeSidecar.Configuration();
+        workerSettings["Worker:Id"] = "worker-1";
+        workerSettings["Worker:NatsUrl"] = _nats.Url;
+        workerSettings["Worker:DatabasePath"] = Path.Combine(_root, "worker.db");
+        workerSettings["Worker:WorkspaceRoot"] = Path.Combine(_root, "workspaces");
+        workerSettings["Worker:Repositories:app:SshKeyPath"] = deployKey;
+        using var worker = WorkerApp.Build([], builder => Use(builder.Configuration, workerSettings));
+        await worker.StartAsync(Ct);
+
+        try
+        {
+            using var client = master.GetTestClient();
+
+            // The issue becomes a task, the task a pushed branch, the branch a pull request.
+            var task = await WaitForAsync(client, t => t.Task.IssueUrl?.EndsWith($"/issues/{issue}", StringComparison.Ordinal) == true
+                && t.Task.Status == SwarmTaskStatus.InReview && t.Changes.All(c => c.PullRequestUrl is not null), "in review with a pull request");
+            var pull = (await _forgejo.GetAsync($"repos/{project}/pulls?state=all")).AsArray().Single()!;
+            var pullNumber = (long)pull["number"]!;
+            Assert.Equal($"agent/{task.Task.Id}", (string)pull["head"]!["ref"]!);
+            Assert.Contains($"Closes #{issue}", (string)pull["body"]!, StringComparison.Ordinal);
+            await WaitUntilAsync(async () => await IssueLabelsAsync(project, issue) is ["agent:review"], "issue labelled for review");
+
+            // A review asking for changes resumes the same session, whose new commit lands in the same pull request.
+            var firstCommit = task.Changes.Single().CommitSha;
+            await _forgejo.RequestChangesAsync(project, pullNumber, "Mention the review in the file.");
+            task = await WaitForAsync(client, t => t.Task.Id == task.Task.Id && t.Task.Status == SwarmTaskStatus.InReview
+                && t.Changes.Single().CommitSha != firstCommit, "reworked after the review");
+            // Forgejo updates a pull request from a push in the background.
+            await WaitUntilAsync(async () => (await _forgejo.GetAsync($"repos/{project}/pulls/{pullNumber}/commits")).AsArray().Count == 2, "two commits in the pull request");
+            var file = await _forgejo.GetAsync($"repos/{project}/contents/fake-agent.txt?ref=agent/{task.Task.Id}");
+            Assert.Contains("Mention the review in the file.", Encoding.UTF8.GetString(Convert.FromBase64String((string)file["content"]!)), StringComparison.Ordinal);
+            Assert.Equal(0.5m, task.Task.CostUsd);
+
+            // The merge ends the task, closes the issue and frees the worker's working copy.
+            await _forgejo.MergeAsync(project, pullNumber);
+            await WaitForAsync(client, t => t.Task.Id == task.Task.Id && t.Task.Status == SwarmTaskStatus.Done, "done");
+            await WaitUntilAsync(async () => (string?)(await _forgejo.GetAsync($"repos/{project}/issues/{issue}"))["state"] == "closed", "issue closed");
+            await WaitUntilAsync(() => Task.FromResult(!Directory.Exists(Path.Combine(_root, "workspaces", "tasks", task.Task.Id))), "working copy released");
+            Assert.Empty(await IssueLabelsAsync(project, issue));
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+            await master.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private async Task<List<string>> IssueLabelsAsync(string project, long issue) =>
+        (await _forgejo.GetAsync($"repos/{project}/issues/{issue}/labels")).AsArray().Select(l => (string)l!["name"]!).Order().ToList();
+
+    private static void Use(ConfigurationManager configuration, Dictionary<string, string?> values)
+    {
+        configuration.Sources.Clear();
+        configuration.AddInMemoryCollection(values);
+    }
+
+    private static async Task<TaskDetails> WaitForAsync(HttpClient client, Func<TaskDetails, bool> condition, string what)
+    {
+        TaskDetails? match = null;
+        await WaitUntilAsync(
+            async () =>
+            {
+                foreach (var task in (await client.GetFromJsonAsync<List<TaskView>>("/tasks", Ct))!)
+                {
+                    var details = (await client.GetFromJsonAsync<TaskDetails>($"/tasks/{task.Id}", Ct))!;
+                    if (condition(details))
+                    {
+                        match = details;
+                        return true;
+                    }
+                }
+
+                return false;
+            },
+            what);
+        return match!;
+    }
+
+    private static async Task WaitUntilAsync(Func<Task<bool>> condition, string what)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(90);
+        while (!await condition())
+        {
+            if (DateTimeOffset.UtcNow > deadline)
+            {
+                throw new TimeoutException($"Timed out waiting for: {what}.");
+            }
+
+            await Task.Delay(250, Ct);
+        }
+    }
+}

@@ -1,4 +1,5 @@
 using AgentSwarm.Master.Events;
+using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Scheduling;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Master.Workers;
@@ -32,10 +33,24 @@ public static class MasterApp
         builder.Services.AddSingleton<WorkerRegistry>();
         builder.Services.AddHostedService<MasterMessagingService>();
         builder.Services.AddHostedService<SchedulerService>();
+        builder.Services.AddSingleton<IForgeRegistry, ForgeRegistry>();
+        builder.Services.AddSingleton<ForgeSynchronizer>();
+        builder.Services.AddHostedService<ForgeSyncService>();
 
         var app = builder.Build();
         MapTaskApi(app);
+        MapWorkerApi(app);
         return app;
+    }
+
+    private static void MapWorkerApi(WebApplication app)
+    {
+        var workers = app.MapGroup("/workers");
+        workers.MapGet("/", (WorkerRegistry registry, CancellationToken ct) => registry.ListAsync(ct));
+
+        // Takes a worker out of the swarm for good; its tasks move to other workers.
+        workers.MapDelete("/{id}", async (string id, WorkerRegistry registry, CancellationToken ct) =>
+            await registry.RemoveAsync(id, ct) ? Results.NoContent() : Results.NotFound());
     }
 
     private static void MapTaskApi(WebApplication app)

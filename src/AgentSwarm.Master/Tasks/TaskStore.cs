@@ -17,11 +17,12 @@ public sealed record TaskView(
     long? InputTokens,
     long? OutputTokens,
     string? Error,
+    string? IssueUrl,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
-/// <summary>A task branch a worker pushed, per repository.</summary>
-public sealed record TaskChangeView(string Repository, string Branch, string CommitSha);
+/// <summary>A task branch a worker pushed, per repository, with its pull request once there is one.</summary>
+public sealed record TaskChangeView(string Repository, string Branch, string CommitSha, string? PullRequestUrl = null);
 
 /// <summary>One recorded event of a task.</summary>
 public sealed record TaskEventView(long Id, string Kind, string? Summary, DateTimeOffset OccurredAt);
@@ -78,7 +79,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         await using var connection = await database.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<TaskChangeView>(
             """
-            SELECT repository AS Repository, branch AS Branch, commit_sha AS CommitSha
+            SELECT repository AS Repository, branch AS Branch, commit_sha AS CommitSha, pr_url AS PullRequestUrl
             FROM task_changes WHERE task_id = @taskId ORDER BY repository
             """,
             new { taskId });
@@ -90,7 +91,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         SELECT id AS Id, repository AS Repository, title AS Title, description AS Description,
                status AS Status, worker_id AS WorkerId, session_id AS SessionId,
                turns AS Turns, cost_usd AS CostUsd, input_tokens AS InputTokens,
-               output_tokens AS OutputTokens, error AS Error, created_at AS CreatedAt, updated_at AS UpdatedAt
+               output_tokens AS OutputTokens, error AS Error, issue_url AS IssueUrl, created_at AS CreatedAt, updated_at AS UpdatedAt
         FROM tasks
         """;
 
@@ -108,6 +109,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         public long? InputTokens { get; init; }
         public long? OutputTokens { get; init; }
         public string? Error { get; init; }
+        public string? IssueUrl { get; init; }
         public string CreatedAt { get; init; } = "";
         public string UpdatedAt { get; init; } = "";
 
@@ -124,6 +126,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
             InputTokens,
             OutputTokens,
             Error,
+            IssueUrl,
             DateTimeOffset.Parse(CreatedAt, System.Globalization.CultureInfo.InvariantCulture),
             DateTimeOffset.Parse(UpdatedAt, System.Globalization.CultureInfo.InvariantCulture));
     }

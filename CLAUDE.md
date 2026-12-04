@@ -25,7 +25,9 @@ dotnet run --project src/AgentSwarm.Worker                   # set Worker__Repos
   break the build. Fix them rather than suppressing, unless the suppression belongs repo-wide in
   `Directory.Build.props`.
 - Package versions are central in `Directory.Packages.props`; `PackageReference` items carry no version.
-- No test calls the Claude API. Messaging and the full-cycle test start a `nats:2.11` container via Testcontainers.
+- No test calls the Claude API. Messaging and the full-cycle tests start a `nats:2.11` container via Testcontainers;
+  the Forgejo tests start `codeberg.org/forgejo/forgejo:<version>-rootless` (pinned in `ForgejoServer`), whose
+  pull requests update asynchronously after a push — wait for them rather than asserting at once.
 
 ## Architecture
 
@@ -56,6 +58,14 @@ pending tasks up to `Slots`, builds the working copy (`GitWorkspaceManager`: one
 `IAgentRuntime` events as progress, gives the session one more turn if it left changes uncommitted, pushes the
 branches that moved past their base (never forced) and reports the result with the pushed changes — all via
 the outbox. Tasks left `Running` by a shutdown are reset to `Pending` at start.
+
+**Forge flow** (`Forges/`). `ForgeSyncService` runs `ForgeSynchronizer` in rounds: import issues labelled ready as
+tasks, open a pull request (`IForge`, `Closes #N`) per pushed change of a task in review, check pull requests (all
+merged → `Done` + `ReleaseTask`; closed unmerged → `Cancelled` + `ReleaseTask`; a new changes-requested review →
+`ContinueTask` to the same worker's session, or back to the queue with the review in the prompt if the worker was
+removed), and mirror each task's state onto its issue's `agent:*` label. Forge calls are outside transactions and
+repeatable; `tasks.issue_label` and `task_changes.pr_number` record what is done. `ForgejoAdapter` is the only
+`ITaskSource`/`IForge`; `IForgeRegistry` maps catalog repositories to adapters.
 
 **Sidecar protocol.** One JSON line on stdin starts the session (snake_case options); stdout carries JSON-line events
 (`session_started`, `message`, `tool_use`, then one final `result` / `error` / `cancelled`); a `cancel` line or stdin

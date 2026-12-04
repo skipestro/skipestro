@@ -37,7 +37,8 @@ public sealed class Scheduler(
 
         var queued = await connection.QueryAsync<QueuedRow>(
             """
-            SELECT id AS Id, repository AS Repository, title AS Title, description AS Description
+            SELECT id AS Id, repository AS Repository, title AS Title, description AS Description,
+                   pending_message AS PendingMessage
             FROM tasks WHERE status = @queued ORDER BY created_at
             """,
             new { queued = SwarmTaskStatus.Queued },
@@ -60,7 +61,7 @@ public sealed class Scheduler(
             }
 
             await connection.ExecuteAsync(
-                "UPDATE tasks SET status = @status, worker_id = @workerId, updated_at = @now WHERE id = @id",
+                "UPDATE tasks SET status = @status, worker_id = @workerId, pending_message = NULL, updated_at = @now WHERE id = @id",
                 new
                 {
                     status = SwarmTaskStatus.Assigned,
@@ -78,7 +79,9 @@ public sealed class Scheduler(
                     task.Id,
                     [new TaskRepository(task.Repository, repository.Url, repository.BaseBranch)],
                     task.Title,
-                    task.Description));
+                    task.PendingMessage is null
+                        ? task.Description
+                        : $"{task.Description}\n\nAn earlier attempt at this task was reviewed; its work is on the task branch. Address this review:\n\n{task.PendingMessage}"));
 
             worker.FreeSlots--;
             assigned++;
@@ -111,6 +114,9 @@ public sealed class Scheduler(
         public string Repository { get; init; } = "";
         public string Title { get; init; } = "";
         public string Description { get; init; } = "";
+
+        /// <summary>Review feedback for a task whose earlier worker is gone, to put in the new session's prompt.</summary>
+        public string? PendingMessage { get; init; }
     }
 }
 

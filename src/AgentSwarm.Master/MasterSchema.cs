@@ -64,5 +64,18 @@ internal static class MasterSchema
             ALTER TABLE tasks DROP COLUMN branch;
             ALTER TABLE tasks DROP COLUMN commit_sha;
             """),
+        new(
+            12,
+            "issues and pull requests",
+            """
+            ALTER TABLE tasks ADD COLUMN issue_number INTEGER;
+            ALTER TABLE tasks ADD COLUMN issue_url TEXT;
+            ALTER TABLE tasks ADD COLUMN issue_label TEXT;
+            ALTER TABLE tasks ADD COLUMN review_cursor INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE tasks ADD COLUMN pending_message TEXT;
+            CREATE UNIQUE INDEX tasks_issue ON tasks (repository, issue_number) WHERE issue_number IS NOT NULL;
+            ALTER TABLE task_changes ADD COLUMN pr_number INTEGER;
+            ALTER TABLE task_changes ADD COLUMN pr_url TEXT;
+            """),
     ];
 }

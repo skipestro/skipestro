@@ -7,8 +7,11 @@ public static class SwarmTaskStatus
     public const string Assigned = "Assigned";
     public const string Running = "Running";
 
-    /// <summary>The agent finished; its branch waits for a human. Merge detection comes with pull requests.</summary>
+    /// <summary>The agent finished; its pull requests wait for a human.</summary>
     public const string InReview = "InReview";
+
+    /// <summary>Every pull request of the task is merged.</summary>
+    public const string Done = "Done";
     public const string Failed = "Failed";
     public const string Cancelled = "Cancelled";
 

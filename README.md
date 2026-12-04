@@ -58,6 +58,39 @@ The worker registers with the master, then waits for tasks. It keeps one bare cl
 uncommitted, the worker asks it once more to commit them, and fails the task if they remain. After the run the
 worker pushes the task branch; nothing is ever force-pushed.
 
+### Tasks from Forgejo
+
+The master takes tasks from Forgejo issues and opens a pull request for each. It acts as a bot user of its own:
+create one, give it write access to the repositories, create an API token for it, and give each worker a deploy
+key with write access. Then tell the master about the forge and put the repository on it:
+
+```powershell
+$env:Master__Forges__forgejo__Url = "https://forgejo.example/"
+$env:Master__Forges__forgejo__Token = "<bot token>"
+$env:Master__Repositories__app__Forge = "forgejo"
+$env:Master__Repositories__app__Project = "team/app"
+```
+
+The task's state is carried by labels, which the master creates where they are missing:
+
+| Label | Meaning |
+|---|---|
+| `agent:ready` | Set by a person: the issue is ready for an agent |
+| `agent:in-progress` | The master took the issue; an agent works on it |
+| `agent:review` | The pull request waits for a review |
+| `agent:failed` | The agent could not finish; the issue has a comment with the reason |
+
+The pull request says `Closes #<issue>`, so merging it closes the issue and ends the task. A review that requests
+changes sends its comments to the same agent session, which pushes to the same pull request; closing the pull
+request without merging cancels the task. Labelling a failed or cancelled issue `agent:ready` again starts it over.
+Issues are polled every minute and pull requests every two minutes (`Master:IssuePollInterval`,
+`Master:PullRequestPollInterval`).
+
+A worker that is gone for good is taken out of the swarm with `curl -X DELETE http://localhost:5080/workers/<id>`:
+its running tasks go to other workers, which continue from the pushed branches in a new session.
+
+### Tasks by hand
+
 Create a task and follow it:
 
 ```shell
@@ -67,7 +100,7 @@ curl http://localhost:5080/tasks
 curl http://localhost:5080/tasks/<task id>
 ```
 
-A task goes `Queued` → `Assigned` → `Running` → `InReview` (or `Failed`); the details include the pushed branch and
+A task goes `Queued` → `Assigned` → `Running` → `InReview` → `Done` (or `Failed`, `Cancelled`); the details include the pushed branch and
 commit per repository, the session id, turns, tokens, cost and the recorded events.
 
 The sidecar's limits (allowed tools, permission mode, turns, budget, model) are under `Sidecar` in the worker's

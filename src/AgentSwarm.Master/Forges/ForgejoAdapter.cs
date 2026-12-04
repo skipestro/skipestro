@@ -1,0 +1,184 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace AgentSwarm.Master.Forges;
+
+/// <summary>Issues, labels and pull requests of one Forgejo instance, through its REST API.</summary>
+public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
+{
+    private const int PageSize = 50;
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private readonly HttpClient _http;
+
+    public ForgejoAdapter(Uri baseUrl, string token, HttpMessageHandler? handler = null)
+    {
+        ArgumentNullException.ThrowIfNull(baseUrl);
+        _http = handler is null ? new HttpClient() : new HttpClient(handler);
+        _http.BaseAddress = new Uri(baseUrl, "api/v1/");
+        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("token", token);
+        _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+    }
+
+    public async Task EnsureLabelsAsync(string project, IReadOnlyList<string> labels, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(labels);
+        var existing = (await LabelsAsync(project, cancellationToken)).Select(l => l.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var name in labels.Where(l => !existing.Contains(l)))
+        {
+            await SendAsync(HttpMethod.Post, $"repos/{project}/labels", new { name, color = "#6c8ebf" }, cancellationToken);
+        }
+    }
+
+    public async Task<IReadOnlyList<SourceIssue>> FetchReadyAsync(string project, string readyLabel, CancellationToken cancellationToken)
+    {
+        var issues = new List<SourceIssue>();
+        for (var page = 1; ; page++)
+        {
+            var batch = await GetAsync<List<IssueDto>>(
+                $"repos/{project}/issues?state=open&type=issues&labels={Uri.EscapeDataString(readyLabel)}&page={page}&limit={PageSize}",
+                cancellationToken);
+            issues.AddRange(batch.Select(i => new SourceIssue(i.Number, i.Title, i.Body ?? "", i.HtmlUrl)));
+            if (batch.Count < PageSize)
+            {
+                return issues;
+            }
+        }
+    }
+
+    public async Task SetAgentLabelAsync(
+        string project,
+        long issue,
+        string? label,
+        IReadOnlyList<string> agentLabels,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(agentLabels);
+        var current = await GetAsync<List<LabelDto>>($"repos/{project}/issues/{issue}/labels", cancellationToken);
+        var keep = current.Where(l => !agentLabels.Contains(l.Name)).Select(l => l.Id).ToList();
+        if (label is not null)
+        {
+            var wanted = (await LabelsAsync(project, cancellationToken)).FirstOrDefault(l => l.Name == label)
+                ?? throw new InvalidOperationException($"Label '{label}' does not exist in {project}.");
+            keep.Add(wanted.Id);
+        }
+
+        await SendAsync(HttpMethod.Put, $"repos/{project}/issues/{issue}/labels", new { labels = keep }, cancellationToken);
+    }
+
+    public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Post, $"repos/{project}/issues/{issue}/comments", new { body }, cancellationToken);
+
+    public async Task<PullRequest> FindOrCreatePullRequestAsync(
+        string project,
+        string head,
+        string baseBranch,
+        string title,
+        string body,
+        CancellationToken cancellationToken)
+    {
+        for (var page = 1; ; page++)
+        {
+            var batch = await GetAsync<List<PullDto>>($"repos/{project}/pulls?state=all&page={page}&limit={PageSize}", cancellationToken);
+            if (batch.FirstOrDefault(p => p.Head.Ref == head) is { } found)
+            {
+                return new PullRequest(found.Number, found.HtmlUrl);
+            }
+
+            if (batch.Count < PageSize)
+            {
+                break;
+            }
+        }
+
+        var created = await SendAsync<PullDto>(
+            HttpMethod.Post,
+            $"repos/{project}/pulls",
+            new { head, @base = baseBranch, title, body },
+            cancellationToken);
+        return new PullRequest(created.Number, created.HtmlUrl);
+    }
+
+    public async Task<PullRequestStatus> GetPullRequestAsync(string project, long number, CancellationToken cancellationToken)
+    {
+        var pull = await GetAsync<PullDto>($"repos/{project}/pulls/{number}", cancellationToken);
+        var state = pull switch
+        {
+            { Merged: true } => PullRequestState.Merged,
+            { State: "closed" } => PullRequestState.ClosedWithoutMerge,
+            _ => PullRequestState.Open,
+        };
+
+        var requests = new List<ChangesRequested>();
+        var reviews = await GetAsync<List<ReviewDto>>($"repos/{project}/pulls/{number}/reviews", cancellationToken);
+        foreach (var review in reviews.Where(r => r.State == "REQUEST_CHANGES" && !r.Dismissed).OrderBy(r => r.Id))
+        {
+            var comments = await GetAsync<List<ReviewCommentDto>>($"repos/{project}/pulls/{number}/reviews/{review.Id}/comments", cancellationToken);
+            requests.Add(new ChangesRequested(
+                review.Id,
+                review.Body ?? "",
+                comments.Select(c => new ReviewComment(c.Path ?? "", c.Position is > 0 ? c.Position : c.OriginalPosition, c.Body ?? "")).ToList()));
+        }
+
+        return new PullRequestStatus(state, requests);
+    }
+
+    public void Dispose() => _http.Dispose();
+
+    private Task<List<LabelDto>> LabelsAsync(string project, CancellationToken cancellationToken) =>
+        GetAsync<List<LabelDto>>($"repos/{project}/labels?limit=200", cancellationToken);
+
+    private async Task<T> GetAsync<T>(string path, CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(new Uri(path, UriKind.Relative), cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+        return (await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken))!;
+    }
+
+    private async Task SendAsync(HttpMethod method, string path, object body, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative)) { Content = JsonContent.Create(body, options: Json) };
+        using var response = await _http.SendAsync(request, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+    }
+
+    private async Task<T> SendAsync<T>(HttpMethod method, string path, object body, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative)) { Content = JsonContent.Create(body, options: Json) };
+        using var response = await _http.SendAsync(request, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+        return (await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken))!;
+    }
+
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (!response.IsSuccessStatusCode)
+        {
+            var text = await response.Content.ReadAsStringAsync(cancellationToken);
+            throw new HttpRequestException(
+                $"Forgejo answered {(int)response.StatusCode} to {response.RequestMessage?.Method} {response.RequestMessage?.RequestUri}: {text}",
+                null,
+                response.StatusCode == 0 ? HttpStatusCode.InternalServerError : response.StatusCode);
+        }
+    }
+
+    private sealed record LabelDto(long Id, string Name);
+
+    private sealed record IssueDto(long Number, string Title, string? Body, string HtmlUrl);
+
+    private sealed record BranchDto(string Ref);
+
+    private sealed record PullDto(long Number, string HtmlUrl, string State, bool Merged, BranchDto Head);
+
+    private sealed record ReviewDto(long Id, string State, string? Body, bool Dismissed);
+
+    private sealed record ReviewCommentDto(string? Path, long? Position, long? OriginalPosition, string? Body);
+}
