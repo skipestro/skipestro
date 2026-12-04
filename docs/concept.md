@@ -23,7 +23,7 @@ AgentSwarm runs coding tasks from a tracker on several Claude Agent SDK workers 
 
 ## Architecture
 
-One master and N workers, all in .NET; each worker drives Claude Agent SDK sessions through a Python sidecar, and talks to the master over gRPC inside an SSH tunnel that the worker opens.
+One master and N workers, all in .NET; each worker drives Claude Agent SDK sessions through a Python sidecar, and talks to the master through a NATS JetStream server that runs next to the master.
 
 ```mermaid
 flowchart LR
@@ -42,13 +42,15 @@ flowchart LR
         Sidecar["Agent sidecar · Python + SDK"]
         WorkerDb[("SQLite · outbox, inbox")]
     end
-    NodeAgent -- "gRPC via SSH tunnel" --> Scheduler
+    Nats[["NATS JetStream"]]
+    Scheduler -- "connects" --> Nats
+    NodeAgent -- "connects, TLS" --> Nats
     TaskSource -- "poll, write back" --> YouTrack
     Human -- "web UI" --> Person["Human"]
     Sidecar -- "shared rate limit" --> ClaudeApi["Claude API · organization key"]
 ```
 
-The arrow between the nodes points the way the connection is opened: from the worker to the master.
+Arrows to NATS point the way the connection is opened: both the master and the workers dial out to the NATS server, so only that server needs an open port.
 
 | Component | Runs on | Responsibility |
 | --- | --- | --- |
@@ -57,12 +59,13 @@ The arrow between the nodes points the way the connection is opened: from the wo
 | Decision service | Master | Stores questions and answers, finds similar past decisions, routes the rest to a human |
 | Human channel | Master | Web UI for escalated questions, review of decisions, task and node status |
 | Node registry | Master | Known workers, their capabilities, heartbeats, protocol version |
-| Node agent | Worker | Holds the link to the master, accepts tasks, reports progress, keeps the local outbox and inbox |
+| NATS server | Master host | Durable streams for commands and events, delivery acks, redelivery, deduplication |
+| Node agent | Worker | Holds the NATS connection, accepts tasks, reports progress, keeps the local outbox and inbox |
 | Workspace manager | Worker | One git worktree and branch per task; cleanup after the task ends |
 | Sidecar supervisor | Worker | Starts, watches and restarts sidecar processes; one sidecar per running session |
 | Agent sidecar | Worker | Python process with the Claude Agent SDK; runs a session, exposes the `ask_master` tool and the permission callback |
 
-**Transport.** The worker opens an SSH connection to the master and forwards a local port (`ssh -L`) to the master's gRPC endpoint. All traffic is one bidirectional gRPC stream per worker. SSH gives authentication and encryption; gRPC gives framing, multiplexing and typed messages. Only the master needs an open port.
+**Transport.** NATS JetStream, through the official .NET client (NATS.Net). Workers connect over TLS, each with its own NKey and permissions limited to its own subjects. JetStream provides persistence while a peer is offline, acknowledgements, redelivery and publish-side deduplication, so the project does not implement its own reliable delivery. An SSH tunnel is no longer required; it stays an option where the NATS port cannot be exposed. Details are under Messaging.
 
 **Sidecar link.** The node agent talks to its sidecar over stdio, one JSON object per line. The sidecar holds no state of its own: the session id and every event go to the node agent, which stores them before acknowledging.
 
@@ -124,29 +127,41 @@ Any state before *Done* can also move to *Cancelled* from the web UI; it is left
 
 ## Messaging
 
-Delivery is at-least-once with deduplication on receipt, which makes it effectively once: an outbox on the sending side, an inbox on the receiving side, both in the same SQLite transaction as the state change.
+NATS JetStream carries the messages and handles acknowledgement and redelivery; the project keeps only what a broker cannot do for it: a local outbox, because the state change and the publish are two separate writes, and idempotent handlers, because redelivery can always happen.
 
-**Envelope.** Every message carries `message_id` (UUID), `sender`, `correlation_id` (task or session), `seq` (per correlation, increasing), `type`, `protocol_version`, `created_at` and a payload.
+**Streams and subjects.**
 
-**Outbox.** A state change and the message announcing it are written in one transaction. A relay sends unsent rows over the gRPC stream and marks them sent only on the receiver's ack. After a reconnect it resends everything unacknowledged.
+| Stream | Subjects | Direction | Retention | Consumer |
+| --- | --- | --- | --- | --- |
+| `COMMANDS` | `swarm.worker.<workerId>.cmd` | Master → Worker | Work queue: removed once acknowledged | One durable consumer per worker, filtered on its own subject |
+| `EVENTS` | `swarm.task.<taskId>.evt` | Worker → Master | Limits: kept 7 days | One durable consumer on the master |
 
-**Inbox.** The receiver stores `message_id` in the same transaction as the effect of the message; a duplicate is acknowledged and skipped. Messages for one correlation are applied in `seq` order; a gap holds later messages until the missing one arrives.
+Registration and heartbeats need no persistence and use core NATS: `Register` is a request on `swarm.master.register` that the master answers, and heartbeats are plain publishes on `swarm.worker.<workerId>.hb`. Leases stay in the master's database, because the master is their only writer.
+
+**Envelope.** Every message carries `message_id` (UUID), `sender`, `correlation_id` (task or session), `seq` (per correlation, increasing), `type`, `protocol_version`, `created_at` and a payload. `message_id` is also sent as the `Nats-Msg-Id` header, which turns on JetStream's deduplication.
+
+**Outbox.** A state change and the message announcing it are written in one SQLite transaction. A relay publishes unsent rows to JetStream and marks a row sent when the server's publish acknowledgement arrives. After a restart it republishes everything not yet acknowledged; the same `Nats-Msg-Id` makes the server drop the copy if it falls within the duplicate window (10 minutes).
+
+**Inbox.** The receiver stores `message_id` in the same transaction as the effect of the message and acknowledges to JetStream only after that commit. A duplicate (a redelivery after a lost ack, or a republish outside the duplicate window) is acknowledged and skipped. Messages for one correlation are applied in `seq` order; a gap holds later messages until the missing one arrives, so ordering does not depend on consumer settings.
+
+**Delivery settings.** Explicit acks; an ack wait of 30 s, with *in progress* acks from handlers that run longer; at most 5 deliveries. A message that exhausts them raises a JetStream advisory, which the master logs and shows in the web UI as a failed delivery.
 
 **Message types in the MVP**
 
-| Direction | Type | Purpose |
-| --- | --- | --- |
-| Worker → Master | `Register` | Capabilities, version, free slots |
-| Worker → Master | `Heartbeat` | Liveness, lease renewal for running tasks |
-| Master → Worker | `AssignTask` | Task, lease, resume flag and session id |
-| Master → Worker | `CancelTask` | Stop a session and release the workspace |
-| Worker → Master | `TaskProgress` | Status, short summary, token and cost counters |
-| Worker → Master | `Question` | A question or permission request from the agent, with context |
-| Master → Worker | `Answer` | The answer, its source (human or precedent) |
-| Worker → Master | `TaskResult` | Outcome, branch, PR link, final cost |
-| Both | `Ack` | Receipt of a `message_id` |
+| Direction | Type | Carried on | Purpose |
+| --- | --- | --- | --- |
+| Worker → Master | `Register` | Core request/reply | Capabilities, version, free slots; the reply accepts or refuses |
+| Worker → Master | `Heartbeat` | Core publish | Liveness, lease renewal for running tasks |
+| Master → Worker | `AssignTask` | `COMMANDS` | Task, lease, resume flag and session id |
+| Master → Worker | `CancelTask` | `COMMANDS` | Stop a session and release the workspace |
+| Master → Worker | `Answer` | `COMMANDS` | The answer, its source (human or precedent) |
+| Worker → Master | `TaskProgress` | `EVENTS` | Status, short summary, token and cost counters |
+| Worker → Master | `Question` | `EVENTS` | A question or permission request from the agent, with context |
+| Worker → Master | `TaskResult` | `EVENTS` | Outcome, branch, PR link, final cost |
 
 **Versioning.** `Register` carries the protocol version; the master refuses a worker outside the supported range, so workers and master can be upgraded separately.
+
+**Alternative considered: Temporal.** A durable-execution engine would also replace the scheduler, leases, retries and the wait for a human (workflow per task, activity heartbeats, signals, a task queue per worker for resume affinity). It moves the source of truth for task state out of SQLite and adds a server with its own database, so it is evaluated in a short spike before stage 4 rather than adopted now.
 
 ## Questions, decision memory and escalation
 
@@ -188,7 +203,7 @@ Agents run shell commands, so each session is confined to its own workspace and 
 The MVP is built in five stages, each ending in something that runs end to end; the risky parts (the sidecar and suspend/resume) come first, the distributed parts later.
 
 1. **One agent, end to end, on one machine.**
-    - Master and one worker in separate processes, gRPC over localhost, no SSH yet.
+    - Master and one worker in separate processes, a local NATS server with JetStream, no TLS yet.
     - Sidecar runs one Agent SDK session in a git worktree; events stored in SQLite.
     - Tasks are entered by hand through a minimal API.
     - *Exit:* a hand-written task produces a branch with commits, and its events and cost are visible.
@@ -203,9 +218,10 @@ The MVP is built in five stages, each ending in something that runs end to end; 
     - Questions answered in the web UI; every answer stored as a decision record.
     - *Exit:* an agent asks, its slot is freed, a human answers hours later, and the session finishes the task.
 4. **Several workers, reliably.**
-    - SSH tunnel, worker registration, heartbeats, leases, retries.
-    - Outbox and inbox on both sides; budgets, cancel, drain, pause.
-    - *Exit:* killing a worker, the master or the tunnel mid-task loses no task and never runs one task on two workers at once (checked by a fault-injection test).
+    - Spike on Temporal first; continue with NATS unless it clearly wins.
+    - TLS and per-worker NKeys for NATS, worker registration, heartbeats, leases, retries.
+    - Outbox and inbox on both sides, redelivery limits and failed-delivery alerts; budgets, cancel, drain, pause.
+    - *Exit:* killing a worker, the master or the NATS server mid-task loses no task and never runs one task on two workers at once (checked by a fault-injection test).
 5. **Precedent suggestions.**
     - Scope filter, FTS5 search and the LLM judge; the suggestion is pre-filled in the web UI.
     - Accept and reject rates logged per project.
@@ -221,6 +237,7 @@ The MVP is built in five stages, each ending in something that runs end to end; 
 - Moving a suspended session to another worker.
 - Containers per task; task dependencies and file-conflict checks between tasks.
 - Managed Agents as a second `IAgentRuntime`.
+- A NATS cluster instead of a single server, for availability of the transport.
 
 **Open questions**
 
@@ -231,3 +248,5 @@ The MVP is built in five stages, each ending in something that runs end to end; 
 - [ ] Budget defaults per task: tokens, cost, wall-clock time.
 - [ ] Does a rejected pull request re-queue the task automatically, or wait for a human?
 - [ ] Resume affinity: is pinning a resumed session to the same worker acceptable for the MVP?
+- [ ] Temporal or NATS JetStream as the backbone from stage 4 on? Decided by the spike.
+- [ ] With Temporal, which channel carries the agent's progress stream? Workflow history is limited (about 2 MB per payload, about 50k events or 50 MB per workflow) and an activity heartbeat keeps only its last value, so `TaskProgress` needs a second channel. If that channel is NATS anyway, much of Temporal's advantage is gone; the spike answers this first.
