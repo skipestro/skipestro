@@ -1,0 +1,80 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+AgentSwarm: a master node schedules coding tasks onto worker nodes; each worker runs a Claude Agent SDK session in a
+git worktree through a Python sidecar and reports back over NATS JetStream. The design and the staged MVP plan live in
+`docs/concept.md` — read it before changing behaviour, and keep its stage status in step with the code.
+
+## Commands
+
+```shell
+dotnet build AgentSwarm.slnx
+dotnet test --solution AgentSwarm.slnx                      # all .NET tests; needs Docker running
+dotnet test --project tests/AgentSwarm.Master.Tests          # one project
+dotnet test --project tests/AgentSwarm.Worker.Tests -- --filter-method "*Successful_run*"   # one test
+cd sidecar && uv run pytest                                  # sidecar tests (-k <name> for one)
+docker compose up -d                                         # local NATS with JetStream for manual runs
+dotnet run --project src/AgentSwarm.Master                   # API on http://localhost:5080
+dotnet run --project src/AgentSwarm.Worker                   # set Worker__Repositories__<name>=<clone path>
+```
+
+- Tests run on Microsoft.Testing.Platform (set in `global.json`), so use `--solution` / `--project` and pass test
+  filters after `--`. There is no VSTest adapter; do not add `Microsoft.NET.Test.Sdk`.
+- `TreatWarningsAsErrors` plus `AnalysisLevel latest-recommended`: analyzer findings (CA1859, CA1822, CA1711, …)
+  break the build. Fix them rather than suppressing, unless the suppression belongs repo-wide in
+  `Directory.Build.props`.
+- Package versions are central in `Directory.Packages.props`; `PackageReference` items carry no version.
+- No test calls the Claude API. Messaging and the full-cycle test start a `nats:2.11` container via Testcontainers.
+
+## Architecture
+
+**Projects.** `Contracts` (envelope, message records, subjects) ← `Messaging` (SQLite, outbox/inbox, NATS) ←
+`Master` (ASP.NET minimal API) and `Worker` (generic host). `sidecar/` is a separate Python package run by the worker
+as a child process (`uv run --project ../../sidecar agentswarm-sidecar`).
+
+**Reliable messaging — the core invariant.** Every state change and the messages it causes are written in one SQLite
+transaction: the handler gets the `IDbTransaction` and calls `Outbox.EnqueueAsync`; `OutboxRelay` publishes later
+with `Nats-Msg-Id` = message id (JetStream dedup window 10 min). Incoming envelopes go through
+`InboxProcessor.ProcessAsync`: dedup by message id, then ordering by a per-(sender, correlation) `seq` cursor;
+out-of-order messages are NAKed for redelivery. The message is acked only after the transaction commits. Never publish
+to NATS directly from business code, and never ack before the commit.
+
+**Topology** (`Subjects`, `StreamTopology`). Stream `COMMANDS` (`swarm.worker.<workerId>.cmd`, work queue, one durable
+consumer per worker) carries master→worker commands; stream `EVENTS` (`swarm.evt.<workerId>.<taskId>`) carries
+worker→master events to the `master` consumer. Registration is a core NATS request on `swarm.master.register`.
+Subject tokens must match `Subjects.IsValidToken`. The correlation id of task messages is the task id.
+
+**Master flow.** `POST /tasks` → `Queued`; `Scheduler` (on a timer) picks a registered worker that serves the
+repository and has a free slot, sets `Assigned` and enqueues `AssignTask` in one transaction. `WorkerEventApplier`
+applies `TaskProgress` / `TaskResult` (ignoring events from a worker that does not own the task) and moves the task
+to `Running`, then `InReview` / `Failed` / `Cancelled`.
+
+**Worker flow.** `WorkerCommandApplier` stores an assigned task in `local_tasks` (`Pending`). `TaskExecutor` picks
+pending tasks up to `Slots`, prepares a worktree on branch `agent/<taskId>` (`GitWorkspaceManager`, reused if it
+exists), streams `IAgentRuntime` events as progress, commits leftovers on success and reports the result — all via
+the outbox. Tasks left `Running` by a shutdown are reset to `Pending` at start.
+
+**Sidecar protocol.** One JSON line on stdin starts the session (snake_case options); stdout carries JSON-line events
+(`session_started`, `message`, `tool_use`, then one final `result` / `error` / `cancelled`); a `cancel` line or stdin
+EOF stops it; logs go to stderr. `SidecarAgentRuntime` turns an exit without a final event into an error.
+`tests/AgentSwarm.FakeSidecar` implements the same protocol (`FAKE_SIDECAR_MODE`: success, error, crash, hang) and is
+what worker and integration tests run.
+
+**Schemas.** Each node has its own SQLite file with embedded migrations: `MessagingSchema` (version 1) plus
+`MasterSchema` / `WorkerSchema` (from version 10). Add a new numbered migration; never edit an applied one.
+
+## Gotchas
+
+- Configuration binding appends to pre-filled collections, so option classes start lists and dictionaries empty and
+  defaults live in `appsettings.json`. Hosts built in tests clear configuration sources first, because both nodes'
+  `appsettings.json` get copied into the test output.
+- Test helpers shared across projects (`tests/Shared/*`, `TestDatabase.cs`, `NatsServer.cs`) are linked with
+  `<Compile Include>`, not referenced; internals are exposed to test projects through `InternalsVisibleTo`.
+- The machine's git is 2.25: no `git init -b`, no newer porcelain flags.
+
+## Conventions
+
+- Commit messages follow Conventional Commits (`feat:`, `docs:`, `chore:`), describing what changed and why.
+- Code, comments and docs in English. Files use LF line endings (`.gitattributes`, `.editorconfig`); test method
+  names use underscores.
