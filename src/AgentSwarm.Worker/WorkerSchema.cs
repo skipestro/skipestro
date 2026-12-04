@@ -25,6 +25,24 @@ internal static class WorkerSchema
             );
             CREATE INDEX local_tasks_status ON local_tasks (status, created_at);
             """),
+        new(
+            11,
+            "tasks over several remote repositories",
+            """
+            DROP TABLE local_tasks;
+            CREATE TABLE local_tasks (
+                task_id      TEXT PRIMARY KEY,
+                repositories TEXT NOT NULL,
+                title        TEXT NOT NULL,
+                description  TEXT NOT NULL,
+                status       TEXT NOT NULL,
+                session_id   TEXT,
+                next_message TEXT,
+                created_at   TEXT NOT NULL,
+                updated_at   TEXT NOT NULL
+            );
+            CREATE INDEX local_tasks_status ON local_tasks (status, created_at);
+            """),
     ];
 }
 
@@ -33,5 +51,10 @@ internal static class LocalTaskStatus
 {
     public const string Pending = "Pending";
     public const string Running = "Running";
+
+    /// <summary>The run ended; the working copy is kept for a follow-up until the master releases it.</summary>
     public const string Finished = "Finished";
+
+    /// <summary>The master released the task; its working copy is being removed.</summary>
+    public const string Releasing = "Releasing";
 }

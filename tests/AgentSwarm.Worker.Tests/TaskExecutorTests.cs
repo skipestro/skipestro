@@ -14,78 +14,125 @@ namespace AgentSwarm.Worker.Tests;
 
 public sealed class TaskExecutorTests : IDisposable
 {
-    private readonly TempGitRepository _repo = new();
+    private readonly TempGitRepository _remote = new();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Successful_run_commits_and_reports_the_result()
+    public async Task Committed_work_is_pushed_and_reported()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        var runtime = new ScriptedRuntime(
-            new AgentEvent(AgentEvent.SessionStarted, SessionId: "s-1"),
-            new AgentEvent(AgentEvent.AgentMessage, Text: new string('x', 5000)),
-            new AgentEvent(AgentEvent.Result, SessionId: "s-1", IsError: false, NumTurns: 4, CostUsd: 1.5m, InputTokens: 10, OutputTokens: 20));
-        var executor = Executor(db, runtime);
+        var runtime = new ScriptedRuntime(Run.Committing(new AgentEvent(AgentEvent.AgentMessage, Text: new string('x', 5000))));
         await InsertTaskAsync(db, "t1");
 
-        await executor.RunAsync(Task("t1"), TestContext.Current.CancellationToken);
+        await Executor(db, runtime).RunAsync(Task("t1"), Ct);
 
         var messages = await OutboxAsync(db);
         Assert.Equal(
             [MessageTypes.TaskProgress, MessageTypes.TaskProgress, MessageTypes.TaskProgress, MessageTypes.TaskResult],
             messages.Select(m => m.Type));
         Assert.Equal([1L, 2L, 3L, 4L], messages.Select(m => m.Seq));
-
-        var message = messages[2].PayloadAs<TaskProgress>();
-        Assert.Equal(TaskExecutor.MaxSummaryLength, message.Summary!.Length);
+        Assert.Equal(TaskExecutor.MaxSummaryLength, messages[2].PayloadAs<TaskProgress>().Summary!.Length);
 
         var result = messages[^1].PayloadAs<TaskResult>();
         Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
-        Assert.Equal("agent/t1", result.Branch);
-        Assert.Equal(_repo.Git("rev-parse", "agent/t1"), result.CommitSha);
+        var change = Assert.Single(result.Changes!);
+        Assert.Equal(new RepositoryChange("app", "agent/t1", _remote.Git("rev-parse", "agent/t1")), change);
         Assert.Equal("s-1", result.SessionId);
         Assert.Equal(1.5m, result.CostUsd);
-        Assert.Equal("agent: Task t1", _repo.Git("log", "-1", "--format=%s", "agent/t1"));
+        Assert.Equal("feat: agent work", _remote.Git("log", "-1", "--format=%s", "agent/t1"));
         Assert.Equal(LocalTaskStatus.Finished, await StatusAsync(db, "t1"));
+        Assert.Null(runtime.Requests[0].ResumeSessionId);
     }
 
     [Fact]
-    public async Task Agent_error_is_reported_as_a_failure_without_a_commit()
+    public async Task Uncommitted_work_gets_one_more_turn_asking_for_the_commits()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        var executor = Executor(db, new ScriptedRuntime(new AgentEvent(AgentEvent.Error, Message: "CLI not found")));
+        var runtime = new ScriptedRuntime(Run.LeavingChanges(), Run.Committing());
         await InsertTaskAsync(db, "t1");
 
-        await executor.RunAsync(Task("t1"), TestContext.Current.CancellationToken);
+        await Executor(db, runtime).RunAsync(Task("t1"), Ct);
+
+        Assert.Equal(2, runtime.Requests.Count);
+        Assert.Equal("s-1", runtime.Requests[1].ResumeSessionId);
+        Assert.Equal(TaskExecutor.CommitRequest(["app"]), runtime.Requests[1].Prompt);
+        var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
+        Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
+        Assert.Single(result.Changes!);
+        Assert.Equal(3.0m, result.CostUsd);
+        Assert.Equal(8, result.Turns);
+    }
+
+    [Fact]
+    public async Task Changes_still_uncommitted_after_the_extra_turn_fail_the_task()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var runtime = new ScriptedRuntime(Run.LeavingChanges(), Run.LeavingChanges());
+        await InsertTaskAsync(db, "t1");
+
+        await Executor(db, runtime).RunAsync(Task("t1"), Ct);
+
+        var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
+        Assert.Equal(TaskOutcome.Failed, result.Outcome);
+        Assert.Equal("Uncommitted changes left in: app.", result.Error);
+        Assert.Empty(result.Changes!);
+        Assert.Empty(_remote.Git("branch", "--list", "agent/t1"));
+    }
+
+    [Fact]
+    public async Task Continued_task_resumes_its_session_with_the_next_message()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var runtime = new ScriptedRuntime(Run.Committing(), Run.Committing());
+        var executor = Executor(db, runtime);
+        await InsertTaskAsync(db, "t1");
+        await executor.RunAsync(Task("t1"), Ct);
+
+        await executor.RunAsync(Task("t1", sessionId: "s-1", nextMessage: "Rename the file."), Ct);
+
+        Assert.Equal("s-1", runtime.Requests[1].ResumeSessionId);
+        Assert.Equal("Rename the file.", runtime.Requests[1].Prompt);
+        Assert.Equal("2", _remote.Git("rev-list", "--count", $"{_remote.DefaultBranch}..agent/t1"));
+    }
+
+    [Fact]
+    public async Task Agent_error_is_reported_as_a_failure_without_a_push()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var runtime = new ScriptedRuntime(new Run([new AgentEvent(AgentEvent.Error, Message: "CLI not found")], Commit: false, Write: true));
+        await InsertTaskAsync(db, "t1");
+
+        await Executor(db, runtime).RunAsync(Task("t1"), Ct);
 
         var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
         Assert.Equal(TaskOutcome.Failed, result.Outcome);
         Assert.Equal("CLI not found", result.Error);
-        Assert.Null(result.CommitSha);
+        Assert.Empty(result.Changes!);
     }
 
     [Fact]
-    public async Task Workspace_failure_is_reported_as_a_failure()
+    public async Task Repository_the_worker_does_not_serve_fails_the_task()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        var executor = Executor(db, new ScriptedRuntime());
-        await InsertTaskAsync(db, "t1", repository: "unknown");
+        await InsertTaskAsync(db, "t1");
 
-        await executor.RunAsync(Task("t1", repository: "unknown"), TestContext.Current.CancellationToken);
+        await Executor(db, new ScriptedRuntime()).RunAsync(Task("t1", repository: "unknown"), Ct);
 
         var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
         Assert.Equal(TaskOutcome.Failed, result.Outcome);
         Assert.Contains("not configured", result.Error, StringComparison.Ordinal);
     }
 
-    public void Dispose() => _repo.Dispose();
+    public void Dispose() => _remote.Dispose();
 
     private TaskExecutor Executor(TestDatabase db, IAgentRuntime runtime)
     {
         var options = Options.Create(new WorkerOptions
         {
             Id = "worker-1",
-            WorkspaceRoot = _repo.WorkspaceRoot,
-            Repositories = { ["app"] = _repo.RepositoryPath },
+            WorkspaceRoot = _remote.WorkspaceRoot,
+            Repositories = { ["app"] = new RepositoryAccess() },
         });
         return new TaskExecutor(
             db.Database,
@@ -97,18 +144,26 @@ public sealed class TaskExecutorTests : IDisposable
             NullLogger<TaskExecutor>.Instance);
     }
 
-    private static LocalTask Task(string id, string repository = "app") =>
-        new() { TaskId = id, Repository = repository, Title = $"Task {id}", Description = "" };
+    private LocalTask Task(string id, string repository = "app", string? sessionId = null, string? nextMessage = null) =>
+        new()
+        {
+            TaskId = id,
+            Repositories = [_remote.AsTaskRepository(repository)],
+            Title = $"Task {id}",
+            Description = "",
+            SessionId = sessionId,
+            NextMessage = nextMessage,
+        };
 
-    private static async Task InsertTaskAsync(TestDatabase db, string id, string repository = "app")
+    private static async Task InsertTaskAsync(TestDatabase db, string id)
     {
         await using var connection = await db.Database.OpenAsync();
         await connection.ExecuteAsync(
             """
-            INSERT INTO local_tasks (task_id, repository, title, description, status, created_at, updated_at)
-            VALUES (@id, @repository, @title, '', 'Pending', '2026-01-01', '2026-01-01')
+            INSERT INTO local_tasks (task_id, repositories, title, description, status, created_at, updated_at)
+            VALUES (@id, '[]', @title, '', 'Pending', '2026-01-01', '2026-01-01')
             """,
-            new { id, repository, title = $"Task {id}" });
+            new { id, title = $"Task {id}" });
     }
 
     private static async Task<List<Envelope>> OutboxAsync(TestDatabase db)
@@ -124,22 +179,48 @@ public sealed class TaskExecutorTests : IDisposable
         return await connection.ExecuteScalarAsync<string>("SELECT status FROM local_tasks WHERE task_id = @id", new { id }) ?? "";
     }
 
-    /// <summary>Replays fixed events; the success path writes a file like a real agent would.</summary>
-    private sealed class ScriptedRuntime(params AgentEvent[] events) : IAgentRuntime
+    /// <summary>One scripted session: events before the result, and what it does to the working copy.</summary>
+    private sealed record Run(AgentEvent[] Events, bool Commit, bool Write = true)
     {
+        public static Run Committing(params AgentEvent[] events) => new(events, Commit: true);
+
+        public static Run LeavingChanges() => new([], Commit: false);
+    }
+
+    /// <summary>Plays one scripted session per call, writing and committing like a real agent would.</summary>
+    private sealed class ScriptedRuntime(params Run[] runs) : IAgentRuntime
+    {
+        public List<AgentRunRequest> Requests { get; } = [];
+
         public async IAsyncEnumerable<AgentEvent> RunAsync(
             AgentRunRequest request,
             [EnumeratorCancellation] CancellationToken cancellationToken)
         {
-            foreach (var agentEvent in events)
+            var run = runs[Requests.Count];
+            Requests.Add(request);
+            yield return new AgentEvent(AgentEvent.SessionStarted, SessionId: "s-1");
+            foreach (var agentEvent in run.Events)
             {
-                if (agentEvent.Type == AgentEvent.Result)
-                {
-                    await File.WriteAllTextAsync(Path.Combine(request.WorkingDirectory, "out.txt"), request.Prompt, cancellationToken);
-                }
-
                 yield return agentEvent;
             }
+
+            if (run.Events.Any(e => e.IsFinal))
+            {
+                yield break;
+            }
+
+            if (run.Write)
+            {
+                await File.AppendAllTextAsync(Path.Combine(request.WorkingDirectory, "out.txt"), request.Prompt + "\n", cancellationToken);
+            }
+
+            if (run.Commit)
+            {
+                TempGitRepository.Run(request.WorkingDirectory, "add", "--all");
+                TempGitRepository.Run(request.WorkingDirectory, "-c", "user.name=Agent", "-c", "user.email=agent@localhost", "commit", "--quiet", "-m", "feat: agent work");
+            }
+
+            yield return new AgentEvent(AgentEvent.Result, SessionId: "s-1", IsError: false, NumTurns: 4, CostUsd: 1.5m, InputTokens: 10, OutputTokens: 20);
         }
     }
 }

@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using AgentSwarm.Contracts;
 using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Sqlite;
@@ -10,9 +11,10 @@ using Microsoft.Extensions.Options;
 namespace AgentSwarm.Worker.Execution;
 
 /// <summary>
-/// Runs pending tasks, up to the worker's slot count at once: prepares the workspace, runs
-/// the agent, commits what it left and reports progress and the result through the outbox.
-/// A task interrupted by a shutdown is run again on the next start.
+/// Runs pending tasks, up to the worker's slot count at once: prepares the working copy, runs
+/// the agent, pushes what it committed and reports progress and the result through the outbox.
+/// A task interrupted by a shutdown is run again on the next start; a finished task keeps its
+/// working copy for a follow-up until the master releases it.
 /// </summary>
 public sealed class TaskExecutor(
     SqliteDatabase database,
@@ -42,6 +44,8 @@ public sealed class TaskExecutor(
                     running.Remove(done);
                 }
 
+                await ReleaseFinishedAsync(stoppingToken);
+
                 var free = options.Value.Slots - running.Count;
                 if (free > 0)
                 {
@@ -69,65 +73,42 @@ public sealed class TaskExecutor(
     {
         await InTransactionAsync(tx => SetStatusAndReportAsync(task, LocalTaskStatus.Running, tx, new TaskProgress(task.TaskId, ProgressKind.Started)), cancellationToken);
 
-        Workspace? workspace = null;
-        string? sessionId = task.SessionId;
-        AgentEvent? final = null;
+        var sessionId = task.SessionId;
+        var usage = new Usage();
         try
         {
-            workspace = await workspaces.PrepareAsync(task.Repository, task.TaskId, cancellationToken);
-            await InTransactionAsync(
-                tx => tx.Connection!.ExecuteAsync(
-                    "UPDATE local_tasks SET workspace = @Path, branch = @Branch WHERE task_id = @taskId",
-                    new { workspace.Path, workspace.Branch, taskId = task.TaskId },
-                    tx),
-                cancellationToken);
-
-            var request = new AgentRunRequest(Prompt(task), workspace.Path, task.SessionId);
-            await foreach (var agentEvent in runtime.RunAsync(request, cancellationToken))
+            var prepared = new List<Workspace>();
+            foreach (var repository in task.Repositories.OrderBy(r => r.Path.Length))
             {
-                if (agentEvent.IsFinal)
-                {
-                    final = agentEvent;
-                    sessionId = agentEvent.SessionId ?? sessionId;
-                    break;
-                }
+                prepared.Add(await workspaces.PrepareAsync(repository, task.TaskId, cancellationToken));
+            }
 
-                if (agentEvent.Type == AgentEvent.SessionStarted)
-                {
-                    sessionId = agentEvent.SessionId;
-                }
+            var workingDirectory = workspaces.TaskPath(task.TaskId);
+            var run = await RunSessionAsync(task, task.NextMessage ?? Prompt(task), workingDirectory, sessionId, cancellationToken);
+            sessionId = run.SessionId;
+            usage.Add(run.Final);
+            var (outcome, error) = OutcomeOf(run.Final);
 
-                if (ToProgress(task.TaskId, agentEvent) is { } progress)
+            if (outcome == TaskOutcome.Succeeded)
+            {
+                (outcome, error, sessionId) = await EnsureCommittedAsync(task, prepared, workingDirectory, sessionId, usage, cancellationToken);
+            }
+
+            var changes = new List<RepositoryChange>();
+            if (outcome == TaskOutcome.Succeeded)
+            {
+                foreach (var workspace in prepared)
                 {
-                    await InTransactionAsync(tx => ReportProgressAsync(task, progress, tx), cancellationToken);
+                    if (await workspaces.PushAsync(workspace, cancellationToken) is { } change)
+                    {
+                        changes.Add(change);
+                    }
                 }
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-
-            var outcome = final switch
-            {
-                { Type: AgentEvent.Result, IsError: not true } => TaskOutcome.Succeeded,
-                { Type: AgentEvent.Cancelled } => TaskOutcome.Cancelled,
-                _ => TaskOutcome.Failed,
-            };
-            var commit = outcome == TaskOutcome.Succeeded
-                ? await workspaces.CommitAllAsync(workspace, $"agent: {task.Title}\n\nTask {task.TaskId}", cancellationToken)
-                : null;
-
             await FinishAsync(
                 task,
-                new TaskResult(
-                    task.TaskId,
-                    outcome,
-                    workspace.Branch,
-                    commit,
-                    sessionId,
-                    final?.NumTurns,
-                    final?.CostUsd,
-                    final?.InputTokens,
-                    final?.OutputTokens,
-                    outcome == TaskOutcome.Succeeded ? null : ErrorOf(final)),
+                new TaskResult(task.TaskId, outcome, changes, sessionId, usage.Turns, usage.CostUsd, usage.InputTokens, usage.OutputTokens, error),
                 cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -140,8 +121,123 @@ public sealed class TaskExecutor(
             logger.LogError(ex, "Task {TaskId} failed.", task.TaskId);
             await FinishAsync(
                 task,
-                new TaskResult(task.TaskId, TaskOutcome.Failed, workspace?.Branch, SessionId: sessionId, Error: ex.Message),
+                new TaskResult(task.TaskId, TaskOutcome.Failed, [], sessionId, usage.Turns, usage.CostUsd, usage.InputTokens, usage.OutputTokens, ex.Message),
                 CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// The agent commits its own work. If it left changes uncommitted, its session gets one more
+    /// turn asking for the commits; whatever is still uncommitted after that fails the task.
+    /// </summary>
+    private async Task<(TaskOutcome Outcome, string? Error, string? SessionId)> EnsureCommittedAsync(
+        LocalTask task,
+        IReadOnlyList<Workspace> prepared,
+        string workingDirectory,
+        string? sessionId,
+        Usage usage,
+        CancellationToken cancellationToken)
+    {
+        var dirty = await DirtyAsync(prepared, cancellationToken);
+        if (dirty.Count == 0)
+        {
+            return (TaskOutcome.Succeeded, null, sessionId);
+        }
+
+        if (sessionId is null)
+        {
+            return (TaskOutcome.Failed, $"Uncommitted changes left in: {string.Join(", ", dirty)}.", sessionId);
+        }
+
+        logger.LogInformation("Task {TaskId} left uncommitted changes in {Repositories}; asking the agent to commit.", task.TaskId, dirty);
+        var run = await RunSessionAsync(task, CommitRequest(dirty), workingDirectory, sessionId, cancellationToken);
+        usage.Add(run.Final);
+        var (outcome, error) = OutcomeOf(run.Final);
+        if (outcome != TaskOutcome.Succeeded)
+        {
+            return (outcome, error, run.SessionId);
+        }
+
+        dirty = await DirtyAsync(prepared, cancellationToken);
+        return dirty.Count == 0
+            ? (TaskOutcome.Succeeded, null, run.SessionId)
+            : (TaskOutcome.Failed, $"Uncommitted changes left in: {string.Join(", ", dirty)}.", run.SessionId);
+    }
+
+    private async Task<(AgentEvent? Final, string? SessionId)> RunSessionAsync(
+        LocalTask task,
+        string prompt,
+        string workingDirectory,
+        string? resumeSessionId,
+        CancellationToken cancellationToken)
+    {
+        var sessionId = resumeSessionId;
+        await foreach (var agentEvent in runtime.RunAsync(new AgentRunRequest(prompt, workingDirectory, resumeSessionId), cancellationToken))
+        {
+            if (agentEvent.IsFinal)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return (agentEvent, agentEvent.SessionId ?? sessionId);
+            }
+
+            if (agentEvent.Type == AgentEvent.SessionStarted)
+            {
+                sessionId = agentEvent.SessionId;
+            }
+
+            if (ToProgress(task.TaskId, agentEvent) is { } progress)
+            {
+                await InTransactionAsync(tx => ReportProgressAsync(task, progress, tx), cancellationToken);
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return (null, sessionId);
+    }
+
+    private async Task<List<string>> DirtyAsync(IReadOnlyList<Workspace> prepared, CancellationToken cancellationToken)
+    {
+        var dirty = new List<string>();
+        foreach (var workspace in prepared)
+        {
+            if (await workspaces.HasUncommittedChangesAsync(workspace, cancellationToken))
+            {
+                dirty.Add(workspace.Repository);
+            }
+        }
+
+        return dirty;
+    }
+
+    private static (TaskOutcome Outcome, string? Error) OutcomeOf(AgentEvent? final) => final switch
+    {
+        { Type: AgentEvent.Result, IsError: not true } => (TaskOutcome.Succeeded, null),
+        { Type: AgentEvent.Cancelled } => (TaskOutcome.Cancelled, ErrorOf(final)),
+        _ => (TaskOutcome.Failed, ErrorOf(final)),
+    };
+
+    internal static string CommitRequest(IReadOnlyList<string> repositories) =>
+        $"These repositories have uncommitted changes: {string.Join(", ", repositories)}. " +
+        "Commit them, following each repository's own commit conventions.";
+
+    private async Task ReleaseFinishedAsync(CancellationToken cancellationToken)
+    {
+        List<LocalTask> releasing;
+        await using (var connection = await database.OpenAsync(cancellationToken))
+        {
+            releasing = (await connection.QueryAsync<LocalTaskRow>(
+                $"{SelectTasks} WHERE status = @releasing",
+                new { releasing = LocalTaskStatus.Releasing })).Select(r => r.ToTask()).ToList();
+        }
+
+        foreach (var task in releasing)
+        {
+            await workspaces.ReleaseAsync(task.Repositories, task.TaskId, cancellationToken);
+            await using var connection = await database.OpenAsync(cancellationToken);
+            await connection.ExecuteAsync(
+                "DELETE FROM local_tasks WHERE task_id = @taskId AND status = @releasing",
+                new { taskId = task.TaskId, releasing = LocalTaskStatus.Releasing });
+            logger.LogInformation("Released the working copy of task {TaskId}.", task.TaskId);
         }
     }
 
@@ -175,17 +271,10 @@ public sealed class TaskExecutor(
         CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
-        var rows = await connection.QueryAsync<LocalTask>(
-            """
-            SELECT task_id AS TaskId, repository AS Repository, title AS Title,
-                   description AS Description, session_id AS SessionId
-            FROM local_tasks
-            WHERE status = @pending AND task_id NOT IN @excluded
-            ORDER BY created_at
-            LIMIT @limit
-            """,
+        var rows = await connection.QueryAsync<LocalTaskRow>(
+            $"{SelectTasks} WHERE status = @pending AND task_id NOT IN @excluded ORDER BY created_at LIMIT @limit",
             new { pending = LocalTaskStatus.Pending, excluded = excluded.ToArray(), limit });
-        return rows.ToList();
+        return rows.Select(r => r.ToTask()).ToList();
     }
 
     private Task FinishAsync(LocalTask task, TaskResult result, CancellationToken cancellationToken) =>
@@ -193,7 +282,7 @@ public sealed class TaskExecutor(
             async tx =>
             {
                 await tx.Connection!.ExecuteAsync(
-                    "UPDATE local_tasks SET status = @status, session_id = @sessionId, updated_at = @now WHERE task_id = @taskId",
+                    "UPDATE local_tasks SET status = @status, session_id = @sessionId, next_message = NULL, updated_at = @now WHERE task_id = @taskId",
                     new { status = LocalTaskStatus.Finished, sessionId = result.SessionId, now = Now(), taskId = task.TaskId },
                     tx);
                 await outbox.EnqueueAsync(tx, Subject(task), MessageTypes.TaskResult, task.TaskId, result);
@@ -231,6 +320,13 @@ public sealed class TaskExecutor(
         outbox.NotifyEnqueued();
     }
 
+    private const string SelectTasks =
+        """
+        SELECT task_id AS TaskId, repositories AS Repositories, title AS Title, description AS Description,
+               session_id AS SessionId, next_message AS NextMessage
+        FROM local_tasks
+        """;
+
     private string Subject(LocalTask task) => Subjects.TaskEvents(options.Value.Id, task.TaskId);
 
     private string Now() => timeProvider.GetUtcNow().ToString("O");
@@ -262,8 +358,57 @@ public sealed class TaskExecutor(
 internal sealed class LocalTask
 {
     public string TaskId { get; init; } = "";
-    public string Repository { get; init; } = "";
+    public IReadOnlyList<TaskRepository> Repositories { get; init; } = [];
     public string Title { get; init; } = "";
     public string Description { get; init; } = "";
     public string? SessionId { get; init; }
+
+    /// <summary>The message a continued session resumes with, instead of the task's prompt.</summary>
+    public string? NextMessage { get; init; }
+}
+
+/// <summary>Token and cost counters summed over the sessions of one run.</summary>
+internal sealed class Usage
+{
+    public int? Turns { get; private set; }
+    public decimal? CostUsd { get; private set; }
+    public long? InputTokens { get; private set; }
+    public long? OutputTokens { get; private set; }
+
+    public void Add(AgentEvent? final)
+    {
+        if (final is null)
+        {
+            return;
+        }
+
+        Turns = Sum(Turns, final.NumTurns);
+        CostUsd = Sum(CostUsd, final.CostUsd);
+        InputTokens = Sum(InputTokens, final.InputTokens);
+        OutputTokens = Sum(OutputTokens, final.OutputTokens);
+    }
+
+    private static T? Sum<T>(T? total, T? value)
+        where T : struct, System.Numerics.INumber<T> =>
+        value is null ? total : (total ?? T.Zero) + value.Value;
+}
+
+internal sealed class LocalTaskRow
+{
+    public string TaskId { get; init; } = "";
+    public string Repositories { get; init; } = "[]";
+    public string Title { get; init; } = "";
+    public string Description { get; init; } = "";
+    public string? SessionId { get; init; }
+    public string? NextMessage { get; init; }
+
+    public LocalTask ToTask() => new()
+    {
+        TaskId = TaskId,
+        Repositories = JsonSerializer.Deserialize<List<TaskRepository>>(Repositories, ProtocolJson.Options) ?? [],
+        Title = Title,
+        Description = Description,
+        SessionId = SessionId,
+        NextMessage = NextMessage,
+    };
 }

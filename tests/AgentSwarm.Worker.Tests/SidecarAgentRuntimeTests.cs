@@ -22,7 +22,7 @@ public sealed class SidecarAgentRuntimeTests : IDisposable
         Assert.Equal(0.25m, result.CostUsd);
         Assert.Equal(1200, result.InputTokens);
         Assert.Equal(2, result.NumTurns);
-        Assert.Equal("Fix the bug", await File.ReadAllTextAsync(Path.Combine(_workDir, "fake-agent.txt"), TestContext.Current.CancellationToken));
+        Assert.Equal("Fix the bug\n", await File.ReadAllTextAsync(Path.Combine(_workDir, "fake-agent.txt"), TestContext.Current.CancellationToken));
     }
 
     [Fact]

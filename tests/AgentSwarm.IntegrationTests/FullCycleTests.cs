@@ -15,7 +15,7 @@ namespace AgentSwarm.IntegrationTests;
 
 /// <summary>
 /// Runs a master and a worker against a real NATS server, with the fake sidecar in place of the agent,
-/// and follows one hand-written task from the API to a commit on its branch.
+/// and follows one hand-written task from the API to a commit pushed to its branch on the remote.
 /// </summary>
 public sealed class FullCycleTests : IAsyncLifetime, IDisposable
 {
@@ -29,7 +29,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
     public void Dispose() => _repo.Dispose();
 
     [Fact]
-    public async Task Hand_written_task_ends_in_review_with_a_commit_on_its_branch()
+    public async Task Hand_written_task_ends_in_review_with_its_branch_pushed()
     {
         var ct = TestContext.Current.CancellationToken;
 
@@ -41,6 +41,8 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
                 ["Master:NatsUrl"] = _nats.Url,
                 ["Master:DatabasePath"] = Path.Combine(_repo.Root, "master.db"),
                 ["Master:SchedulerInterval"] = "00:00:00.200",
+                ["Master:Repositories:app:Url"] = _repo.RepositoryPath,
+                ["Master:Repositories:app:BaseBranch"] = _repo.DefaultBranch,
             });
         });
         await master.StartAsync(ct);
@@ -50,7 +52,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
         workerSettings["Worker:NatsUrl"] = _nats.Url;
         workerSettings["Worker:DatabasePath"] = Path.Combine(_repo.Root, "worker.db");
         workerSettings["Worker:WorkspaceRoot"] = _repo.WorkspaceRoot;
-        workerSettings["Worker:Repositories:app"] = _repo.RepositoryPath;
+        workerSettings["Worker:Repositories:app:SshKeyPath"] = "";
         using var worker = WorkerApp.Build([], builder => Use(builder.Configuration, workerSettings));
         await worker.StartAsync(ct);
 
@@ -68,14 +70,15 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
 
             var task = details.Task;
             Assert.Equal("worker-1", task.WorkerId);
-            Assert.Equal($"agent/{task.Id}", task.Branch);
-            Assert.Equal(_repo.Git("rev-parse", task.Branch!), task.CommitSha);
+            var change = Assert.Single(details.Changes);
+            Assert.Equal($"agent/{task.Id}", change.Branch);
+            Assert.Equal(_repo.Git("rev-parse", change.Branch), change.CommitSha);
             Assert.Equal("fake-session", task.SessionId);
             Assert.Equal(0.25m, task.CostUsd);
             Assert.Equal(1200, task.InputTokens);
             Assert.Equal(300, task.OutputTokens);
             Assert.Equal(2, task.Turns);
-            Assert.Contains("fake-agent.txt", _repo.Git("show", "--name-only", "--format=", task.Branch!), StringComparison.Ordinal);
+            Assert.Contains("fake-agent.txt", _repo.Git("show", "--name-only", "--format=", change.Branch), StringComparison.Ordinal);
             Assert.Contains(details.Events, e => e.Kind == "Started");
             Assert.Contains(details.Events, e => e.Kind == "ToolUse");
             Assert.Contains(details.Events, e => e.Kind == "Result:Succeeded");

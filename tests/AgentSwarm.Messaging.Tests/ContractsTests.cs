@@ -7,7 +7,7 @@ public class ContractsTests
     [Fact]
     public void Envelope_round_trips_with_its_payload()
     {
-        var payload = new TaskResult("t1", TaskOutcome.Succeeded, Branch: "agent/t1", CostUsd: 0.42m);
+        var payload = new TaskResult("t1", TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/t1", "abc123")], CostUsd: 0.42m);
         var envelope = new Envelope(
             Guid.NewGuid(),
             "worker-a",
@@ -22,7 +22,10 @@ public class ContractsTests
 
         Assert.Equal(envelope.MessageId, copy.MessageId);
         Assert.Equal(3, copy.Seq);
-        Assert.Equal(payload, copy.PayloadAs<TaskResult>());
+        // Records compare lists by reference, so the changes are compared on their own.
+        var result = copy.PayloadAs<TaskResult>();
+        Assert.Equal(payload with { Changes = null }, result with { Changes = null });
+        Assert.Equal(payload.Changes, result.Changes);
     }
 
     [Fact]

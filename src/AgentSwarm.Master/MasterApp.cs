@@ -3,14 +3,15 @@ using AgentSwarm.Master.Scheduling;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging;
+using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master;
 
 /// <summary>Request body of POST /tasks.</summary>
 public sealed record CreateTaskRequest(string Repository, string Title, string Description);
 
-/// <summary>A task with its events, as GET /tasks/{id} returns it.</summary>
-public sealed record TaskDetails(TaskView Task, IReadOnlyList<TaskEventView> Events);
+/// <summary>A task with its pushed changes and its events, as GET /tasks/{id} returns it.</summary>
+public sealed record TaskDetails(TaskView Task, IReadOnlyList<TaskChangeView> Changes, IReadOnlyList<TaskEventView> Events);
 
 /// <summary>Builds the master's web application.</summary>
 public static class MasterApp
@@ -41,12 +42,16 @@ public static class MasterApp
     {
         var tasks = app.MapGroup("/tasks");
 
-        tasks.MapPost("/", async (CreateTaskRequest request, TaskStore store, CancellationToken ct) =>
+        tasks.MapPost("/", async (CreateTaskRequest request, TaskStore store, IOptions<MasterOptions> options, CancellationToken ct) =>
         {
             var errors = new Dictionary<string, string[]>();
             if (string.IsNullOrWhiteSpace(request.Repository))
             {
                 errors["repository"] = ["Required."];
+            }
+            else if (!options.Value.Repositories.ContainsKey(request.Repository.Trim()))
+            {
+                errors["repository"] = ["Not in the repository catalog."];
             }
 
             if (string.IsNullOrWhiteSpace(request.Title))
@@ -67,7 +72,7 @@ public static class MasterApp
 
         tasks.MapGet("/{id}", async (string id, TaskStore store, CancellationToken ct) =>
             await store.GetAsync(id, ct) is { } task
-                ? Results.Ok(new TaskDetails(task, await store.GetEventsAsync(id, ct)))
+                ? Results.Ok(new TaskDetails(task, await store.GetChangesAsync(id, ct), await store.GetEventsAsync(id, ct)))
                 : Results.NotFound());
     }
 }

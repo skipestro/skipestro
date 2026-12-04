@@ -15,16 +15,26 @@ public sealed class WorkerOptions
     /// <summary>How many tasks this worker runs at once.</summary>
     public int Slots { get; set; } = 1;
 
-    /// <summary>Folder under which each task gets its own git worktree.</summary>
+    /// <summary>
+    /// Folder holding the cached clones (<c>cache/</c>) and the tasks' working copies (<c>tasks/</c>).
+    /// </summary>
     public string WorkspaceRoot { get; set; } = "data/workspaces";
 
-    /// <summary>Repositories this worker can work on: name used in tasks to local clone path.</summary>
-    public Dictionary<string, string> Repositories { get; set; } = [];
+    /// <summary>
+    /// Repositories this worker serves, by the name the master's catalog gives them, with the
+    /// credentials to reach them. Where to clone them from comes with each task.
+    /// </summary>
+    public Dictionary<string, RepositoryAccess> Repositories { get; set; } = [];
+}
 
-    /// <summary>Author of the commit the worker makes for changes the agent left uncommitted.</summary>
-    public string GitAuthorName { get; set; } = "AgentSwarm";
-
-    public string GitAuthorEmail { get; set; } = "agentswarm@localhost";
+/// <summary>How a worker reaches one repository.</summary>
+public sealed class RepositoryAccess
+{
+    /// <summary>
+    /// Private SSH key (a deploy key with write access) used for fetch and push; empty to use
+    /// git's own configuration, e.g. for a local path.
+    /// </summary>
+    public string? SshKeyPath { get; set; }
 }
 
 /// <summary>How to start the agent sidecar and what the session may do, section "Sidecar".</summary>

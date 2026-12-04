@@ -12,8 +12,6 @@ public sealed record TaskView(
     string Status,
     string? WorkerId,
     string? SessionId,
-    string? Branch,
-    string? CommitSha,
     int? Turns,
     decimal? CostUsd,
     long? InputTokens,
@@ -21,6 +19,9 @@ public sealed record TaskView(
     string? Error,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
+
+/// <summary>A task branch a worker pushed, per repository.</summary>
+public sealed record TaskChangeView(string Repository, string Branch, string CommitSha);
 
 /// <summary>One recorded event of a task.</summary>
 public sealed record TaskEventView(long Id, string Kind, string? Summary, DateTimeOffset OccurredAt);
@@ -72,11 +73,23 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         return rows.Select(r => new TaskEventView(r.Id, r.Kind, r.Summary, DateTimeOffset.Parse(r.OccurredAt, System.Globalization.CultureInfo.InvariantCulture))).ToList();
     }
 
+    public async Task<IReadOnlyList<TaskChangeView>> GetChangesAsync(string taskId, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        var rows = await connection.QueryAsync<TaskChangeView>(
+            """
+            SELECT repository AS Repository, branch AS Branch, commit_sha AS CommitSha
+            FROM task_changes WHERE task_id = @taskId ORDER BY repository
+            """,
+            new { taskId });
+        return rows.ToList();
+    }
+
     private const string SelectTasks =
         """
         SELECT id AS Id, repository AS Repository, title AS Title, description AS Description,
-               status AS Status, worker_id AS WorkerId, session_id AS SessionId, branch AS Branch,
-               commit_sha AS CommitSha, turns AS Turns, cost_usd AS CostUsd, input_tokens AS InputTokens,
+               status AS Status, worker_id AS WorkerId, session_id AS SessionId,
+               turns AS Turns, cost_usd AS CostUsd, input_tokens AS InputTokens,
                output_tokens AS OutputTokens, error AS Error, created_at AS CreatedAt, updated_at AS UpdatedAt
         FROM tasks
         """;
@@ -90,8 +103,6 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         public string Status { get; init; } = "";
         public string? WorkerId { get; init; }
         public string? SessionId { get; init; }
-        public string? Branch { get; init; }
-        public string? CommitSha { get; init; }
         public long? Turns { get; init; }
         public string? CostUsd { get; init; }
         public long? InputTokens { get; init; }
@@ -108,8 +119,6 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
             Status,
             WorkerId,
             SessionId,
-            Branch,
-            CommitSha,
             (int?)Turns,
             CostUsd is null ? null : decimal.Parse(CostUsd, System.Globalization.CultureInfo.InvariantCulture),
             InputTokens,

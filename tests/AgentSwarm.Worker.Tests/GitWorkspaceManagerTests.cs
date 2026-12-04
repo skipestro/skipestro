@@ -6,71 +6,123 @@ namespace AgentSwarm.Worker.Tests;
 
 public sealed class GitWorkspaceManagerTests : IDisposable
 {
-    private readonly TempGitRepository _repo = new();
+    private readonly TempGitRepository _remote = new();
     private readonly GitWorkspaceManager _manager;
 
     public GitWorkspaceManagerTests()
     {
-        _manager = new GitWorkspaceManager(Options.Create(new WorkerOptions
-        {
-            WorkspaceRoot = _repo.WorkspaceRoot,
-            Repositories = { ["app"] = _repo.RepositoryPath },
-        }));
+        _manager = Manager(_remote.WorkspaceRoot);
     }
 
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
     [Fact]
-    public async Task Workspace_is_a_worktree_on_the_task_branch()
+    public async Task Working_copy_is_a_worktree_of_the_cached_clone_on_the_task_branch()
     {
-        var workspace = await _manager.PrepareAsync("app", "t1", TestContext.Current.CancellationToken);
+        var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
 
         Assert.Equal("agent/t1", workspace.Branch);
+        Assert.Equal(_manager.TaskPath("t1"), workspace.Path);
         Assert.True(File.Exists(Path.Combine(workspace.Path, "README.md")));
-        Assert.Contains("agent/t1", _repo.Git("branch", "--list", "agent/t1"), StringComparison.Ordinal);
+        Assert.True(Directory.Exists(Path.Combine(_remote.WorkspaceRoot, "cache", "app.git")));
+        Assert.Empty(_remote.Git("branch", "--list", "agent/t1"));
     }
 
     [Fact]
-    public async Task Preparing_again_reuses_the_workspace_and_keeps_its_changes()
+    public async Task New_task_starts_from_the_fresh_base_branch()
     {
-        var first = await _manager.PrepareAsync("app", "t1", TestContext.Current.CancellationToken);
-        await File.WriteAllTextAsync(Path.Combine(first.Path, "work.txt"), "in progress", TestContext.Current.CancellationToken);
+        await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+        _remote.CommitFile(_remote.DefaultBranch, "later.txt", "pushed by someone else");
 
-        var second = await _manager.PrepareAsync("app", "t1", TestContext.Current.CancellationToken);
+        var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t2", Ct);
+
+        Assert.True(File.Exists(Path.Combine(workspace.Path, "later.txt")));
+    }
+
+    [Fact]
+    public async Task Preparing_again_reuses_the_worktree_and_keeps_its_changes()
+    {
+        var first = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+        await File.WriteAllTextAsync(Path.Combine(first.Path, "work.txt"), "in progress", Ct);
+
+        var second = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
 
         Assert.Equal(first, second);
-        Assert.True(File.Exists(Path.Combine(second.Path, "work.txt")));
+        Assert.True(await _manager.HasUncommittedChangesAsync(second, Ct));
     }
 
     [Fact]
-    public async Task Uncommitted_changes_are_committed_to_the_task_branch()
+    public async Task Committed_work_is_pushed_to_the_task_branch_on_the_remote()
     {
-        var ct = TestContext.Current.CancellationToken;
-        var workspace = await _manager.PrepareAsync("app", "t1", ct);
-        await File.WriteAllTextAsync(Path.Combine(workspace.Path, "new.txt"), "agent output", ct);
+        var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+        Commit(workspace, "new.txt");
 
-        var head = await _manager.CommitAllAsync(workspace, "agent: add new.txt", ct);
+        var change = await _manager.PushAsync(workspace, Ct);
 
-        Assert.Equal(head, _repo.Git("rev-parse", "agent/t1"));
-        Assert.Equal("agent: add new.txt", _repo.Git("log", "-1", "--format=%s", "agent/t1"));
-        Assert.Equal("new.txt", _repo.Git("diff", "--name-only", "HEAD", "agent/t1"));
+        Assert.NotNull(change);
+        Assert.Equal("app", change.Repository);
+        Assert.Equal("agent/t1", change.Branch);
+        Assert.Equal(_remote.Git("rev-parse", "agent/t1"), change.CommitSha);
+        Assert.False(await _manager.HasUncommittedChangesAsync(workspace, Ct));
     }
 
     [Fact]
-    public async Task Clean_workspace_needs_no_commit()
+    public async Task Branch_without_new_commits_is_not_pushed()
     {
-        var ct = TestContext.Current.CancellationToken;
-        var workspace = await _manager.PrepareAsync("app", "t1", ct);
+        var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
 
-        var head = await _manager.CommitAllAsync(workspace, "nothing", ct);
-
-        Assert.Equal(_repo.Git("rev-parse", "HEAD"), head);
+        Assert.Null(await _manager.PushAsync(workspace, Ct));
+        Assert.Empty(_remote.Git("branch", "--list", "agent/t1"));
     }
 
     [Fact]
-    public async Task Unknown_repository_is_refused()
+    public async Task Another_worker_continues_from_the_pushed_task_branch()
+    {
+        var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+        Commit(workspace, "new.txt");
+        await _manager.PushAsync(workspace, Ct);
+
+        var other = Manager(Path.Combine(_remote.Root, "other-worker"));
+        var continued = await other.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+
+        Assert.True(File.Exists(Path.Combine(continued.Path, "new.txt")));
+    }
+
+    [Fact]
+    public async Task Release_removes_the_working_copy_but_keeps_the_pushed_branch()
+    {
+        var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+        Commit(workspace, "new.txt");
+        await _manager.PushAsync(workspace, Ct);
+
+        await _manager.ReleaseAsync([_remote.AsTaskRepository()], "t1", Ct);
+
+        Assert.False(Directory.Exists(workspace.Path));
+        Assert.NotEmpty(_remote.Git("branch", "--list", "agent/t1"));
+        var again = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+        Assert.True(File.Exists(Path.Combine(again.Path, "new.txt")));
+    }
+
+    [Fact]
+    public async Task Repository_the_worker_does_not_serve_is_refused()
     {
         await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _manager.PrepareAsync("missing", "t1", TestContext.Current.CancellationToken));
+            () => _manager.PrepareAsync(_remote.AsTaskRepository("missing"), "t1", Ct));
     }
 
-    public void Dispose() => _repo.Dispose();
+    public void Dispose() => _remote.Dispose();
+
+    private static GitWorkspaceManager Manager(string workspaceRoot) =>
+        new(Options.Create(new WorkerOptions
+        {
+            WorkspaceRoot = workspaceRoot,
+            Repositories = { ["app"] = new RepositoryAccess() },
+        }));
+
+    private static void Commit(Workspace workspace, string fileName)
+    {
+        File.WriteAllText(Path.Combine(workspace.Path, fileName), "agent output");
+        TempGitRepository.Run(workspace.Path, "add", "--all");
+        TempGitRepository.Run(workspace.Path, "-c", "user.name=Agent", "-c", "user.email=agent@localhost", "commit", "--quiet", "-m", $"feat: add {fileName}");
+    }
 }

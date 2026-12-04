@@ -10,13 +10,28 @@ public sealed record RegisterRequest(
 /// <summary>The master's reply to <see cref="RegisterRequest"/>.</summary>
 public sealed record RegisterReply(bool Accepted, string? Reason = null);
 
+/// <summary>
+/// A repository a task works on. <paramref name="Path"/> is its folder inside the task's working copy;
+/// empty for the root, which is where the agent runs.
+/// </summary>
+public sealed record TaskRepository(string Name, string RemoteUrl, string BaseBranch, string Path = "");
+
 /// <summary>Master to worker: run a task.</summary>
 public sealed record AssignTask(
     string TaskId,
-    string Repository,
+    IReadOnlyList<TaskRepository> Repositories,
     string Title,
     string Description,
     string? ResumeSessionId = null);
+
+/// <summary>
+/// Master to worker: resume the finished session of a task with one more message, e.g. the
+/// comments of a review that asked for changes.
+/// </summary>
+public sealed record ContinueTask(string TaskId, string Message);
+
+/// <summary>Master to worker: the task has ended for good; drop its working copy.</summary>
+public sealed record ReleaseTask(string TaskId);
 
 /// <summary>Master to worker: stop a task and release its slot.</summary>
 public sealed record CancelTask(string TaskId);
@@ -52,12 +67,17 @@ public enum TaskOutcome
     Cancelled,
 }
 
-/// <summary>Worker to master: a task run ended.</summary>
+/// <summary>A task branch the worker pushed: the repository, the branch and its head.</summary>
+public sealed record RepositoryChange(string Repository, string Branch, string CommitSha);
+
+/// <summary>
+/// Worker to master: a task run ended. <paramref name="Changes"/> lists the repositories whose task
+/// branch moved past its base and was pushed.
+/// </summary>
 public sealed record TaskResult(
     string TaskId,
     TaskOutcome Outcome,
-    string? Branch = null,
-    string? CommitSha = null,
+    IReadOnlyList<RepositoryChange>? Changes = null,
     string? SessionId = null,
     int? Turns = null,
     decimal? CostUsd = null,

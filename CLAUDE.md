@@ -51,8 +51,10 @@ applies `TaskProgress` / `TaskResult` (ignoring events from a worker that does n
 to `Running`, then `InReview` / `Failed` / `Cancelled`.
 
 **Worker flow.** `WorkerCommandApplier` stores an assigned task in `local_tasks` (`Pending`). `TaskExecutor` picks
-pending tasks up to `Slots`, prepares a worktree on branch `agent/<taskId>` (`GitWorkspaceManager`, reused if it
-exists), streams `IAgentRuntime` events as progress, commits leftovers on success and reports the result — all via
+pending tasks up to `Slots`, builds the working copy (`GitWorkspaceManager`: one bare clone per repository under
+`cache/`, a worktree per task under `tasks/<taskId>` on branch `agent/<taskId>`, reused if it exists), streams
+`IAgentRuntime` events as progress, gives the session one more turn if it left changes uncommitted, pushes the
+branches that moved past their base (never forced) and reports the result with the pushed changes — all via
 the outbox. Tasks left `Running` by a shutdown are reset to `Pending` at start.
 
 **Sidecar protocol.** One JSON line on stdin starts the session (snake_case options); stdout carries JSON-line events

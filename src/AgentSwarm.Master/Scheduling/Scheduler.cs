@@ -11,7 +11,12 @@ namespace AgentSwarm.Master.Scheduling;
 /// Gives queued tasks to registered workers that have the task's repository and a free slot.
 /// The status change and the AssignTask command are written in one transaction.
 /// </summary>
-public sealed class Scheduler(SqliteDatabase database, Outbox outbox, TimeProvider timeProvider)
+public sealed class Scheduler(
+    SqliteDatabase database,
+    Outbox outbox,
+    IOptions<MasterOptions> options,
+    TimeProvider timeProvider,
+    ILogger<Scheduler> logger)
 {
     /// <summary>Assigns as many queued tasks as free slots allow. Returns the number assigned.</summary>
     public async Task<int> AssignQueuedAsync(CancellationToken cancellationToken)
@@ -39,8 +44,15 @@ public sealed class Scheduler(SqliteDatabase database, Outbox outbox, TimeProvid
             transaction);
 
         var assigned = 0;
+        var catalog = options.Value.Repositories;
         foreach (var task in queued)
         {
+            if (!catalog.TryGetValue(task.Repository, out var repository))
+            {
+                logger.LogWarning("Task {TaskId} waits: repository {Repository} is not in the catalog.", task.Id, task.Repository);
+                continue;
+            }
+
             var worker = workers.FirstOrDefault(w => w.FreeSlots > 0 && w.Has(task.Repository));
             if (worker is null)
             {
@@ -62,7 +74,11 @@ public sealed class Scheduler(SqliteDatabase database, Outbox outbox, TimeProvid
                 Subjects.WorkerCommands(worker.Id),
                 MessageTypes.AssignTask,
                 task.Id,
-                new AssignTask(task.Id, task.Repository, task.Title, task.Description));
+                new AssignTask(
+                    task.Id,
+                    [new TaskRepository(task.Repository, repository.Url, repository.BaseBranch)],
+                    task.Title,
+                    task.Description));
 
             worker.FreeSlots--;
             assigned++;

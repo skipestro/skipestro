@@ -7,6 +7,7 @@ using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Tests;
 using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master.Tests;
 
@@ -25,7 +26,15 @@ public sealed class MasterTests : IAsyncLifetime
         var outbox = new Outbox("master", TimeProvider.System);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         _registry = new WorkerRegistry(_db.Database, TimeProvider.System);
-        _scheduler = new Scheduler(_db.Database, outbox, TimeProvider.System);
+        var options = Options.Create(new MasterOptions
+        {
+            Repositories =
+            {
+                ["app"] = new CatalogRepository { Url = "ssh://git@forge/app.git", BaseBranch = "main" },
+                ["docs"] = new CatalogRepository { Url = "ssh://git@forge/docs.git" },
+            },
+        });
+        _scheduler = new Scheduler(_db.Database, outbox, options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
     }
@@ -59,7 +68,19 @@ public sealed class MasterTests : IAsyncLifetime
         var command = Assert.Single(await OutboxAsync());
         Assert.Equal(MessageTypes.AssignTask, command.Envelope.Type);
         Assert.Equal(Subjects.WorkerCommands("w1"), command.Subject);
-        Assert.Equal(first.Id, command.Envelope.PayloadAs<AssignTask>().TaskId);
+        var assign = command.Envelope.PayloadAs<AssignTask>();
+        Assert.Equal(first.Id, assign.TaskId);
+        Assert.Equal([new TaskRepository("app", "ssh://git@forge/app.git", "main")], assign.Repositories);
+    }
+
+    [Fact]
+    public async Task Task_on_a_repository_missing_from_the_catalog_stays_queued()
+    {
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, 1, ["gone"]), Ct);
+        var task = await _tasks.CreateAsync("gone", "Fix", "", Ct);
+
+        Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
+        Assert.Equal(SwarmTaskStatus.Queued, (await _tasks.GetAsync(task.Id, Ct))!.Status);
     }
 
     [Fact]
@@ -86,15 +107,42 @@ public sealed class MasterTests : IAsyncLifetime
             task.Id,
             3,
             MessageTypes.TaskResult,
-            new TaskResult(task.Id, TaskOutcome.Succeeded, "agent/x", "abc123", "s-1", 4, 0.75m, 100, 50));
+            new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/x", "abc123")], "s-1", 4, 0.75m, 100, 50));
 
         var view = (await _tasks.GetAsync(task.Id, Ct))!;
         Assert.Equal(SwarmTaskStatus.InReview, view.Status);
-        Assert.Equal("agent/x", view.Branch);
-        Assert.Equal("abc123", view.CommitSha);
+        Assert.Equal([new TaskChangeView("app", "agent/x", "abc123")], await _tasks.GetChangesAsync(task.Id, Ct));
         Assert.Equal("s-1", view.SessionId);
         Assert.Equal(0.75m, view.CostUsd);
         Assert.Equal(3, (await _tasks.GetEventsAsync(task.Id, Ct)).Count);
+    }
+
+    [Fact]
+    public async Task Counters_add_up_over_the_runs_of_a_task()
+    {
+        var task = await AssignedTaskAsync();
+        var change = new RepositoryChange("app", "agent/x", "abc123");
+
+        await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [change], "s-1", 4, 0.75m, 100, 50));
+        await ApplyAsync("w1", task.Id, 2, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [change with { CommitSha = "def456" }], "s-1", 2, 0.5m, 10, 5));
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal(6, view.Turns);
+        Assert.Equal(1.25m, view.CostUsd);
+        Assert.Equal(110, view.InputTokens);
+        Assert.Equal("def456", Assert.Single(await _tasks.GetChangesAsync(task.Id, Ct)).CommitSha);
+    }
+
+    [Fact]
+    public async Task Success_without_changes_counts_as_a_failure()
+    {
+        var task = await AssignedTaskAsync();
+
+        await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, []));
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal(SwarmTaskStatus.Failed, view.Status);
+        Assert.Contains("without changing", view.Error, StringComparison.Ordinal);
     }
 
     [Fact]

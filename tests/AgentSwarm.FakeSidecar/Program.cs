@@ -1,9 +1,13 @@
 // Stands in for the Python sidecar in tests: speaks the same JSON-lines protocol without
 // calling the Claude API. The mode comes from the FAKE_SIDECAR_MODE environment variable:
-//   success (default) - writes fake-agent.txt into the working directory and reports a result
+//   success (default) - appends the prompt to fake-agent.txt in the working directory, commits it
+//                       when that is a git working tree, and reports a result
+//   lazy              - like success, but commits only when its session is resumed
+//   stubborn          - like success, but never commits
 //   error             - reports an error event
 //   crash             - exits with code 3 without a final event
 //   hang              - waits until it receives a cancel request, then reports cancelled
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -14,6 +18,7 @@ Console.OutputEncoding = new UTF8Encoding(false);
 var start = JsonNode.Parse(Console.ReadLine() ?? "{}")!;
 var cwd = (string?)start["cwd"] ?? ".";
 var prompt = (string?)start["prompt"] ?? "";
+var resumed = start["resume_session_id"] is not null;
 var mode = Environment.GetEnvironmentVariable("FAKE_SIDECAR_MODE") ?? "success";
 
 void Emit(object value) => Console.WriteLine(JsonSerializer.Serialize(value));
@@ -44,7 +49,19 @@ switch (mode)
     default:
         Emit(new { type = "message", text = "Working on it." });
         Emit(new { type = "tool_use", name = "Write" });
-        File.WriteAllText(Path.Combine(cwd, "fake-agent.txt"), prompt);
+        File.AppendAllText(Path.Combine(cwd, "fake-agent.txt"), prompt + "\n");
+        var commits = mode switch
+        {
+            "lazy" => resumed,
+            "stubborn" => false,
+            _ => true,
+        };
+        if (commits && (File.Exists(Path.Combine(cwd, ".git")) || Directory.Exists(Path.Combine(cwd, ".git"))))
+        {
+            Git(cwd, "add", "--all");
+            Git(cwd, "-c", "user.name=Fake Agent", "-c", "user.email=fake@localhost", "commit", "--quiet", "-m", "feat: fake agent change");
+        }
+
         Emit(new
         {
             type = "result",
@@ -58,4 +75,25 @@ switch (mode)
             text = "Done.",
         });
         return 0;
+}
+
+static void Git(string workingDirectory, params string[] arguments)
+{
+    // Git's output must not reach stdout, which carries the protocol.
+    var startInfo = new ProcessStartInfo("git")
+    {
+        WorkingDirectory = workingDirectory,
+        UseShellExecute = false,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+    };
+    foreach (var argument in arguments)
+    {
+        startInfo.ArgumentList.Add(argument);
+    }
+
+    using var process = Process.Start(startInfo)!;
+    process.StandardOutput.ReadToEnd();
+    process.StandardError.ReadToEnd();
+    process.WaitForExit();
 }

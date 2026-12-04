@@ -8,7 +8,7 @@ AgentSwarm runs coding tasks from a tracker on several Claude Agent SDK workers 
 
 **Goals**
 
-- Pull ready tasks from a pluggable task source (Forgejo issues first, YouTrack next) and run each on a worker node.
+- Pull ready tasks from a pluggable task source (Forgejo issues first, other trackers later) and run each on a worker node.
 - One master node owns planning, state and the decision history; workers only execute.
 - A worker's question goes to the master: it is answered from a matching past decision or escalated to a human.
 - No lost or duplicated work after a crash of a worker, the master or the link between them.
@@ -18,7 +18,7 @@ AgentSwarm runs coding tasks from a tracker on several Claude Agent SDK workers 
 
 - Answering questions automatically from precedent: the MVP records decisions and only suggests matches; a human confirms each answer.
 - Telegram, Slack or other human channels: the MVP has a web UI behind an abstraction.
-- Task sources other than Forgejo issues; YouTrack follows right after the MVP.
+- Task sources and forges other than Forgejo; YouTrack, GitLab and GitHub come in a later integrations stage.
 - High availability of the master, multi-tenant use, autoscaling of workers.
 
 ## Architecture
@@ -152,11 +152,15 @@ Any state before *Done* can also move to *Cancelled* from the web UI; it is left
 
 **Waiting for an answer.** When the agent asks a blocking question, its turn ends, the sidecar reports the session id, and the task moves to *WaitingForAnswer* without holding a slot. The answer re-queues it with a resume flag.
 
-**Resume affinity.** The Agent SDK keeps a session's transcript in files on the machine that ran it, and the workspace is there too. In the MVP a resumed task therefore goes back to the same worker. The task branches are pushed after every run from stage 2 on, so only the transcript ties a session to its worker; shipping the transcript is deferred.
+**Resume affinity.** The Agent SDK keeps a session's transcript in files on the machine that ran it, and the workspace is there too. A resumed task therefore goes back to the same worker, and its worktree is kept until the task ends, since the transcript is filed under the working directory. If a human removes that worker from the swarm, its tasks are re-planned to another worker and start a new session from the pushed branches, with the task's earlier runs and the review comments in the prompt. The task branches are pushed after every run from stage 2 on, so only the transcript ties a session to its worker; shipping the transcript is deferred.
 
 **Safe re-runs.** A task may run more than once after a crash, so every outward effect is idempotent: one branch per task (`agent/<task-id>`), a pull request is created only if none exists for that branch, a status write to the tracker carries the state it moves from.
 
-**Done means reviewed.** The agent's result is a pull request; the task is *InReview* until a human merges or rejects it. A rejection with a comment re-queues the task with that comment as the next message.
+**Done means reviewed.** The agent's result is a pull request; the task is *InReview* until a human decides on it:
+
+- **Merged:** the task is *Done*; the pull request names the issue (`Closes #N`), so the issue closes with it.
+- **Changes requested** (a review asking for changes, with comments): the task is re-queued to its worker and the same session resumes with the review comments as the next message.
+- **Closed without merging:** the task is *Cancelled* and is not retried.
 
 **Master review before the pull request (after the MVP).** Later the master reviews the pushed branch before opening the pull request and, when it finds significant problems, sends the task back to the worker with the findings as the next message; minor remarks go into the pull request description instead. Until then the pull request is opened as soon as the branch is pushed.
 
@@ -250,19 +254,21 @@ The MVP is built in six stages, each ending in something that runs end to end; t
       and a failed task is not retried.
 2. **Forgejo and the web UI.**
     - `ITaskSource` for Forgejo issues: polling, Definition of Ready and claim by label, label and comment write-back.
-    - Repository catalog on the master, the forge chosen per repository; the worker keeps a cached clone per repository, fetches before a task and pushes the task branch after it.
+    - Repository catalog in the master's configuration, the forge chosen per repository; the worker keeps a cached clone per repository, filled from the catalog's URL, fetches before a task and pushes the task branch after it.
+    - Credentials: the master acts on Forgejo as a dedicated bot user with an API token; each worker pushes over SSH with a deploy key with write access, one per worker and repository.
+    - Labels `agent:ready`, `agent:in-progress`, `agent:review`, `agent:failed` by default, created by the master where missing; issues polled every minute, pull requests every 2 minutes. The prompt is the issue's title and text with a link to it.
     - Ready for workspaces without building them: a task targets a workspace (here always a single repository), and its result is a list of per-repository changes, so the protocol and the schema need no change in stage 3.
     - The agent commits; the worker's fallback commit from stage 1 is replaced by one follow-up turn asking for the missing commits.
-    - `IForge` for Forgejo: pull request per task, created only if none exists for the branch; *InReview* until a human merges or rejects.
-    - Task source and forge tests run against a real Forgejo in a container; the master's logic is tested with in-memory fakes.
-    - Web UI: tasks, sessions, their events and costs.
-    - *Exit:* a labelled Forgejo issue becomes a pull request and the issue moves to review with no manual step, checked end to end against a Forgejo container.
+    - `IForge` for Forgejo: pull request per task, created only if none exists for the branch; review outcomes as under *Done means reviewed*: changes requested resume the same session on the same worker, which keeps the task's worktree until the task ends; removing a worker from the swarm re-plans its tasks to a new session elsewhere.
+    - Task source and forge tests run against a real Forgejo (latest release, pinned tag) in a container; the master's logic is tested with in-memory fakes.
+    - Web UI in the master: Blazor with interactive server rendering, read-only, updated live over its SignalR connection: tasks, sessions, their events and costs, workers. No authentication; the master listens on localhost only.
+    - *Exit:* a labelled Forgejo issue becomes a pull request and the issue moves to review with no manual step, and a review asking for changes is worked into the same pull request by the same session; checked end to end against a Forgejo container.
 3. **Workspaces.**
     - Workspaces in the catalog: root repository, members and their paths, default base branches, test dependencies between members, setup command.
     - Working copy built from worktrees: the root plus the members the task needs, with the members their tests depend on; the prompt lists what is present and what is not.
     - Tasks from root-repository issues with members chosen by labels; tasks from member-repository issues run inside their workspace.
-    - Push and a pull request for every changed repository, possibly on different forges; the task is *Done* when all are merged. `IForge` for GitHub, tested against an HTTP fake and checked by hand on a sandbox repository.
-    - *Exit:* an issue in a workspace's root repository yields linked pull requests in the root and in two members on two forges, and the task closes once all are merged.
+    - Push and a pull request for every changed repository; the task is *Done* when all are merged. All repositories are on Forgejo in this stage; the model already allows a forge per repository.
+    - *Exit:* an issue in a workspace's root repository yields linked pull requests in the root and in two members, and the task closes once all are merged; checked end to end against a Forgejo container.
 4. **Questions and suspend/resume.**
     - Before the stage starts: settle the role of `Answer` (open question below).
     - `ask_master` tool and permission requests routed to the master.
@@ -288,9 +294,8 @@ The MVP is built in six stages, each ending in something that runs end to end; t
 - Telegram and Slack channels; grouping of similar open questions.
 - Moving a suspended session to another worker.
 - Master review of the pushed branch before the pull request, sending the task back on significant findings.
-- `IForge` for GitLab.
+- Integrations stage, when needed: `IForge` for GitLab and GitHub (tested against HTTP fakes and checked by hand, their servers being too heavy or impossible to run in tests); `ITaskSource` for YouTrack, with Definition of Ready by status or custom field, claim, status and comment write-back; then workspaces spanning several forges.
 - Master review of a workspace task's changes as one set; merge order of linked pull requests; checking the set together in CI.
-- `ITaskSource` for YouTrack: Definition of Ready by status or custom field, claim, status and comment write-back.
 - Containers per task; task dependencies.
 - Conflict-aware planning: choosing the next tasks by conflict risk, holding back breaking changes (see *Choosing what runs next*).
 - Managed Agents as a second `IAgentRuntime`.
@@ -300,11 +305,9 @@ The MVP is built in six stages, each ending in something that runs end to end; t
 
 - [ ] Sidecar in Python or TypeScript? Both SDKs are equivalent; Python is assumed here.
 - [ ] One sidecar process per session, or one per worker running several sessions?
-- [ ] Where does the master run, and who may open the web UI (authentication)?
+- [ ] Where does the master run, and who may open the web UI (authentication)? Until stage 5 the master listens on localhost only, without authentication.
 - [ ] Which YouTrack statuses and fields map to *Ready*, *In progress by agent*, *In review*, *Done*? To be settled when the YouTrack source is built.
 - [ ] Budget defaults per task: tokens, cost, wall-clock time.
-- [ ] Does a rejected pull request re-queue the task automatically, or wait for a human?
-- [ ] Resume affinity: is pinning a resumed session to the same worker acceptable for the MVP?
 - [ ] Is a separate `Answer` command needed? By the lifecycle, an answer re-queues the task and the session resumes through `AssignTask` with the resume flag, so `Answer` may only matter for permission requests answered while the session is still alive. To be settled before stage 4; it does not affect stages 1 to 3.
 - [ ] Temporal or NATS JetStream as the backbone from stage 5 on? Decided by the spike.
 - [ ] How does the master estimate a task's conflict risk and whether it is a breaking change: from the issue text by a model, from labels, from the files the previous tasks touched? To be settled before conflict-aware planning.

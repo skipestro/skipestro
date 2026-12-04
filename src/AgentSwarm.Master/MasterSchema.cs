@@ -49,5 +49,20 @@ internal static class MasterSchema
             );
             CREATE INDEX task_events_task ON task_events (task_id, id);
             """),
+        new(
+            11,
+            "changes per repository",
+            """
+            CREATE TABLE task_changes (
+                task_id    TEXT NOT NULL REFERENCES tasks (id),
+                repository TEXT NOT NULL,
+                branch     TEXT NOT NULL,
+                commit_sha TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (task_id, repository)
+            );
+            ALTER TABLE tasks DROP COLUMN branch;
+            ALTER TABLE tasks DROP COLUMN commit_sha;
+            """),
     ];
 }

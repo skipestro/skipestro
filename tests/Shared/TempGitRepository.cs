@@ -2,7 +2,10 @@ using System.Diagnostics;
 
 namespace AgentSwarm.Tests.Shared;
 
-/// <summary>A git repository with one commit in a temporary folder, deleted on dispose.</summary>
+/// <summary>
+/// A git repository with one commit in a temporary folder, deleted on dispose. Tests use it as the
+/// remote that workers clone from and push to.
+/// </summary>
 internal sealed class TempGitRepository : IDisposable
 {
     public TempGitRepository()
@@ -16,7 +19,11 @@ internal sealed class TempGitRepository : IDisposable
         File.WriteAllText(Path.Combine(RepositoryPath, "README.md"), "# test\n");
         Git("add", "--all");
         Git("-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--quiet", "-m", "initial");
+        DefaultBranch = Git("symbolic-ref", "--short", "HEAD");
     }
+
+    /// <summary>The branch the initial commit is on, which depends on git's version and settings.</summary>
+    public string DefaultBranch { get; }
 
     /// <summary>Folder holding the repository and the workspaces.</summary>
     public string Root { get; }
@@ -25,12 +32,27 @@ internal sealed class TempGitRepository : IDisposable
 
     public string WorkspaceRoot { get; }
 
+    /// <summary>This repository as a task sees it, under the given catalog name.</summary>
+    public AgentSwarm.Contracts.TaskRepository AsTaskRepository(string name = "app") => new(name, RepositoryPath, DefaultBranch);
+
+    /// <summary>Commits a file directly on the remote, as someone else would.</summary>
+    public void CommitFile(string branch, string fileName, string content)
+    {
+        Git("checkout", "--quiet", branch);
+        File.WriteAllText(Path.Combine(RepositoryPath, fileName), content);
+        Git("add", "--all");
+        Git("-c", "user.name=Test", "-c", "user.email=test@localhost", "commit", "--quiet", "-m", $"add {fileName}");
+    }
+
     /// <summary>Runs git in the repository and returns its trimmed output.</summary>
-    public string Git(params string[] arguments)
+    public string Git(params string[] arguments) => Run(RepositoryPath, arguments);
+
+    /// <summary>Runs git in a folder and returns its trimmed output.</summary>
+    public static string Run(string workingDirectory, params string[] arguments)
     {
         var start = new ProcessStartInfo("git")
         {
-            WorkingDirectory = RepositoryPath,
+            WorkingDirectory = workingDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
