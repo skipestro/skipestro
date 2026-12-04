@@ -1,0 +1,73 @@
+using AgentSwarm.Master.Events;
+using AgentSwarm.Master.Scheduling;
+using AgentSwarm.Master.Tasks;
+using AgentSwarm.Master.Workers;
+using AgentSwarm.Messaging;
+
+namespace AgentSwarm.Master;
+
+/// <summary>Request body of POST /tasks.</summary>
+public sealed record CreateTaskRequest(string Repository, string Title, string Description);
+
+/// <summary>A task with its events, as GET /tasks/{id} returns it.</summary>
+public sealed record TaskDetails(TaskView Task, IReadOnlyList<TaskEventView> Events);
+
+/// <summary>Builds the master's web application.</summary>
+public static class MasterApp
+{
+    public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configure = null)
+    {
+        var builder = WebApplication.CreateBuilder(args);
+        configure?.Invoke(builder);
+
+        var section = builder.Configuration.GetSection(MasterOptions.Section);
+        builder.Services.Configure<MasterOptions>(section);
+        var options = section.Get<MasterOptions>() ?? new MasterOptions();
+
+        builder.Services.AddSwarmMessaging(options.NodeId, options.DatabasePath, options.NatsUrl, MasterSchema.Migrations);
+        builder.Services.AddSingleton<TaskStore>();
+        builder.Services.AddSingleton<Scheduler>();
+        builder.Services.AddSingleton<WorkerEventApplier>();
+        builder.Services.AddSingleton<WorkerRegistry>();
+        builder.Services.AddHostedService<MasterMessagingService>();
+        builder.Services.AddHostedService<SchedulerService>();
+
+        var app = builder.Build();
+        MapTaskApi(app);
+        return app;
+    }
+
+    private static void MapTaskApi(WebApplication app)
+    {
+        var tasks = app.MapGroup("/tasks");
+
+        tasks.MapPost("/", async (CreateTaskRequest request, TaskStore store, CancellationToken ct) =>
+        {
+            var errors = new Dictionary<string, string[]>();
+            if (string.IsNullOrWhiteSpace(request.Repository))
+            {
+                errors["repository"] = ["Required."];
+            }
+
+            if (string.IsNullOrWhiteSpace(request.Title))
+            {
+                errors["title"] = ["Required."];
+            }
+
+            if (errors.Count > 0)
+            {
+                return Results.ValidationProblem(errors);
+            }
+
+            var task = await store.CreateAsync(request.Repository.Trim(), request.Title.Trim(), request.Description ?? "", ct);
+            return Results.Created($"/tasks/{task.Id}", task);
+        });
+
+        tasks.MapGet("/", (TaskStore store, CancellationToken ct) => store.ListAsync(ct));
+
+        tasks.MapGet("/{id}", async (string id, TaskStore store, CancellationToken ct) =>
+            await store.GetAsync(id, ct) is { } task
+                ? Results.Ok(new TaskDetails(task, await store.GetEventsAsync(id, ct)))
+                : Results.NotFound());
+    }
+}

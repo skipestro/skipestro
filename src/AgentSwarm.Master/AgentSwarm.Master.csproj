@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <!-- Relative paths in appsettings.json resolve against the project folder. -->
+    <RunWorkingDirectory>$(MSBuildProjectDirectory)</RunWorkingDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AgentSwarm.Messaging\AgentSwarm.Messaging.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentSwarm.Master.Tests" />
+    <InternalsVisibleTo Include="AgentSwarm.IntegrationTests" />
+  </ItemGroup>
+</Project>

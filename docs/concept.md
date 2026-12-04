@@ -209,6 +209,8 @@ The MVP is built in five stages, each ending in something that runs end to end; 
     - Sidecar runs one Agent SDK session in a git worktree; events stored in SQLite.
     - Tasks are entered by hand through a minimal API.
     - *Exit:* a hand-written task produces a branch with commits, and its events and cost are visible.
+    - *Status:* implemented; see the README for how to run it. Not yet covered: the worker ignores `CancelTask`,
+      and a failed task is not retried.
 2. **YouTrack and the web UI.**
     - `ITaskSource` for YouTrack: polling, Definition of Ready by status or custom field, claim, status and comment write-back.
     - Pull request per task; *InReview* until a human merges or rejects.

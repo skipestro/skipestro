@@ -1,0 +1,146 @@
+using AgentSwarm.Contracts;
+using AgentSwarm.Master.Events;
+using AgentSwarm.Master.Scheduling;
+using AgentSwarm.Master.Tasks;
+using AgentSwarm.Master.Workers;
+using AgentSwarm.Messaging;
+using AgentSwarm.Messaging.Tests;
+using Dapper;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace AgentSwarm.Master.Tests;
+
+public sealed class MasterTests : IAsyncLifetime
+{
+    private TestDatabase _db = null!;
+    private TaskStore _tasks = null!;
+    private WorkerRegistry _registry = null!;
+    private Scheduler _scheduler = null!;
+    private InboxProcessor _inbox = null!;
+    private WorkerEventApplier _events = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        _db = await TestDatabase.CreateAsync([.. MasterSchema.Migrations]);
+        var outbox = new Outbox("master", TimeProvider.System);
+        _tasks = new TaskStore(_db.Database, TimeProvider.System);
+        _registry = new WorkerRegistry(_db.Database, TimeProvider.System);
+        _scheduler = new Scheduler(_db.Database, outbox, TimeProvider.System);
+        _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
+        _events = new WorkerEventApplier(TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
+    }
+
+    public async ValueTask DisposeAsync() => await _db.DisposeAsync();
+
+    [Fact]
+    public async Task Worker_with_another_protocol_version_is_refused()
+    {
+        var reply = await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version + 1, 1, ["app"]), Ct);
+
+        Assert.False(reply.Accepted);
+        Assert.Contains("not supported", reply.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Queued_task_goes_to_a_worker_with_its_repository_and_a_free_slot()
+    {
+        await _registry.RegisterAsync(new RegisterRequest("other", Protocol.Version, 1, ["docs"]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, 1, ["app"]), Ct);
+        var first = await _tasks.CreateAsync("app", "First", "", Ct);
+        var second = await _tasks.CreateAsync("app", "Second", "", Ct);
+
+        var assigned = await _scheduler.AssignQueuedAsync(Ct);
+
+        Assert.Equal(1, assigned);
+        Assert.Equal(SwarmTaskStatus.Assigned, (await _tasks.GetAsync(first.Id, Ct))!.Status);
+        Assert.Equal("w1", (await _tasks.GetAsync(first.Id, Ct))!.WorkerId);
+        Assert.Equal(SwarmTaskStatus.Queued, (await _tasks.GetAsync(second.Id, Ct))!.Status);
+
+        var command = Assert.Single(await OutboxAsync());
+        Assert.Equal(MessageTypes.AssignTask, command.Envelope.Type);
+        Assert.Equal(Subjects.WorkerCommands("w1"), command.Subject);
+        Assert.Equal(first.Id, command.Envelope.PayloadAs<AssignTask>().TaskId);
+    }
+
+    [Fact]
+    public async Task Task_without_a_capable_worker_stays_queued()
+    {
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, 1, ["docs"]), Ct);
+        var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
+
+        Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
+        Assert.Equal(SwarmTaskStatus.Queued, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+    }
+
+    [Fact]
+    public async Task Worker_events_drive_the_task_to_review()
+    {
+        var task = await AssignedTaskAsync();
+
+        await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.Started));
+        await ApplyAsync("w1", task.Id, 2, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.SessionStarted, SessionId: "s-1"));
+        Assert.Equal(SwarmTaskStatus.Running, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+
+        await ApplyAsync(
+            "w1",
+            task.Id,
+            3,
+            MessageTypes.TaskResult,
+            new TaskResult(task.Id, TaskOutcome.Succeeded, "agent/x", "abc123", "s-1", 4, 0.75m, 100, 50));
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal(SwarmTaskStatus.InReview, view.Status);
+        Assert.Equal("agent/x", view.Branch);
+        Assert.Equal("abc123", view.CommitSha);
+        Assert.Equal("s-1", view.SessionId);
+        Assert.Equal(0.75m, view.CostUsd);
+        Assert.Equal(3, (await _tasks.GetEventsAsync(task.Id, Ct)).Count);
+    }
+
+    [Fact]
+    public async Task Failed_result_keeps_the_error()
+    {
+        var task = await AssignedTaskAsync();
+
+        await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Failed, Error: "boom"));
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal(SwarmTaskStatus.Failed, view.Status);
+        Assert.Equal("boom", view.Error);
+    }
+
+    [Fact]
+    public async Task Events_from_a_worker_that_does_not_own_the_task_are_ignored()
+    {
+        var task = await AssignedTaskAsync();
+        await _registry.RegisterAsync(new RegisterRequest("intruder", Protocol.Version, 1, ["app"]), Ct);
+
+        await ApplyAsync("intruder", task.Id, 1, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded));
+
+        Assert.Equal(SwarmTaskStatus.Assigned, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+        Assert.Empty(await _tasks.GetEventsAsync(task.Id, Ct));
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private async Task<TaskView> AssignedTaskAsync()
+    {
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, 1, ["app"]), Ct);
+        var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
+        await _scheduler.AssignQueuedAsync(Ct);
+        return task;
+    }
+
+    private Task<InboxDecision> ApplyAsync<T>(string sender, string taskId, long seq, string type, T payload) =>
+        _inbox.ProcessAsync(
+            new Envelope(Guid.NewGuid(), sender, taskId, seq, type, Protocol.Version, DateTimeOffset.UtcNow, ProtocolJson.ToElement(payload)),
+            _events.HandleAsync,
+            Ct);
+
+    private async Task<List<(string Subject, Envelope Envelope)>> OutboxAsync()
+    {
+        await using var connection = await _db.Database.OpenAsync(Ct);
+        var rows = await connection.QueryAsync<(string Subject, byte[] Body)>("SELECT subject, body FROM outbox ORDER BY rowid");
+        return rows.Select(r => (r.Subject, ProtocolJson.Deserialize<Envelope>(r.Body))).ToList();
+    }
+}

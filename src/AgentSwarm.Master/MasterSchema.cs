@@ -1,0 +1,53 @@
+using AgentSwarm.Messaging.Sqlite;
+
+namespace AgentSwarm.Master;
+
+/// <summary>The master's own tables; the messaging tables come from the shared schema.</summary>
+internal static class MasterSchema
+{
+    public static IReadOnlyList<Migration> Migrations { get; } =
+    [
+        new(
+            10,
+            "tasks and workers",
+            """
+            CREATE TABLE workers (
+                id               TEXT PRIMARY KEY,
+                protocol_version INTEGER NOT NULL,
+                slots            INTEGER NOT NULL,
+                repositories     TEXT NOT NULL,
+                registered_at    TEXT NOT NULL
+            );
+
+            CREATE TABLE tasks (
+                id            TEXT PRIMARY KEY,
+                repository    TEXT NOT NULL,
+                title         TEXT NOT NULL,
+                description   TEXT NOT NULL,
+                status        TEXT NOT NULL,
+                worker_id     TEXT REFERENCES workers (id),
+                session_id    TEXT,
+                branch        TEXT,
+                commit_sha    TEXT,
+                turns         INTEGER,
+                cost_usd      TEXT,
+                input_tokens  INTEGER,
+                output_tokens INTEGER,
+                error         TEXT,
+                created_at    TEXT NOT NULL,
+                updated_at    TEXT NOT NULL
+            );
+            CREATE INDEX tasks_status ON tasks (status, created_at);
+
+            CREATE TABLE task_events (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id     TEXT NOT NULL REFERENCES tasks (id),
+                message_id  TEXT NOT NULL,
+                kind        TEXT NOT NULL,
+                summary     TEXT,
+                occurred_at TEXT NOT NULL
+            );
+            CREATE INDEX task_events_task ON task_events (task_id, id);
+            """),
+    ];
+}
