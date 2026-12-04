@@ -124,16 +124,46 @@ public sealed class TaskExecutorTests : IDisposable
         Assert.Contains("not configured", result.Error, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Workspace_member_goes_inside_the_root_and_each_repository_pushes_its_own_branch()
+    {
+        using var member = new TempGitRepository();
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var runtime = new ScriptedRuntime(Run.Committing());
+        await InsertTaskAsync(db, "t1");
+        var task = new LocalTask
+        {
+            TaskId = "t1",
+            Repositories = [_remote.AsTaskRepository("root"), member.AsTaskRepository("backend") with { Path = "services/backend" }],
+            Title = "Task t1",
+            Description = "",
+        };
+
+        await Executor(db, runtime, "root", "backend").RunAsync(task, Ct);
+
+        // The root's .gitignore does not list the member's folder; the worker keeps it out all the same.
+        var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
+        Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
+        Assert.Single(runtime.Requests);
+        Assert.Equal(["backend", "root"], result.Changes!.Select(c => c.Repository).Order());
+        Assert.Equal("out.txt", _remote.Git("show", "--name-only", "--format=", "agent/t1"));
+        Assert.Equal("out.txt", member.Git("show", "--name-only", "--format=", "agent/t1"));
+        Assert.True(File.Exists(Path.Combine(_remote.WorkspaceRoot, "tasks", "t1", "services", "backend", "out.txt")));
+    }
+
     public void Dispose() => _remote.Dispose();
 
-    private TaskExecutor Executor(TestDatabase db, IAgentRuntime runtime)
+    private TaskExecutor Executor(TestDatabase db, IAgentRuntime runtime, params string[] repositories)
     {
         var options = Options.Create(new WorkerOptions
         {
             Id = "worker-1",
             WorkspaceRoot = _remote.WorkspaceRoot,
-            Repositories = { ["app"] = new RepositoryAccess() },
         });
+        foreach (var repository in repositories.DefaultIfEmpty("app"))
+        {
+            options.Value.Repositories[repository] = new RepositoryAccess();
+        }
         return new TaskExecutor(
             db.Database,
             new Outbox("worker-1", TimeProvider.System),
@@ -209,18 +239,30 @@ public sealed class TaskExecutorTests : IDisposable
                 yield break;
             }
 
-            if (run.Write)
+            // Like an agent in a workspace: the same change in every repository of the working copy.
+            foreach (var repository in WorkingTrees(request.WorkingDirectory))
             {
-                await File.AppendAllTextAsync(Path.Combine(request.WorkingDirectory, "out.txt"), request.Prompt + "\n", cancellationToken);
-            }
+                if (run.Write)
+                {
+                    await File.AppendAllTextAsync(Path.Combine(repository, "out.txt"), request.Prompt + "\n", cancellationToken);
+                }
 
-            if (run.Commit)
-            {
-                TempGitRepository.Run(request.WorkingDirectory, "add", "--all");
-                TempGitRepository.Run(request.WorkingDirectory, "-c", "user.name=Agent", "-c", "user.email=agent@localhost", "commit", "--quiet", "-m", "feat: agent work");
+                if (run.Commit)
+                {
+                    TempGitRepository.Run(repository, "add", "--all");
+                    TempGitRepository.Run(repository, "-c", "user.name=Agent", "-c", "user.email=agent@localhost", "commit", "--quiet", "-m", "feat: agent work");
+                }
             }
 
             yield return new AgentEvent(AgentEvent.Result, SessionId: "s-1", IsError: false, NumTurns: 4, CostUsd: 1.5m, InputTokens: 10, OutputTokens: 20);
         }
+
+        private static IEnumerable<string> WorkingTrees(string folder) =>
+            Directory.EnumerateFileSystemEntries(folder, ".git", SearchOption.AllDirectories)
+                .Select(Path.GetDirectoryName)
+                .OfType<string>()
+                .Prepend(folder)
+                .Distinct(StringComparer.Ordinal)
+                .Where(d => File.Exists(Path.Combine(d, ".git")) || Directory.Exists(Path.Combine(d, ".git")));
     }
 }

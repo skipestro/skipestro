@@ -219,23 +219,44 @@ public sealed class ForgeSynchronizer(
     {
         var now = Now();
         await using var connection = await database.OpenAsync(cancellationToken);
-        var created = await connection.ExecuteAsync(
-            """
-            INSERT INTO tasks (id, repository, title, description, status, issue_number, issue_url, created_at, updated_at)
-            VALUES (@id, @repository, @Title, @description, @queued, @Number, @Url, @now, @now)
-            ON CONFLICT (repository, issue_number) WHERE issue_number IS NOT NULL DO NOTHING
-            """,
-            new
+        var (target, errors) = TaskTargets.Resolve(options.Value, repository);
+        if (target is null)
+        {
+            logger.LogWarning("Issue {Url} is not imported: {Errors}", issue.Url, string.Join(" ", errors));
+            return;
+        }
+
+        var id = Guid.NewGuid().ToString("N");
+        int created;
+        await using (var transaction = await connection.BeginTransactionAsync(cancellationToken))
+        {
+            created = await connection.ExecuteAsync(
+                """
+                INSERT INTO tasks (id, repository, workspace, title, description, status, issue_number, issue_url, created_at, updated_at)
+                VALUES (@id, @repository, @workspace, @Title, @description, @queued, @Number, @Url, @now, @now)
+                ON CONFLICT (repository, issue_number) WHERE issue_number IS NOT NULL DO NOTHING
+                """,
+                new
+                {
+                    id,
+                    repository,
+                    workspace = target.Workspace,
+                    issue.Title,
+                    description = $"{issue.Body.Trim()}\n\nIssue: {issue.Url}".Trim(),
+                    queued = SwarmTaskStatus.Queued,
+                    issue.Number,
+                    issue.Url,
+                    now,
+                },
+                transaction);
+            if (created > 0)
             {
-                id = Guid.NewGuid().ToString("N"),
-                repository,
-                issue.Title,
-                description = $"{issue.Body.Trim()}\n\nIssue: {issue.Url}".Trim(),
-                queued = SwarmTaskStatus.Queued,
-                issue.Number,
-                issue.Url,
-                now,
-            });
+                await TaskStore.AddRepositoriesAsync(transaction, id, target);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+
         if (created > 0)
         {
             logger.LogInformation("Imported issue {Url} as a task.", issue.Url);

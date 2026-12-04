@@ -18,6 +18,9 @@ public sealed class MasterOptions
     /// <summary>The repository catalog: the name tasks and workers use, to where the repository lives.</summary>
     public Dictionary<string, CatalogRepository> Repositories { get; set; } = [];
 
+    /// <summary>Repositories worked on together, by name: a root repository with members inside it.</summary>
+    public Dictionary<string, CatalogWorkspace> Workspaces { get; set; } = [];
+
     /// <summary>The forges the catalog refers to, by name.</summary>
     public Dictionary<string, ForgeOptions> Forges { get; set; } = [];
 
@@ -73,4 +76,29 @@ public sealed class CatalogRepository
 
     /// <summary>The repository's path on its forge, e.g. <c>team/app</c>.</summary>
     public string? Project { get; set; }
+
+    /// <summary>
+    /// The workspace in <see cref="MasterOptions.Workspaces"/> this repository's own tasks run in; when
+    /// empty, the workspace whose root it is, if any. A repository with neither is worked on alone.
+    /// </summary>
+    public string? Workspace { get; set; }
+}
+
+/// <summary>
+/// A root repository with member repositories cloned into fixed folders inside it. The root carries
+/// what the members share (agent instructions, scripts, docs) and is always part of a task.
+/// </summary>
+public sealed class CatalogWorkspace
+{
+    /// <summary>The root repository's name in the catalog.</summary>
+    public string Root { get; set; } = "";
+
+    /// <summary>Member repositories by catalog name, each to its folder inside the root, e.g. <c>backend</c>.</summary>
+    public Dictionary<string, string> Members { get; set; } = [];
+
+    /// <summary>The members a task in the root gets when it names none.</summary>
+    public List<string> DefaultMembers { get; set; } = [];
+
+    /// <summary>Per member, the members its tests need; a task on it gets those too.</summary>
+    public Dictionary<string, List<string>> TestDependencies { get; set; } = [];
 }

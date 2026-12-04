@@ -1,7 +1,8 @@
 // Stands in for the Python sidecar in tests: speaks the same JSON-lines protocol without
 // calling the Claude API. The mode comes from the FAKE_SIDECAR_MODE environment variable:
-//   success (default) - appends the prompt to fake-agent.txt in the working directory, commits it
-//                       when that is a git working tree, and reports a result
+//   success (default) - appends the prompt to fake-agent.txt in every git working tree in the
+//                       working directory (itself and those nested in it, as in a workspace) or, if
+//                       there is none, in the working directory; commits it and reports a result
 //   lazy              - like success, but commits only when its session is resumed
 //   stubborn          - like success, but never commits
 //   error             - reports an error event
@@ -49,17 +50,22 @@ switch (mode)
     default:
         Emit(new { type = "message", text = "Working on it." });
         Emit(new { type = "tool_use", name = "Write" });
-        File.AppendAllText(Path.Combine(cwd, "fake-agent.txt"), prompt + "\n");
+        var repositories = WorkingTrees(cwd).ToList();
+        foreach (var folder in repositories.DefaultIfEmpty(cwd))
+        {
+            File.AppendAllText(Path.Combine(folder, "fake-agent.txt"), prompt + "\n");
+        }
+
         var commits = mode switch
         {
             "lazy" => resumed,
             "stubborn" => false,
             _ => true,
         };
-        if (commits && (File.Exists(Path.Combine(cwd, ".git")) || Directory.Exists(Path.Combine(cwd, ".git"))))
+        foreach (var repository in commits ? repositories : [])
         {
-            Git(cwd, "add", "--all");
-            Git(cwd, "-c", "user.name=Fake Agent", "-c", "user.email=fake@localhost", "commit", "--quiet", "-m", "feat: fake agent change");
+            Git(repository, "add", "--all");
+            Git(repository, "-c", "user.name=Fake Agent", "-c", "user.email=fake@localhost", "commit", "--quiet", "-m", "feat: fake agent change");
         }
 
         Emit(new
@@ -75,6 +81,22 @@ switch (mode)
             text = "Done.",
         });
         return 0;
+}
+
+static IEnumerable<string> WorkingTrees(string folder)
+{
+    if (File.Exists(Path.Combine(folder, ".git")) || Directory.Exists(Path.Combine(folder, ".git")))
+    {
+        yield return folder;
+    }
+
+    foreach (var child in Directory.EnumerateDirectories(folder).Where(d => Path.GetFileName(d) != ".git"))
+    {
+        foreach (var tree in WorkingTrees(child))
+        {
+            yield return tree;
+        }
+    }
 }
 
 static void Git(string workingDirectory, params string[] arguments)

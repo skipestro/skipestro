@@ -77,5 +77,19 @@ internal static class MasterSchema
             ALTER TABLE task_changes ADD COLUMN pr_number INTEGER;
             ALTER TABLE task_changes ADD COLUMN pr_url TEXT;
             """),
+        new(
+            13,
+            "workspaces",
+            """
+            ALTER TABLE tasks ADD COLUMN workspace TEXT;
+            CREATE TABLE task_repositories (
+                task_id     TEXT NOT NULL REFERENCES tasks (id),
+                repository  TEXT NOT NULL,
+                path        TEXT NOT NULL,
+                base_branch TEXT,
+                PRIMARY KEY (task_id, repository)
+            );
+            INSERT INTO task_repositories (task_id, repository, path) SELECT id, repository, '' FROM tasks;
+            """),
     ];
 }

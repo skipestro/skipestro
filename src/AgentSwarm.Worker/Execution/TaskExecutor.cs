@@ -77,10 +77,12 @@ public sealed class TaskExecutor(
         var usage = new Usage();
         try
         {
+            // Outer repositories first: a member's worktree goes inside its root's.
             var prepared = new List<Workspace>();
             foreach (var repository in task.Repositories.OrderBy(r => r.Path.Length))
             {
                 prepared.Add(await workspaces.PrepareAsync(repository, task.TaskId, cancellationToken));
+                await workspaces.ExcludeNestedAsync(repository.Name, NestedFolders(repository, task.Repositories), cancellationToken);
             }
 
             var workingDirectory = workspaces.TaskPath(task.TaskId);
@@ -215,6 +217,17 @@ public sealed class TaskExecutor(
         { Type: AgentEvent.Cancelled } => (TaskOutcome.Cancelled, ErrorOf(final)),
         _ => (TaskOutcome.Failed, ErrorOf(final)),
     };
+
+    /// <summary>Folders of the other repositories inside this one's worktree, relative to it.</summary>
+    internal static IEnumerable<string> NestedFolders(TaskRepository outer, IEnumerable<TaskRepository> all)
+    {
+        var prefix = outer.Path.Length == 0 ? "" : outer.Path.Replace('\\', '/').TrimEnd('/') + "/";
+        return all
+            .Where(r => r != outer)
+            .Select(r => r.Path.Replace('\\', '/'))
+            .Where(p => p.Length > prefix.Length && p.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(p => p[prefix.Length..]);
+    }
 
     internal static string CommitRequest(IReadOnlyList<string> repositories) =>
         $"These repositories have uncommitted changes: {string.Join(", ", repositories)}. " +

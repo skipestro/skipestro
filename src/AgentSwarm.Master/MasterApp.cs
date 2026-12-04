@@ -9,11 +9,23 @@ using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master;
 
-/// <summary>Request body of POST /tasks.</summary>
-public sealed record CreateTaskRequest(string Repository, string Title, string Description);
+/// <summary>
+/// Request body of POST /tasks. A task on a repository of a workspace runs in that workspace, with
+/// the members named here (or its defaults) and, per repository, a base branch other than the catalog's.
+/// </summary>
+public sealed record CreateTaskRequest(
+    string Repository,
+    string Title,
+    string Description,
+    IReadOnlyList<string>? Members = null,
+    IReadOnlyDictionary<string, string>? BaseBranches = null);
 
-/// <summary>A task with its pushed changes and its events, as GET /tasks/{id} returns it.</summary>
-public sealed record TaskDetails(TaskView Task, IReadOnlyList<TaskChangeView> Changes, IReadOnlyList<TaskEventView> Events);
+/// <summary>A task with its working copy, its pushed changes and its events, as GET /tasks/{id} returns it.</summary>
+public sealed record TaskDetails(
+    TaskView Task,
+    IReadOnlyList<TaskRepositoryView> Repositories,
+    IReadOnlyList<TaskChangeView> Changes,
+    IReadOnlyList<TaskEventView> Events);
 
 /// <summary>Builds the master's web application: the HTTP API and the web UI.</summary>
 public static class MasterApp
@@ -30,7 +42,8 @@ public static class MasterApp
         configure?.Invoke(builder);
 
         var section = builder.Configuration.GetSection(MasterOptions.Section);
-        builder.Services.Configure<MasterOptions>(section);
+        builder.Services.AddOptions<MasterOptions>().Bind(section).ValidateOnStart();
+        builder.Services.AddSingleton<IValidateOptions<MasterOptions>, CatalogValidator>();
         var options = section.Get<MasterOptions>() ?? new MasterOptions();
 
         builder.Services.AddSwarmMessaging(options.NodeId, options.DatabasePath, options.NatsUrl, MasterSchema.Migrations);
@@ -73,13 +86,19 @@ public static class MasterApp
         tasks.MapPost("/", async (CreateTaskRequest request, TaskStore store, IOptions<MasterOptions> options, CancellationToken ct) =>
         {
             var errors = new Dictionary<string, string[]>();
+            TaskTarget? target = null;
             if (string.IsNullOrWhiteSpace(request.Repository))
             {
                 errors["repository"] = ["Required."];
             }
-            else if (!options.Value.Repositories.ContainsKey(request.Repository.Trim()))
+            else
             {
-                errors["repository"] = ["Not in the repository catalog."];
+                var resolved = TaskTargets.Resolve(options.Value, request.Repository.Trim(), request.Members, request.BaseBranches);
+                target = resolved.Target;
+                if (resolved.Errors.Count > 0)
+                {
+                    errors["repository"] = [.. resolved.Errors];
+                }
             }
 
             if (string.IsNullOrWhiteSpace(request.Title))
@@ -92,7 +111,7 @@ public static class MasterApp
                 return Results.ValidationProblem(errors);
             }
 
-            var task = await store.CreateAsync(request.Repository.Trim(), request.Title.Trim(), request.Description ?? "", ct);
+            var task = await store.CreateAsync(request.Repository.Trim(), request.Title.Trim(), request.Description ?? "", ct, target);
             return Results.Created($"/tasks/{task.Id}", task);
         });
 
@@ -100,7 +119,7 @@ public static class MasterApp
 
         tasks.MapGet("/{id}", async (string id, TaskStore store, CancellationToken ct) =>
             await store.GetAsync(id, ct) is { } task
-                ? Results.Ok(new TaskDetails(task, await store.GetChangesAsync(id, ct), await store.GetEventsAsync(id, ct)))
+                ? Results.Ok(new TaskDetails(task, await store.GetRepositoriesAsync(id, ct), await store.GetChangesAsync(id, ct), await store.GetEventsAsync(id, ct)))
                 : Results.NotFound());
     }
 }

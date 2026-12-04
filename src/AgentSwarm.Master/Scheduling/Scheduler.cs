@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using AgentSwarm.Contracts;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Messaging;
@@ -8,7 +10,7 @@ using Microsoft.Extensions.Options;
 namespace AgentSwarm.Master.Scheduling;
 
 /// <summary>
-/// Gives queued tasks to registered workers that have the task's repository and a free slot.
+/// Gives queued tasks to registered workers that serve every repository of the task and have a free slot.
 /// The status change and the AssignTask command are written in one transaction.
 /// </summary>
 public sealed class Scheduler(
@@ -37,24 +39,41 @@ public sealed class Scheduler(
 
         var queued = await connection.QueryAsync<QueuedRow>(
             """
-            SELECT id AS Id, repository AS Repository, title AS Title, description AS Description,
-                   pending_message AS PendingMessage
+            SELECT id AS Id, repository AS Repository, workspace AS Workspace, title AS Title,
+                   description AS Description, pending_message AS PendingMessage
             FROM tasks WHERE status = @queued ORDER BY created_at
             """,
             new { queued = SwarmTaskStatus.Queued },
             transaction);
+        var parts = (await connection.QueryAsync<RepositoryRow>(
+            """
+            SELECT r.task_id AS TaskId, r.repository AS Repository, r.path AS Path, r.base_branch AS BaseBranch
+            FROM task_repositories r JOIN tasks t ON t.id = r.task_id
+            WHERE t.status = @queued ORDER BY r.path, r.repository
+            """,
+            new { queued = SwarmTaskStatus.Queued },
+            transaction)).ToLookup(r => r.TaskId);
 
         var assigned = 0;
         var catalog = options.Value.Repositories;
         foreach (var task in queued)
         {
-            if (!catalog.TryGetValue(task.Repository, out var repository))
+            var repositories = new List<TaskRepository>();
+            foreach (var part in parts[task.Id])
             {
-                logger.LogWarning("Task {TaskId} waits: repository {Repository} is not in the catalog.", task.Id, task.Repository);
-                continue;
+                if (!catalog.TryGetValue(part.Repository, out var entry))
+                {
+                    logger.LogWarning("Task {TaskId} waits: repository {Repository} is not in the catalog.", task.Id, part.Repository);
+                    repositories.Clear();
+                    break;
+                }
+
+                repositories.Add(new TaskRepository(part.Repository, entry.Url, part.BaseBranch ?? entry.BaseBranch, part.Path));
             }
 
-            var worker = workers.FirstOrDefault(w => w.FreeSlots > 0 && w.Has(task.Repository));
+            var worker = repositories.Count == 0
+                ? null
+                : workers.FirstOrDefault(w => w.FreeSlots > 0 && repositories.All(r => w.Has(r.Name)));
             if (worker is null)
             {
                 continue;
@@ -75,13 +94,7 @@ public sealed class Scheduler(
                 Subjects.WorkerCommands(worker.Id),
                 MessageTypes.AssignTask,
                 task.Id,
-                new AssignTask(
-                    task.Id,
-                    [new TaskRepository(task.Repository, repository.Url, repository.BaseBranch)],
-                    task.Title,
-                    task.PendingMessage is null
-                        ? task.Description
-                        : $"{task.Description}\n\nAn earlier attempt at this task was reviewed; its work is on the task branch. Address this review:\n\n{task.PendingMessage}"));
+                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories)));
 
             worker.FreeSlots--;
             assigned++;
@@ -94,6 +107,58 @@ public sealed class Scheduler(
         }
 
         return assigned;
+    }
+
+    /// <summary>
+    /// The task's description, followed for a workspace task by what its working copy holds, and for
+    /// a task sent back by a review whose worker is gone by that review.
+    /// </summary>
+    private string Prompt(QueuedRow task, IReadOnlyList<TaskRepository> repositories)
+    {
+        var prompt = new StringBuilder(task.Description);
+        if (task.Workspace is not null)
+        {
+            prompt.Append("\n\n").Append(WorkspacePrompt(
+                task.Workspace,
+                repositories,
+                TaskTargets.LeftOut(options.Value, task.Workspace, repositories.Select(r => r.Name))));
+        }
+
+        if (task.PendingMessage is not null)
+        {
+            prompt.Append("\n\nAn earlier attempt at this task was reviewed; its work is on the task branches. Address this review:\n\n")
+                .Append(task.PendingMessage);
+        }
+
+        return prompt.ToString();
+    }
+
+    /// <summary>Tells the agent which repositories are in its working copy and which are not.</summary>
+    internal static string WorkspacePrompt(string workspace, IReadOnlyList<TaskRepository> repositories, IReadOnlyList<string> leftOut)
+    {
+        var text = new StringBuilder("This task runs in the ").Append(workspace).Append(" workspace. ");
+        text.Append(CultureInfo.InvariantCulture, $"The top folder of the working copy is the {repositories[0].Name} repository");
+        var members = repositories.Skip(1).ToList();
+        if (members.Count == 0)
+        {
+            text.Append(", with none of its members.");
+        }
+        else
+        {
+            text.Append("; inside it are these member repositories:");
+            foreach (var member in members)
+            {
+                text.Append(CultureInfo.InvariantCulture, $"\n- `{member.Path}/` ({member.Name})");
+            }
+        }
+
+        if (leftOut.Count > 0)
+        {
+            text.Append(CultureInfo.InvariantCulture, $"\n\nNot checked out for this task, so do not build, run or change them: {string.Join(", ", leftOut)}.");
+        }
+
+        text.Append("\n\nEach of these is a git repository of its own: commit in the one you changed, by its own conventions.");
+        return text.ToString();
     }
 
     private sealed class WorkerRow
@@ -112,11 +177,20 @@ public sealed class Scheduler(
     {
         public string Id { get; init; } = "";
         public string Repository { get; init; } = "";
+        public string? Workspace { get; init; }
         public string Title { get; init; } = "";
         public string Description { get; init; } = "";
 
         /// <summary>Review feedback for a task whose earlier worker is gone, to put in the new session's prompt.</summary>
         public string? PendingMessage { get; init; }
+    }
+
+    private sealed class RepositoryRow
+    {
+        public string TaskId { get; init; } = "";
+        public string Repository { get; init; } = "";
+        public string Path { get; init; } = "";
+        public string? BaseBranch { get; init; }
     }
 }
 

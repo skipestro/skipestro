@@ -18,11 +18,15 @@ public sealed record TaskView(
     long? OutputTokens,
     string? Error,
     string? IssueUrl,
+    string? Workspace,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
 /// <summary>A task branch a worker pushed, per repository, with its pull request once there is one.</summary>
 public sealed record TaskChangeView(string Repository, string Branch, string CommitSha, string? PullRequestUrl = null);
+
+/// <summary>A repository of a task's working copy: its folder there and the base branch it was given, if not the catalog's.</summary>
+public sealed record TaskRepositoryView(string Repository, string Path, string? BaseBranch);
 
 /// <summary>One recorded event of a task.</summary>
 public sealed record TaskEventView(long Id, string Kind, string? Summary, DateTimeOffset OccurredAt);
@@ -30,22 +34,48 @@ public sealed record TaskEventView(long Id, string Kind, string? Summary, DateTi
 /// <summary>Reads and creates tasks in the master's database.</summary>
 public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider)
 {
+    /// <summary>Queues a task on <paramref name="repository"/>; without a target it is worked on alone.</summary>
     public async Task<TaskView> CreateAsync(
         string repository,
         string title,
         string description,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TaskTarget? target = null)
     {
+        target ??= TaskTarget.Alone(repository);
         var now = timeProvider.GetUtcNow().ToString("O");
         var id = Guid.NewGuid().ToString("N");
         await using var connection = await database.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
-            INSERT INTO tasks (id, repository, title, description, status, created_at, updated_at)
-            VALUES (@id, @repository, @title, @description, @status, @now, @now)
+            INSERT INTO tasks (id, repository, workspace, title, description, status, created_at, updated_at)
+            VALUES (@id, @repository, @workspace, @title, @description, @status, @now, @now)
             """,
-            new { id, repository, title, description, status = SwarmTaskStatus.Queued, now });
+            new { id, repository, workspace = target.Workspace, title, description, status = SwarmTaskStatus.Queued, now },
+            transaction);
+        await AddRepositoriesAsync(transaction, id, target);
+        await transaction.CommitAsync(cancellationToken);
         return (await GetAsync(id, cancellationToken))!;
+    }
+
+    /// <summary>Records the repositories of a new task's working copy.</summary>
+    internal static Task AddRepositoriesAsync(System.Data.IDbTransaction transaction, string taskId, TaskTarget target) =>
+        transaction.Connection!.ExecuteAsync(
+            "INSERT INTO task_repositories (task_id, repository, path, base_branch) VALUES (@taskId, @Repository, @Path, @BaseBranch)",
+            target.Repositories.Select(r => new { taskId, r.Repository, r.Path, r.BaseBranch }),
+            transaction);
+
+    public async Task<IReadOnlyList<TaskRepositoryView>> GetRepositoriesAsync(string taskId, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        var rows = await connection.QueryAsync<TaskRepositoryView>(
+            """
+            SELECT repository AS Repository, path AS Path, base_branch AS BaseBranch
+            FROM task_repositories WHERE task_id = @taskId ORDER BY path, repository
+            """,
+            new { taskId });
+        return rows.ToList();
     }
 
     public async Task<IReadOnlyList<TaskView>> ListAsync(CancellationToken cancellationToken)
@@ -91,7 +121,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         SELECT id AS Id, repository AS Repository, title AS Title, description AS Description,
                status AS Status, worker_id AS WorkerId, session_id AS SessionId,
                turns AS Turns, cost_usd AS CostUsd, input_tokens AS InputTokens,
-               output_tokens AS OutputTokens, error AS Error, issue_url AS IssueUrl, created_at AS CreatedAt, updated_at AS UpdatedAt
+               output_tokens AS OutputTokens, error AS Error, issue_url AS IssueUrl, workspace AS Workspace, created_at AS CreatedAt, updated_at AS UpdatedAt
         FROM tasks
         """;
 
@@ -110,6 +140,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         public long? OutputTokens { get; init; }
         public string? Error { get; init; }
         public string? IssueUrl { get; init; }
+        public string? Workspace { get; init; }
         public string CreatedAt { get; init; } = "";
         public string UpdatedAt { get; init; } = "";
 
@@ -127,6 +158,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
             OutputTokens,
             Error,
             IssueUrl,
+            Workspace,
             DateTimeOffset.Parse(CreatedAt, System.Globalization.CultureInfo.InvariantCulture),
             DateTimeOffset.Parse(UpdatedAt, System.Globalization.CultureInfo.InvariantCulture));
     }

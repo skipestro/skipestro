@@ -47,14 +47,18 @@ consumer per worker) carries master→worker commands; stream `EVENTS` (`swarm.e
 worker→master events to the `master` consumer. Registration is a core NATS request on `swarm.master.register`.
 Subject tokens must match `Subjects.IsValidToken`. The correlation id of task messages is the task id.
 
-**Master flow.** `POST /tasks` → `Queued`; `Scheduler` (on a timer) picks a registered worker that serves the
-repository and has a free slot, sets `Assigned` and enqueues `AssignTask` in one transaction. `WorkerEventApplier`
+**Master flow.** `POST /tasks` → `Queued`; `TaskTargets` works out the task's working copy from the catalog (a
+repository alone, or a workspace's root with members, defaults and test dependencies) into `task_repositories`.
+`Scheduler` (on a timer) picks a registered worker that serves every one of those repositories and has a free slot,
+sets `Assigned` and enqueues `AssignTask` (with the workspace layout appended to the prompt) in one transaction.
+`CatalogValidator` stops the master from starting with a catalog whose workspaces point at nothing. `WorkerEventApplier`
 applies `TaskProgress` / `TaskResult` (ignoring events from a worker that does not own the task) and moves the task
 to `Running`, then `InReview` / `Failed` / `Cancelled`.
 
 **Worker flow.** `WorkerCommandApplier` stores an assigned task in `local_tasks` (`Pending`). `TaskExecutor` picks
 pending tasks up to `Slots`, builds the working copy (`GitWorkspaceManager`: one bare clone per repository under
-`cache/`, a worktree per task under `tasks/<taskId>` on branch `agent/<taskId>`, reused if it exists), streams
+`cache/`, a worktree per task under `tasks/<taskId>` on branch `agent/<taskId>`, reused if it exists; members go
+inside the root's worktree and are listed in the root cache's `info/exclude`), streams
 `IAgentRuntime` events as progress, gives the session one more turn if it left changes uncommitted, pushes the
 branches that moved past their base (never forced) and reports the result with the pushed changes — all via
 the outbox. Tasks left `Running` by a shutdown are reset to `Pending` at start.

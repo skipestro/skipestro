@@ -100,6 +100,82 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
         }
     }
 
+    [Fact]
+    public async Task Workspace_task_pushes_a_branch_in_the_root_and_in_each_member_it_gets()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var api = new TempGitRepository();
+        using var web = new TempGitRepository();
+        using var docs = new TempGitRepository();
+
+        await using var master = MasterApp.Build([], builder =>
+        {
+            builder.WebHost.UseTestServer();
+            Use(builder.Configuration, new()
+            {
+                ["Master:NatsUrl"] = _nats.Url,
+                ["Master:DatabasePath"] = Path.Combine(_repo.Root, "master.db"),
+                ["Master:SchedulerInterval"] = "00:00:00.200",
+                ["Master:Repositories:root:Url"] = _repo.RepositoryPath,
+                ["Master:Repositories:root:BaseBranch"] = _repo.DefaultBranch,
+                ["Master:Repositories:api:Url"] = api.RepositoryPath,
+                ["Master:Repositories:api:BaseBranch"] = api.DefaultBranch,
+                ["Master:Repositories:web:Url"] = web.RepositoryPath,
+                ["Master:Repositories:web:BaseBranch"] = web.DefaultBranch,
+                ["Master:Repositories:docs:Url"] = docs.RepositoryPath,
+                ["Master:Repositories:docs:BaseBranch"] = docs.DefaultBranch,
+                ["Master:Workspaces:product:Root"] = "root",
+                ["Master:Workspaces:product:Members:api"] = "services/api",
+                ["Master:Workspaces:product:Members:web"] = "web",
+                ["Master:Workspaces:product:Members:docs"] = "docs",
+                ["Master:Workspaces:product:DefaultMembers:0"] = "web",
+                ["Master:Workspaces:product:TestDependencies:web:0"] = "api",
+            });
+        });
+        await master.StartAsync(ct);
+
+        var workerSettings = FakeSidecar.Configuration();
+        workerSettings["Worker:Id"] = "worker-1";
+        workerSettings["Worker:NatsUrl"] = _nats.Url;
+        workerSettings["Worker:DatabasePath"] = Path.Combine(_repo.Root, "worker.db");
+        workerSettings["Worker:WorkspaceRoot"] = _repo.WorkspaceRoot;
+        foreach (var name in new[] { "root", "api", "web", "docs" })
+        {
+            workerSettings[$"Worker:Repositories:{name}:SshKeyPath"] = "";
+        }
+
+        using var worker = WorkerApp.Build([], builder => Use(builder.Configuration, workerSettings));
+        await worker.StartAsync(ct);
+
+        try
+        {
+            using var client = master.GetTestClient();
+            var response = await client.PostAsJsonAsync("/tasks", new CreateTaskRequest("root", "Add a page", "Write fake-agent.txt."), ct);
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            var created = (await response.Content.ReadFromJsonAsync<TaskView>(ct))!;
+            Assert.Equal("product", created.Workspace);
+
+            var details = await WaitForStatusAsync(client, created.Id, SwarmTaskStatus.InReview, ct);
+
+            // The default member, the member its tests need and the root; the docs stay out.
+            Assert.Equal(["api", "root", "web"], details.Repositories.Select(r => r.Repository).Order());
+            Assert.Equal(["api", "root", "web"], details.Changes.Select(c => c.Repository).Order());
+            var branch = $"agent/{created.Id}";
+            foreach (var repository in new[] { _repo, api, web })
+            {
+                Assert.Equal("fake-agent.txt", repository.Git("show", "--name-only", "--format=", branch));
+            }
+
+            Assert.Throws<InvalidOperationException>(() => docs.Git("rev-parse", "--verify", branch));
+            Assert.Contains("Not checked out for this task", api.Git("show", $"{branch}:fake-agent.txt"), StringComparison.Ordinal);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+            await master.StopAsync(CancellationToken.None);
+        }
+    }
+
     /// <summary>Replaces whatever appsettings.json was copied next to the tests with the given values.</summary>
     private static void Use(ConfigurationManager configuration, Dictionary<string, string?> values)
     {

@@ -104,8 +104,36 @@ curl http://localhost:5080/tasks
 curl http://localhost:5080/tasks/<task id>
 ```
 
-A task goes `Queued` → `Assigned` → `Running` → `InReview` → `Done` (or `Failed`, `Cancelled`); the details include the pushed branch and
-commit per repository, the session id, turns, tokens, cost and the recorded events.
+A task goes `Queued` → `Assigned` → `Running` → `InReview` → `Done` (or `Failed`, `Cancelled`); the details include the repositories
+of its working copy, the pushed branch and commit per repository, the session id, turns, tokens, cost and the recorded events.
+
+### Workspaces
+
+Repositories worked on together form a workspace: a root repository holding what they share (agent instructions,
+scripts, docs) with the member repositories in fixed folders inside it. Every repository, the root included, is a
+catalog entry of its own; the workspace says where the members go:
+
+```powershell
+$env:Master__Workspaces__shop__Root = "shop"                      # catalog name of the root repository
+$env:Master__Workspaces__shop__Members__backend = "backend"       # member -> folder inside the root
+$env:Master__Workspaces__shop__Members__frontend = "frontend"
+$env:Master__Workspaces__shop__Members__deploy = "ops/deploy"
+$env:Master__Workspaces__shop__DefaultMembers__0 = "frontend"     # a task in the root that names none gets these
+$env:Master__Workspaces__shop__TestDependencies__frontend__0 = "backend"  # the frontend's tests need the backend
+$env:Master__Repositories__deploy__Workspace = "shop"             # tasks on deploy run inside the workspace
+```
+
+A task on the root runs in its workspace with the members it names, or the default ones, plus every member their
+tests need; a task on a member whose catalog entry names a workspace runs there with that member; any other task
+works on its repository alone. The worker must serve every repository of a task. Its working copy has the root's
+worktree on top and each member's inside it, all on branch `agent/<task id>`; the prompt says which members are
+there and which are not, and the agent commits in each repository it changes. Every repository whose branch moved is
+pushed. By hand, members and base branches other than the catalog's are given like this:
+
+```shell
+curl -X POST http://localhost:5080/tasks -H "Content-Type: application/json" \
+  -d "{\"repository\":\"shop\",\"title\":\"Show order totals\",\"description\":\"\",\"members\":[\"backend\"],\"baseBranches\":{\"backend\":\"feature/totals\"}}"
+```
 
 The sidecar's limits (allowed tools, permission mode, turns, budget, model) are under `Sidecar` in the worker's
 `appsettings.json`.

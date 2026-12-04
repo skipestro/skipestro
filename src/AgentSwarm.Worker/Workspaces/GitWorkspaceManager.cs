@@ -77,6 +77,39 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
         return new Workspace(repository.Name, path, branch, baseRef);
     }
 
+    /// <summary>
+    /// Makes git in the repository ignore the folders of other repositories nested in its worktrees, so
+    /// that a workspace's members never show up as changes of its root. Recorded in the cache's
+    /// <c>info/exclude</c>, which every worktree of the repository shares.
+    /// </summary>
+    public async Task ExcludeNestedAsync(string repository, IEnumerable<string> folders, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(folders);
+        var patterns = folders.Select(f => $"/{f.Replace('\\', '/').Trim('/')}/").ToList();
+        if (patterns.Count == 0)
+        {
+            return;
+        }
+
+        var cacheLock = _cacheLocks.GetOrAdd(repository, _ => new SemaphoreSlim(1, 1));
+        await cacheLock.WaitAsync(cancellationToken);
+        try
+        {
+            var exclude = Path.Combine(CachePath(repository), "info", "exclude");
+            Directory.CreateDirectory(Path.GetDirectoryName(exclude)!);
+            var existing = File.Exists(exclude) ? await File.ReadAllLinesAsync(exclude, cancellationToken) : [];
+            var missing = patterns.Where(p => !existing.Contains(p, StringComparer.Ordinal)).ToList();
+            if (missing.Count > 0)
+            {
+                await File.AppendAllLinesAsync(exclude, missing, cancellationToken);
+            }
+        }
+        finally
+        {
+            cacheLock.Release();
+        }
+    }
+
     /// <summary>True if the worktree has changes that are not committed, untracked files included.</summary>
     public async Task<bool> HasUncommittedChangesAsync(Workspace workspace, CancellationToken cancellationToken)
     {
