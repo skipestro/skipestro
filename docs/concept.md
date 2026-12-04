@@ -134,7 +134,9 @@ NATS JetStream carries the messages and handles acknowledgement and redelivery; 
 | Stream | Subjects | Direction | Retention | Consumer |
 | --- | --- | --- | --- | --- |
 | `COMMANDS` | `swarm.worker.<workerId>.cmd` | Master → Worker | Work queue: removed once acknowledged | One durable consumer per worker, filtered on its own subject |
-| `EVENTS` | `swarm.task.<taskId>.evt` | Worker → Master | Limits: kept 7 days | One durable consumer on the master |
+| `EVENTS` | `swarm.evt.<workerId>.<taskId>` | Worker → Master | Limits: kept 7 days | One durable consumer on the master |
+
+Every subject a worker writes to starts with its own id, so its NKey permissions can be written as prefixes: publish to `swarm.evt.<workerId>.>` and `swarm.worker.<workerId>.hb`, consume only from `swarm.worker.<workerId>.cmd`. A subject keyed by the task alone would let any worker publish events for any task.
 
 Registration and heartbeats need no persistence and use core NATS: `Register` is a request on `swarm.master.register` that the master answers, and heartbeats are plain publishes on `swarm.worker.<workerId>.hb`. Leases stay in the master's database, because the master is their only writer.
 
@@ -154,7 +156,7 @@ Registration and heartbeats need no persistence and use core NATS: `Register` is
 | Worker → Master | `Heartbeat` | Core publish | Liveness, lease renewal for running tasks |
 | Master → Worker | `AssignTask` | `COMMANDS` | Task, lease, resume flag and session id |
 | Master → Worker | `CancelTask` | `COMMANDS` | Stop a session and release the workspace |
-| Master → Worker | `Answer` | `COMMANDS` | The answer, its source (human or precedent) |
+| Master → Worker | `Answer` | `COMMANDS` | The answer, its source (human or precedent); whether it is needed at all is an open question, see below |
 | Worker → Master | `TaskProgress` | `EVENTS` | Status, short summary, token and cost counters |
 | Worker → Master | `Question` | `EVENTS` | A question or permission request from the agent, with context |
 | Worker → Master | `TaskResult` | `EVENTS` | Outcome, branch, PR link, final cost |
@@ -213,6 +215,7 @@ The MVP is built in five stages, each ending in something that runs end to end; 
     - Web UI: tasks, sessions, their events and costs.
     - *Exit:* a ready issue becomes a pull request and the issue moves to review with no manual step.
 3. **Questions and suspend/resume.**
+    - Before the stage starts: settle the role of `Answer` (open question below).
     - `ask_master` tool and permission requests routed to the master.
     - *WaitingForAnswer* releases the slot; the answer resumes the session on the same worker.
     - Questions answered in the web UI; every answer stored as a decision record.
@@ -248,5 +251,6 @@ The MVP is built in five stages, each ending in something that runs end to end; 
 - [ ] Budget defaults per task: tokens, cost, wall-clock time.
 - [ ] Does a rejected pull request re-queue the task automatically, or wait for a human?
 - [ ] Resume affinity: is pinning a resumed session to the same worker acceptable for the MVP?
+- [ ] Is a separate `Answer` command needed? By the lifecycle, an answer re-queues the task and the session resumes through `AssignTask` with the resume flag, so `Answer` may only matter for permission requests answered while the session is still alive. To be settled before stage 3; it does not affect stages 1 and 2.
 - [ ] Temporal or NATS JetStream as the backbone from stage 4 on? Decided by the spike.
 - [ ] With Temporal, which channel carries the agent's progress stream? Workflow history is limited (about 2 MB per payload, about 50k events or 50 MB per workflow) and an activity heartbeat keeps only its last value, so `TaskProgress` needs a second channel. If that channel is NATS anyway, much of Temporal's advantage is gone; the spike answers this first.
