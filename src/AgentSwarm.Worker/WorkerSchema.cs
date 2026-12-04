@@ -43,6 +43,18 @@ internal static class WorkerSchema
             );
             CREATE INDEX local_tasks_status ON local_tasks (status, created_at);
             """),
+        new(
+            12,
+            "repository hooks that ran",
+            """
+            CREATE TABLE provisioned_hooks (
+                repository TEXT NOT NULL,
+                hook       TEXT NOT NULL,
+                hash       TEXT NOT NULL,
+                ran_at     TEXT NOT NULL,
+                PRIMARY KEY (repository, hook)
+            );
+            """),
     ];
 }
 

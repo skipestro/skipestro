@@ -26,6 +26,9 @@ public sealed class WorkerOptions
     /// </summary>
     public string? SshKeyPath { get; set; }
 
+    /// <summary>How long a repository hook may run before it is stopped and its task fails.</summary>
+    public TimeSpan HookTimeout { get; set; } = TimeSpan.FromMinutes(5);
+
     /// <summary>
     /// Repositories this worker serves, by the name the master's catalog gives them, with the
     /// credentials to reach them. Where to clone them from comes with each task.

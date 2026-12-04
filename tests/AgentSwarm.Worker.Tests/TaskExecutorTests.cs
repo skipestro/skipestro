@@ -5,6 +5,7 @@ using AgentSwarm.Messaging.Tests;
 using AgentSwarm.Tests.Shared;
 using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Execution;
+using AgentSwarm.Worker.Hooks;
 using AgentSwarm.Worker.Workspaces;
 using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,6 +16,7 @@ namespace AgentSwarm.Worker.Tests;
 public sealed class TaskExecutorTests : IDisposable
 {
     private readonly TempGitRepository _remote = new();
+    private TimeSpan _hookTimeout = TimeSpan.FromMinutes(1);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -151,7 +153,106 @@ public sealed class TaskExecutorTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_remote.WorkspaceRoot, "tasks", "t1", "services", "backend", "out.txt")));
     }
 
+    [Fact]
+    public async Task Provisioning_hook_runs_once_and_again_after_it_changes()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var runtime = new ScriptedRuntime(Run.Committing(), Run.Committing(), Run.Committing());
+        var executor = Executor(db, runtime);
+        var marker = Path.Combine(_remote.Root, "provisioned.txt");
+        var hook = $"Add-Content -LiteralPath '{marker}' -Value \"$env:AGENTSWARM_REPOSITORY $env:AGENTSWARM_TASK_ID $((Get-Location).Path)\"";
+        CommitHook(_remote.DefaultBranch, hook);
+
+        foreach (var id in new[] { "t1", "t2" })
+        {
+            await InsertTaskAsync(db, id);
+            await executor.RunAsync(Task(id), Ct);
+        }
+
+        CommitHook(_remote.DefaultBranch, hook, "# changed");
+        await InsertTaskAsync(db, "t3");
+        await executor.RunAsync(Task("t3"), Ct);
+
+        var lines = await File.ReadAllLinesAsync(marker, Ct);
+        Assert.Equal(2, lines.Length);
+        Assert.Equal($"app t1 {Path.Combine(_remote.WorkspaceRoot, "tasks", "t1")}", lines[0]);
+        Assert.StartsWith("app t3 ", lines[1], StringComparison.Ordinal);
+        Assert.Equal(3, runtime.Requests.Count);
+        Assert.True(File.Exists(Path.Combine(_remote.WorkspaceRoot, "hooks", "app", "provision-worker.log")));
+    }
+
+    [Fact]
+    public async Task Failing_provisioning_hook_fails_the_task_before_any_session_and_runs_again_next_time()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var runtime = new ScriptedRuntime(Run.Committing());
+        var executor = Executor(db, runtime);
+        CommitHook(_remote.DefaultBranch, "Write-Output 'checking the SDK'", "Write-Error 'no SDK found'", "exit 3");
+        await InsertTaskAsync(db, "t1");
+
+        await executor.RunAsync(Task("t1"), Ct);
+
+        var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
+        Assert.Equal(TaskOutcome.Failed, result.Outcome);
+        Assert.StartsWith("Hook provision-worker of repository 'app' failed with exit code 3:\nchecking the SDK", result.Error, StringComparison.Ordinal);
+        Assert.Contains("no SDK found", result.Error, StringComparison.Ordinal);
+        Assert.Empty(runtime.Requests);
+
+        CommitHook(_remote.DefaultBranch, "exit 0");
+        await executor.RunAsync(Task("t1"), Ct);
+        Assert.Equal(TaskOutcome.Succeeded, (await OutboxAsync(db))[^1].PayloadAs<TaskResult>().Outcome);
+    }
+
+    [Fact]
+    public async Task Provisioning_hook_that_runs_too_long_is_stopped_and_fails_the_task()
+    {
+        _hookTimeout = TimeSpan.FromSeconds(2);
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var runtime = new ScriptedRuntime(Run.Committing());
+        CommitHook(_remote.DefaultBranch, "Write-Output 'downloading'", "Start-Sleep -Seconds 60");
+        await InsertTaskAsync(db, "t1");
+
+        await Executor(db, runtime).RunAsync(Task("t1"), Ct);
+
+        var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
+        Assert.Equal(TaskOutcome.Failed, result.Outcome);
+        Assert.Equal("Hook provision-worker of repository 'app' did not finish within 2 seconds.\ndownloading", result.Error);
+        Assert.Empty(runtime.Requests);
+    }
+
+    [Fact]
+    public async Task Provisioning_hook_comes_from_the_base_branch_never_the_task_branch()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var runtime = new ScriptedRuntime(Run.Committing());
+        _remote.Git("branch", "agent/t1");
+        CommitHook("agent/t1", "exit 1");
+        _remote.Git("checkout", "--quiet", _remote.DefaultBranch);
+        await InsertTaskAsync(db, "t1");
+
+        await Executor(db, runtime).RunAsync(Task("t1"), Ct);
+
+        Assert.Equal(TaskOutcome.Succeeded, (await OutboxAsync(db))[^1].PayloadAs<TaskResult>().Outcome);
+        Assert.Single(runtime.Requests);
+    }
+
+    [Theory]
+    [InlineData(300, "5 minutes")]
+    [InlineData(60, "1 minute")]
+    [InlineData(90, "1.5 minutes")]
+    [InlineData(1, "1 second")]
+    [InlineData(30, "30 seconds")]
+    public void Hook_time_limit_reads_naturally(int seconds, string expected) =>
+        Assert.Equal(expected, RepositoryHooks.Describe(TimeSpan.FromSeconds(seconds)));
+
     public void Dispose() => _remote.Dispose();
+
+    /// <summary>Commits a provisioning hook to the remote branch, leaving that branch checked out.</summary>
+    private void CommitHook(string branch, params string[] lines)
+    {
+        Directory.CreateDirectory(Path.Combine(_remote.RepositoryPath, ".agentswarm", "hooks"));
+        _remote.CommitFile(branch, ".agentswarm/hooks/provision-worker.ps1", string.Join(Environment.NewLine, lines));
+    }
 
     private TaskExecutor Executor(TestDatabase db, IAgentRuntime runtime, params string[] repositories)
     {
@@ -159,15 +260,18 @@ public sealed class TaskExecutorTests : IDisposable
         {
             Id = "worker-1",
             WorkspaceRoot = _remote.WorkspaceRoot,
+            HookTimeout = _hookTimeout,
         });
         foreach (var repository in repositories.DefaultIfEmpty("app"))
         {
             options.Value.Repositories[repository] = new RepositoryAccess();
         }
+        var workspaces = new GitWorkspaceManager(options);
         return new TaskExecutor(
             db.Database,
             new Outbox("worker-1", TimeProvider.System),
-            new GitWorkspaceManager(options),
+            workspaces,
+            new RepositoryHooks(db.Database, workspaces, options, TimeProvider.System, NullLogger<RepositoryHooks>.Instance),
             runtime,
             options,
             TimeProvider.System,

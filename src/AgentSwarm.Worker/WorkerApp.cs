@@ -2,6 +2,7 @@ using AgentSwarm.Contracts;
 using AgentSwarm.Messaging;
 using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Execution;
+using AgentSwarm.Worker.Hooks;
 using AgentSwarm.Worker.Workspaces;
 using Microsoft.Extensions.Hosting.WindowsServices;
 
@@ -36,6 +37,7 @@ public static class WorkerApp
 
         builder.Services.AddSwarmMessaging(options.Id, options.DatabasePath, options.NatsUrl, WorkerSchema.Migrations);
         builder.Services.AddSingleton<GitWorkspaceManager>();
+        builder.Services.AddSingleton<RepositoryHooks>();
         builder.Services.AddSingleton<IAgentRuntime, SidecarAgentRuntime>();
         builder.Services.AddSingleton<WorkerCommandApplier>();
         builder.Services.AddHostedService<WorkerMessagingService>();

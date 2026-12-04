@@ -4,6 +4,7 @@ using AgentSwarm.Contracts;
 using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Sqlite;
 using AgentSwarm.Worker.Agents;
+using AgentSwarm.Worker.Hooks;
 using AgentSwarm.Worker.Workspaces;
 using Dapper;
 using Microsoft.Extensions.Options;
@@ -11,8 +12,9 @@ using Microsoft.Extensions.Options;
 namespace AgentSwarm.Worker.Execution;
 
 /// <summary>
-/// Runs pending tasks, up to the worker's slot count at once: prepares the working copy, runs
-/// the agent, pushes what it committed and reports progress and the result through the outbox.
+/// Runs pending tasks, up to the worker's slot count at once: prepares the working copy, runs the
+/// repositories' provisioning hooks, runs the agent, pushes what it committed and reports progress
+/// and the result through the outbox.
 /// A task interrupted by a shutdown is run again on the next start; a finished task keeps its
 /// working copy for a follow-up until the master releases it.
 /// </summary>
@@ -20,6 +22,7 @@ public sealed class TaskExecutor(
     SqliteDatabase database,
     Outbox outbox,
     GitWorkspaceManager workspaces,
+    RepositoryHooks hooks,
     IAgentRuntime runtime,
     IOptions<WorkerOptions> options,
     TimeProvider timeProvider,
@@ -83,6 +86,12 @@ public sealed class TaskExecutor(
             {
                 prepared.Add(await workspaces.PrepareAsync(repository, task.TaskId, cancellationToken));
                 await workspaces.ExcludeNestedAsync(repository.Name, NestedFolders(repository, task.Repositories), cancellationToken);
+            }
+
+            // What the repositories need on this machine, before any session works on them.
+            foreach (var workspace in prepared)
+            {
+                await hooks.ProvisionAsync(workspace, task.TaskId, cancellationToken);
             }
 
             var workingDirectory = workspaces.TaskPath(task.TaskId);

@@ -150,6 +150,25 @@ curl -X POST http://localhost:5080/tasks -H "Content-Type: application/json" \
 The sidecar's limits (allowed tools, permission mode, turns, budget, model) are under `Sidecar` in the worker's
 `appsettings.json`.
 
+### Repository hooks
+
+A repository tells workers what working on it needs with scripts under `.agentswarm/hooks/`, named after the event
+they handle. The one there is so far, `.agentswarm/hooks/provision-worker.ps1`, installs what the repository needs on
+the worker's machine: SDKs, package managers, tools. Before a session starts, the worker runs it for each repository
+of the task's working copy, in PowerShell 7 (`pwsh -NoProfile -NonInteractive -File`), in the repository's worktree,
+with `AGENTSWARM_REPOSITORY` and `AGENTSWARM_TASK_ID` set.
+
+- The hook is read from the base branch, never from the task branch, so only what was merged runs on the machine.
+- It runs when the worker first meets it and again whenever it changes; write it so that running it twice does no
+  harm.
+- It runs under the worker's own account, without administrator rights, one hook at a time. An installed worker is a
+  service, where winget does not work: install into user folders, through installers that support it
+  (`dotnet-install.ps1`, `uv`, `npm`) or from direct downloads. Folders the hook adds to the user's or the machine's
+  PATH reach the agent without a restart.
+- If it exits with an error or runs longer than `Worker:HookTimeout` (5 minutes), the task fails before its session
+  starts, with the end of the hook's output as the reason. The full output of the last run is in
+  `<WorkspaceRoot>/hooks/<repository>/provision-worker.log`.
+
 ## Installing the master on Windows
 
 The master node installs as two Windows services, NATS and the master, from a build of this repository. In

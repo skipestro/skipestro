@@ -110,6 +110,25 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
         }
     }
 
+    /// <summary>
+    /// A file as the repository's base branch has it, read from the cache: its blob id and its text; null if the
+    /// base branch has no such file. The task branch never matters here.
+    /// </summary>
+    public async Task<(string BlobId, string Content)?> ReadFromBaseAsync(Workspace workspace, string path, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        var cache = CachePath(workspace.Repository);
+        var id = await GitAsync(cache, null, ["rev-parse", "--verify", "--quiet", $"{workspace.BaseRef}:{path}"], cancellationToken, allowFailure: true);
+        if (id.ExitCode != 0)
+        {
+            return null;
+        }
+
+        var blobId = id.Output.Trim();
+        var content = await GitAsync(cache, null, ["cat-file", "blob", blobId], cancellationToken);
+        return (blobId, content.Output);
+    }
+
     /// <summary>True if the worktree has changes that are not committed, untracked files included.</summary>
     public async Task<bool> HasUncommittedChangesAsync(Workspace workspace, CancellationToken cancellationToken)
     {

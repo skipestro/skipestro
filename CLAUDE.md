@@ -58,8 +58,10 @@ to `Running`, then `InReview` / `Failed` / `Cancelled`.
 **Worker flow.** `WorkerCommandApplier` stores an assigned task in `local_tasks` (`Pending`). `TaskExecutor` picks
 pending tasks up to `Slots`, builds the working copy (`GitWorkspaceManager`: one bare clone per repository under
 `cache/`, a worktree per task under `tasks/<taskId>` on branch `agent/<taskId>`, reused if it exists; members go
-inside the root's worktree and are listed in the root cache's `info/exclude`), streams
-`IAgentRuntime` events as progress, gives the session one more turn if it left changes uncommitted, pushes the
+inside the root's worktree and are listed in the root cache's `info/exclude`), runs each repository's
+`provision-worker` hook (`RepositoryHooks`: read from the base branch in the cache, run by `pwsh` one at a time with
+`Worker:HookTimeout`, skipped while its blob id matches `provisioned_hooks`; a failure fails the task before the
+session), streams `IAgentRuntime` events as progress, gives the session one more turn if it left changes uncommitted, pushes the
 branches that moved past their base (never forced) and reports the result with the pushed changes — all via
 the outbox. Tasks left `Running` by a shutdown are reset to `Pending` at start.
 
