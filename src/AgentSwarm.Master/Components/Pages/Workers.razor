@@ -1,0 +1,40 @@
+@page "/ui/workers"
+@inherits LivePage
+@inject WorkerRegistry Registry
+
+<PageTitle>Workers · AgentSwarm</PageTitle>
+
+<h1>Workers</h1>
+
+@if (_workers is null)
+{
+    <p>Loading…</p>
+}
+else if (_workers.Count == 0)
+{
+    <p class="muted">No worker has registered.</p>
+}
+else
+{
+    <table>
+        <thead><tr><th>Worker</th><th class="number">Slots</th><th>Repositories</th><th>Registered</th></tr></thead>
+        <tbody>
+            @foreach (var worker in _workers)
+            {
+                <tr>
+                    <td>@worker.Id</td>
+                    <td class="number">@worker.Slots</td>
+                    <td>@string.Join(", ", worker.Repositories)</td>
+                    <td>@Format.Time(worker.RegisteredAt)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private IReadOnlyList<WorkerView>? _workers;
+
+    protected override async Task LoadAsync(CancellationToken cancellationToken) =>
+        _workers = await Registry.ListAsync(cancellationToken);
+}

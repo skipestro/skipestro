@@ -82,6 +82,16 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             Assert.Contains(details.Events, e => e.Kind == "Started");
             Assert.Contains(details.Events, e => e.Kind == "ToolUse");
             Assert.Contains(details.Events, e => e.Kind == "Result:Succeeded");
+
+            // The web UI renders the task on the server before its interactive connection takes over.
+            var list = await client.GetStringAsync(new Uri("/ui", UriKind.Relative), TestContext.Current.CancellationToken);
+            Assert.Contains("Add a file", list, StringComparison.Ordinal);
+            Assert.Contains($"ui/task/{task.Id}", list, StringComparison.Ordinal);
+            var page = await client.GetStringAsync(new Uri($"/ui/task/{task.Id}", UriKind.Relative), TestContext.Current.CancellationToken);
+            Assert.Contains(change.Branch, page, StringComparison.Ordinal);
+            Assert.Contains("$0.25", page, StringComparison.Ordinal);
+            var workers = await client.GetStringAsync(new Uri("/ui/workers", UriKind.Relative), TestContext.Current.CancellationToken);
+            Assert.Contains("worker-1", workers, StringComparison.Ordinal);
         }
         finally
         {

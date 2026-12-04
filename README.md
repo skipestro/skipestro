@@ -58,6 +58,10 @@ The worker registers with the master, then waits for tasks. It keeps one bare cl
 uncommitted, the worker asks it once more to commit them, and fails the task if they remain. After the run the
 worker pushes the task branch; nothing is ever force-pushed.
 
+Open `http://localhost:5080/` for the web UI: the task list, each task's details with its pull requests, session,
+cost and events, and the registered workers. It is read-only and updates live; like the API it listens on
+localhost only and has no sign-in.
+
 ### Tasks from Forgejo
 
 The master takes tasks from Forgejo issues and opens a pull request for each. It acts as a bot user of its own:

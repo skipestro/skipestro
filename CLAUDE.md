@@ -67,6 +67,11 @@ removed), and mirror each task's state onto its issue's `agent:*` label. Forge c
 repeatable; `tasks.issue_label` and `task_changes.pr_number` record what is done. `ForgejoAdapter` is the only
 `ITaskSource`/`IForge`; `IForgeRegistry` maps catalog repositories to adapters.
 
+**Web UI** (`Components/`). Blazor with interactive server rendering, read-only, pages under `/ui` (`/` redirects
+there) so they never shadow an API route. Pages derive from `LivePage`, which reloads their data once a second
+after the first interactive render. `MasterApp` pins `ApplicationName` to the master assembly so that
+`MapStaticAssets` finds its manifest when a test host builds the app.
+
 **Sidecar protocol.** One JSON line on stdin starts the session (snake_case options); stdout carries JSON-line events
 (`session_started`, `message`, `tool_use`, then one final `result` / `error` / `cancelled`); a `cancel` line or stdin
 EOF stops it; logs go to stderr. `SidecarAgentRuntime` turns an exit without a final event into an error.

@@ -263,6 +263,7 @@ The MVP is built in six stages, each ending in something that runs end to end; t
     - Task source and forge tests run against a real Forgejo (latest release, pinned tag) in a container; the master's logic is tested with in-memory fakes.
     - Web UI in the master: Blazor with interactive server rendering, read-only, updated live over its SignalR connection: tasks, sessions, their events and costs, workers. No authentication; the master listens on localhost only.
     - *Exit:* a labelled Forgejo issue becomes a pull request and the issue moves to review with no manual step, and a review asking for changes is worked into the same pull request by the same session; checked end to end against a Forgejo container.
+    - *Status:* implemented; see the README for the Forgejo, bot and deploy-key setup. The web UI lives under `/ui` and refreshes each open page from the database once a second over its SignalR connection rather than pushing events. Not yet covered: the worker still ignores `CancelTask`, and a removed worker's working copies are left on its disk.
 3. **Workspaces.**
     - Workspaces in the catalog: root repository, members and their paths, default base branches, test dependencies between members, setup command.
     - Working copy built from worktrees: the root plus the members the task needs, with the members their tests depend on; the prompt lists what is present and what is not.

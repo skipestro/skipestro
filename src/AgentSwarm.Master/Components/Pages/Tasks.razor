@@ -1,0 +1,44 @@
+@page "/ui"
+@inherits LivePage
+@inject TaskStore Store
+
+<PageTitle>Tasks · AgentSwarm</PageTitle>
+
+<h1>Tasks</h1>
+
+@if (_tasks is null)
+{
+    <p>Loading…</p>
+}
+else if (_tasks.Count == 0)
+{
+    <p class="muted">No tasks yet. Label an issue <code>agent:ready</code> or post one to <code>/tasks</code>.</p>
+}
+else
+{
+    <table>
+        <thead>
+            <tr><th>Task</th><th>Repository</th><th>Status</th><th>Worker</th><th class="number">Cost</th><th>Updated</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var task in _tasks)
+            {
+                <tr>
+                    <td><a href="ui/task/@task.Id">@task.Title</a></td>
+                    <td>@task.Repository</td>
+                    <td><span class="@Format.StatusClass(task.Status)">@task.Status</span></td>
+                    <td>@(task.WorkerId ?? "–")</td>
+                    <td class="number">@Format.Cost(task.CostUsd)</td>
+                    <td>@Format.Time(task.UpdatedAt)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private IReadOnlyList<TaskView>? _tasks;
+
+    protected override async Task LoadAsync(CancellationToken cancellationToken) =>
+        _tasks = await Store.ListAsync(cancellationToken);
+}

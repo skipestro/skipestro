@@ -1,3 +1,4 @@
+using AgentSwarm.Master.Components;
 using AgentSwarm.Master.Events;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Scheduling;
@@ -14,12 +15,18 @@ public sealed record CreateTaskRequest(string Repository, string Title, string D
 /// <summary>A task with its pushed changes and its events, as GET /tasks/{id} returns it.</summary>
 public sealed record TaskDetails(TaskView Task, IReadOnlyList<TaskChangeView> Changes, IReadOnlyList<TaskEventView> Events);
 
-/// <summary>Builds the master's web application.</summary>
+/// <summary>Builds the master's web application: the HTTP API and the web UI.</summary>
 public static class MasterApp
 {
     public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configure = null)
     {
-        var builder = WebApplication.CreateBuilder(args);
+        // The application name picks the static assets manifest; pinned so that a host started from
+        // another assembly, such as a test, still finds the master's web UI assets.
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            Args = args,
+            ApplicationName = typeof(MasterApp).Assembly.GetName().Name,
+        });
         configure?.Invoke(builder);
 
         var section = builder.Configuration.GetSection(MasterOptions.Section);
@@ -36,8 +43,14 @@ public static class MasterApp
         builder.Services.AddSingleton<IForgeRegistry, ForgeRegistry>();
         builder.Services.AddSingleton<ForgeSynchronizer>();
         builder.Services.AddHostedService<ForgeSyncService>();
+        builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 
         var app = builder.Build();
+        app.UseAntiforgery();
+        app.MapStaticAssets();
+        // The pages live under /ui so that they never shadow an API route.
+        app.MapGet("/", () => Results.Redirect("/ui")).ExcludeFromDescription();
+        app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
         MapTaskApi(app);
         MapWorkerApi(app);
         return app;

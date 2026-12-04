@@ -1,0 +1,107 @@
+@page "/ui/task/{Id}"
+@inherits LivePage
+@inject TaskStore Store
+
+<PageTitle>@(_task?.Title ?? "Task") · AgentSwarm</PageTitle>
+
+@if (_task is null)
+{
+    <p>@(_loaded ? "No such task." : "Loading…")</p>
+}
+else
+{
+    <h1>@_task.Title</h1>
+    <p><span class="@Format.StatusClass(_task.Status)">@_task.Status</span>
+        @if (_task.IssueUrl is not null)
+        {
+            <text> · <a href="@_task.IssueUrl" target="_blank" rel="noopener">issue</a></text>
+        }
+    </p>
+
+    @if (_task.Error is not null)
+    {
+        <p class="error">@_task.Error</p>
+    }
+
+    <dl>
+        <dt>Repository</dt><dd>@_task.Repository</dd>
+        <dt>Worker</dt><dd>@(_task.WorkerId ?? "–")</dd>
+        <dt>Session</dt><dd><code>@(_task.SessionId ?? "–")</code></dd>
+        <dt>Turns</dt><dd>@Format.Count(_task.Turns)</dd>
+        <dt>Tokens in / out</dt><dd>@Format.Count(_task.InputTokens) / @Format.Count(_task.OutputTokens)</dd>
+        <dt>Cost</dt><dd>@Format.Cost(_task.CostUsd)</dd>
+        <dt>Created</dt><dd>@Format.Time(_task.CreatedAt)</dd>
+    </dl>
+
+    @if (_changes.Count > 0)
+    {
+        <h2>Changes</h2>
+        <table>
+            <thead><tr><th>Repository</th><th>Branch</th><th>Commit</th><th>Pull request</th></tr></thead>
+            <tbody>
+                @foreach (var change in _changes)
+                {
+                    <tr>
+                        <td>@change.Repository</td>
+                        <td><code>@change.Branch</code></td>
+                        <td><code>@change.CommitSha[..Math.Min(10, change.CommitSha.Length)]</code></td>
+                        <td>
+                            @if (change.PullRequestUrl is not null)
+                            {
+                                <a href="@change.PullRequestUrl" target="_blank" rel="noopener">@change.PullRequestUrl</a>
+                            }
+                            else
+                            {
+                                <span class="muted">not yet</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    <h2>Events</h2>
+    @if (_events.Count == 0)
+    {
+        <p class="muted">None yet.</p>
+    }
+    else
+    {
+        <ol class="events">
+            @foreach (var item in _events.Reverse())
+            {
+                <li>
+                    <span class="muted">@Format.Time(item.OccurredAt)</span>
+                    <strong>@item.Kind</strong>
+                    @if (!string.IsNullOrEmpty(item.Summary))
+                    {
+                        <pre>@item.Summary</pre>
+                    }
+                </li>
+            }
+        </ol>
+    }
+}
+
+@code {
+    private TaskView? _task;
+    private IReadOnlyList<TaskChangeView> _changes = [];
+    private IReadOnlyList<TaskEventView> _events = [];
+    private bool _loaded;
+
+    [Parameter]
+    public string Id { get; set; } = "";
+
+    protected override async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        _task = await Store.GetAsync(Id, cancellationToken);
+        if (_task is not null)
+        {
+            _changes = await Store.GetChangesAsync(Id, cancellationToken);
+            _events = await Store.GetEventsAsync(Id, cancellationToken);
+        }
+
+        _loaded = true;
+    }
+}
