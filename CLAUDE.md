@@ -110,6 +110,25 @@ what worker and integration tests run.
   `<Compile Include>`, not referenced; internals are exposed to test projects through `InternalsVisibleTo`.
 - The machine's git is 2.25: no `git init -b`, no newer porcelain flags.
 
+## Forgejo access
+
+The repository is hosted on a local Forgejo at http://localhost:3300 (SSH on port 2222). Claude works with its
+issues and pull requests as the Forgejo user `claude`:
+
+- `tea` CLI, default login `forgejo-local`; pass `--repo Its-my-diy/AgentSwarm` to be explicit. Issues:
+  `tea issues create|edit|close|reopen`, `tea comment`. Pull requests: `tea pulls create`,
+  `tea pulls approve <n> <text>`, `tea pulls reject <n> <reason>` (requests changes).
+- Anything `tea` lacks goes to the API: `http://localhost:3300/api/v1`, header `Authorization: token <token>`. Reviews
+  with inline comments use `POST /repos/{owner}/{repo}/pulls/{n}/reviews`, since `tea pulls review` needs an
+  interactive terminal.
+- The token is in the user-level environment variable `FORGEJO_TOKEN`; if the process does not see it, read it with
+  `[Environment]::GetEnvironmentVariable('FORGEJO_TOKEN','User')`. Never print it.
+- Forgejo refuses an approve or reject from the pull request's own author, so pull requests opened by `claude` are
+  reviewed by a human.
+- Issues and pull requests share one number sequence.
+- The ready label and the `agent:*` labels are driven by the forge flow above; do not set them by hand unless the
+  task is about that flow.
+
 ## Conventions
 
 - Commit messages follow Conventional Commits (`feat:`, `docs:`, `chore:`), describing what changed and why.
