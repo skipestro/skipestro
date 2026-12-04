@@ -8,7 +8,7 @@ AgentSwarm runs coding tasks from a tracker on several Claude Agent SDK workers 
 
 **Goals**
 
-- Pull ready tasks from a pluggable task source (YouTrack first) and run each on a worker node.
+- Pull ready tasks from a pluggable task source (Forgejo issues first, YouTrack next) and run each on a worker node.
 - One master node owns planning, state and the decision history; workers only execute.
 - A worker's question goes to the master: it is answered from a matching past decision or escalated to a human.
 - No lost or duplicated work after a crash of a worker, the master or the link between them.
@@ -18,7 +18,7 @@ AgentSwarm runs coding tasks from a tracker on several Claude Agent SDK workers 
 
 - Answering questions automatically from precedent: the MVP records decisions and only suggests matches; a human confirms each answer.
 - Telegram, Slack or other human channels: the MVP has a web UI behind an abstraction.
-- Task sources other than YouTrack.
+- Task sources other than Forgejo issues; YouTrack follows right after the MVP.
 - High availability of the master, multi-tenant use, autoscaling of workers.
 
 ## Architecture
@@ -30,6 +30,7 @@ flowchart LR
     subgraph Master[".NET master"]
         Scheduler
         TaskSource["Task source adapter"]
+        ForgeAdapter["Forge adapter"]
         Decision["Decision service"]
         Human["Human channel (web UI)"]
         Registry["Node registry"]
@@ -45,7 +46,9 @@ flowchart LR
     Nats[["NATS JetStream"]]
     Scheduler -- "connects" --> Nats
     NodeAgent -- "connects, TLS" --> Nats
-    TaskSource -- "poll, write back" --> YouTrack
+    TaskSource -- "poll issues, write back" --> Forge
+    ForgeAdapter -- "pull requests" --> Forge["Git forge · Forgejo, GitHub, GitLab"]
+    Workspace -- "fetch, push" --> Forge
     Human -- "web UI" --> Person["Human"]
     Sidecar -- "shared rate limit" --> ClaudeApi["Claude API · organization key"]
 ```
@@ -54,14 +57,15 @@ Arrows to NATS point the way the connection is opened: both the master and the w
 
 | Component | Runs on | Responsibility |
 | --- | --- | --- |
-| Scheduler | Master | Picks ready tasks, matches them to free workers, grants and expires leases |
-| Task source adapter | Master | Polls YouTrack, maps issues to internal tasks, writes status and results back |
+| Scheduler | Master | Picks ready tasks by priority (later also by conflict risk), matches them to free workers, assigns them persistently; re-planning is a human's decision |
+| Task source adapter | Master | Polls the tracker (Forgejo issues in the MVP), maps issues to internal tasks, writes status and results back |
+| Forge adapter | Master | Keeps the repository catalog, opens pull requests and follows their review state |
 | Decision service | Master | Stores questions and answers, finds similar past decisions, routes the rest to a human |
 | Human channel | Master | Web UI for escalated questions, review of decisions, task and node status |
-| Node registry | Master | Known workers, their capabilities, heartbeats, protocol version |
+| Node registry | Master | Known workers, their capabilities, heartbeats and online state, protocol version; reconciles a worker's tasks when it reconnects |
 | NATS server | Master host | Durable streams for commands and events, delivery acks, redelivery, deduplication |
 | Node agent | Worker | Holds the NATS connection, accepts tasks, reports progress, keeps the local outbox and inbox |
-| Workspace manager | Worker | One git worktree and branch per task; cleanup after the task ends |
+| Workspace manager | Worker | A cached clone per repository; a task's working copy as a set of worktrees, one branch per task in each; push of the changed branches; cleanup after the task ends |
 | Sidecar supervisor | Worker | Starts, watches and restarts sidecar processes; one sidecar per running session |
 | Agent sidecar | Worker | Python process with the Claude Agent SDK; runs a session, exposes the `ask_master` tool and the permission callback |
 
@@ -75,20 +79,36 @@ Arrows to NATS point the way the connection is opened: both the master and the w
 
 ## Abstractions
 
-Four seams keep the MVP's choices replaceable; each has one implementation in the MVP.
+Five seams keep the MVP's choices replaceable; each has one implementation in the MVP.
 
 | Interface | MVP implementation | Later |
 | --- | --- | --- |
-| `ITaskSource` | YouTrack, polling | Other trackers, webhooks |
+| `ITaskSource` | Forgejo issues, polling | YouTrack, GitHub and GitLab issues, webhooks |
 | `IHumanChannel` | Built-in web UI | Telegram, Slack |
 | `IAgentRuntime` | Python sidecar with the Claude Agent SDK | TypeScript sidecar, Managed Agents |
 | `IDecisionStore` | SQLite with full-text search | Embeddings with `sqlite-vec` |
+| `IForge` | Forgejo | GitHub, GitLab, other Git hosts |
 
 **ITaskSource** — `FetchReady()`, `Claim(taskId)`, `ReportStatus(taskId, status, comment)`, `AttachResult(taskId, prUrl)`. The source is a mirror, not the source of truth: execution state lives in the master's database and is synced outward.
 
-**Definition of Ready.** A task is ready when its status is a configured value (e.g. *Ready for agent*) or a configured custom field is set; which of the two is a per-project setting. On claim the master moves the issue to an *In progress by agent* status, so it is never picked twice.
+**Definition of Ready.** Forgejo issues have no workflow statuses or custom fields, so the state is carried by labels: an open issue labelled `agent:ready` is ready; on claim the master replaces the label with `agent:in-progress`, so the issue is never picked twice, and later with `agent:review` or `agent:failed`. The pull request names the issue (`Closes #N`), so merging it closes the issue. The labels are a per-repository setting. In YouTrack the same states map to a configured status value (e.g. *Ready for agent*) or a custom field, chosen per project.
 
 **IHumanChannel** — `Ask(question)` returns a ticket id; answers come back as events. It also delivers notifications (task done, task failed, decision to review).
+
+**IForge** — `FindOrCreatePullRequest(repository, branch, baseBranch, title, body)`, `GetPullRequestState(repository, number)` (open, merged or closed, with review comments), `DescribeRemote(repository)` (clone URL and how to authenticate). Only the hosts' APIs differ: fetching, branching, worktrees and pushing are plain git and the same for every host, so they live in the worker's workspace manager, not in the adapter.
+
+**Repository catalog.** The master keeps the repositories it knows: name, forge, remote URL, default base branch. The forge is chosen per repository, so one task may end in pull requests on different hosts. A worker declares which repositories it serves and holds only the git credentials to push to them, while the forge API tokens stay on the master.
+
+**Workspaces.** Some repositories are worked on together: a root repository on its own forge holds the shared scaffolding (agent instructions, scripts, cross-repository docs) and the member repositories are cloned into fixed folders inside it, which the root's `.gitignore` excludes. A workspace in the catalog names its root repository, its members with their paths, a default base branch per member and a setup command (restore, install). A repository is an entry of its own and may belong to several workspaces.
+
+- **A task targets a workspace and a set of its members.** The root is always checked out, since it carries the shared rules; of the members only those the task needs. The set must include everything the task's tests need to run, so a workspace can declare which members a member's tests depend on, and the master adds them. A task may override the base branch of a member (e.g. a pair of feature branches across two repositories).
+- **Where tasks come from.** An issue in the root repository is a cross-repository task, its members chosen by labels such as `repo:backend`; an issue in a member repository is a task on that member alone, still run inside its workspace so the agent sees the shared rules. A repository outside any workspace is a workspace of its own with no members.
+- **The agent is told what is there.** The prompt lists the members present and those left out, so the agent does not try to build or start a missing one.
+- **Done means every pull request is merged.** A task's result lists, per repository, its branch, commit and pull request. The task is *Done* when all of them are merged; a rejection with a comment on any of them re-queues the whole task.
+
+**Who does what with git.** The worker keeps one bare clone per repository as a cache, shared by every workspace and task, and fetches before each task. The task's working copy is a set of worktrees from those caches: the root's at `<tasks>/<task-id>`, each member's in its folder inside it, all on branch `agent/<task-id>` from their base branches. Tasks in different workspaces that touch the same repository therefore get separate worktrees, not separate clones; base branches are never checked out themselves, so git's one-branch-one-worktree rule does not get in the way. After every run the worker pushes the branches that moved from their base and drops the untouched worktrees; the master opens a pull request per pushed branch through `IForge`. Because the branches are on the remotes, a working copy can be rebuilt on any worker.
+
+**Commits are the agent's.** The agent commits by the rules of each repository (its own conventions and commit hooks, read from the repository's agent instructions). If a successful session leaves uncommitted changes, the worker resumes it once with a message naming the dirty repositories and asking for the commits; if changes remain after that, the task fails with that reason. The worker never commits on the agent's behalf, so no commit in a foreign style reaches the history.
 
 **IAgentRuntime** — `Start(task, workspace)`, `Resume(sessionId, message)`, `Cancel(sessionId)`, a stream of events (progress, question, permission request, result, cost).
 
@@ -99,31 +119,48 @@ A task holds a worker only while it is running: a task waiting for a human relea
 ```mermaid
 stateDiagram-v2
     [*] --> Queued
-    Queued --> Assigned: lease granted
+    Queued --> Assigned: assigned to a worker
     Assigned --> Running: session starts
     Running --> InReview: PR opened
     Running --> WaitingForAnswer: blocking question
     WaitingForAnswer --> Queued: answer arrives
-    Running --> Queued: lease expired
+    Running --> Queued: re-planned by hand, or unknown to its worker on reconnect
     InReview --> Queued: PR rejected with a comment
     InReview --> Done: merged
     Queued --> Failed: out of attempts
     Done --> [*]
     Failed --> [*]
-    note right of WaitingForAnswer: no lease, session id saved
+    note right of WaitingForAnswer: no slot held, session id saved
 ```
 
 Any state before *Done* can also move to *Cancelled* from the web UI; it is left out of the drawing.
 
-**Leases.** Assigning a task grants a lease to one worker (worker id, expiry). The worker renews it with every heartbeat. An expired lease returns the task to *Queued* and counts an attempt; after the maximum attempts the task goes to *Failed* for a human to look at. Starting values: heartbeat 15 s, lease 2 min, 3 attempts.
+**Assignment is persistent.** A task stays assigned to its worker until it ends or a human takes it away; nothing expires on its own. A worker that drops off the network for a while picks its tasks up where it left them, instead of the swarm starting them again elsewhere.
 
-**Waiting for an answer.** When the agent asks a blocking question, its turn ends, the sidecar reports the session id, and the task moves to *WaitingForAnswer* without a lease. The answer re-queues it with a resume flag.
+- **Heartbeats are for watching, not for leases.** Every 15 s a worker reports that it is alive; the web UI shows it online or offline. A worker offline longer than a threshold (10 minutes to start with) raises a notification listing its tasks, and a human decides whether to wait or to re-plan them, one by one or all at once.
+- **Assignment number (fencing).** Every assignment of a task carries a number that grows with each re-planning. `AssignTask` sends it, and the worker puts it on every event of the task; the master ignores events with an older number. So a worker that comes back after its task was re-planned cannot report progress or a result for it.
+- **Reconciliation on reconnect.** On registration a worker lists its unfinished tasks with their assignment numbers, and the master compares that list with its own records:
 
-**Resume affinity.** The Agent SDK keeps a session's transcript in files on the machine that ran it, and the workspace is there too. In the MVP a resumed task therefore goes back to the same worker. Moving a session between workers (pushing the branch, shipping the transcript) is deferred.
+  | Case | Action |
+  | --- | --- |
+  | Both agree | Work goes on |
+  | The master holds a task assigned to this worker that the worker does not know (e.g. it lost its database) | The task returns to *Queued*; the human is notified of the mismatch |
+  | The worker runs a task the master re-planned, cancelled or assigned with another number | The master sends `CancelTask`; the worker stops the session and drops the workspace; the human is notified |
 
-**Safe re-runs.** A task may run more than once after a crash, so every outward effect is idempotent: one branch per task (`agent/<task-id>`), a pull request is created only if none exists for that branch, a status write to YouTrack carries the state it moves from.
+- **Re-planning keeps the work.** The new worker starts from the pushed `agent/<task-id>` branches where they exist, from the base branches otherwise. The old worker, if its cancel has not reached it yet, cannot overwrite that work: it never force-pushes, so its push is refused.
+- **Attempts.** An attempt is counted when a session fails, not when a worker goes missing; after the maximum (3 to start with) the task goes to *Failed* for a human to look at.
+
+**Waiting for an answer.** When the agent asks a blocking question, its turn ends, the sidecar reports the session id, and the task moves to *WaitingForAnswer* without holding a slot. The answer re-queues it with a resume flag.
+
+**Resume affinity.** The Agent SDK keeps a session's transcript in files on the machine that ran it, and the workspace is there too. In the MVP a resumed task therefore goes back to the same worker. The task branches are pushed after every run from stage 2 on, so only the transcript ties a session to its worker; shipping the transcript is deferred.
+
+**Safe re-runs.** A task may run more than once after a crash, so every outward effect is idempotent: one branch per task (`agent/<task-id>`), a pull request is created only if none exists for that branch, a status write to the tracker carries the state it moves from.
 
 **Done means reviewed.** The agent's result is a pull request; the task is *InReview* until a human merges or rejects it. A rejection with a comment re-queues the task with that comment as the next message.
+
+**Master review before the pull request (after the MVP).** Later the master reviews the pushed branch before opening the pull request and, when it finds significant problems, sends the task back to the worker with the findings as the next message; minor remarks go into the pull request description instead. Until then the pull request is opened as soon as the branch is pushed.
+
+**Choosing what runs next.** In the MVP the scheduler takes ready tasks by priority, oldest first, and conflicts between tasks show up as conflicting pull requests for a human to sort out. Later the master plans against conflicts: it looks over the backlog and picks the next tasks by priority and by the risk that they touch the same code as the tasks already running. A task that makes a breaking change hurts parallelism, so it waits until last; if its priority is high, it runs on its own, with nothing else in its repositories, or alongside tasks unlikely to clash with it.
 
 ## Messaging
 
@@ -138,7 +175,7 @@ NATS JetStream carries the messages and handles acknowledgement and redelivery; 
 
 Every subject a worker writes to starts with its own id, so its NKey permissions can be written as prefixes: publish to `swarm.evt.<workerId>.>` and `swarm.worker.<workerId>.hb`, consume only from `swarm.worker.<workerId>.cmd`. A subject keyed by the task alone would let any worker publish events for any task.
 
-Registration and heartbeats need no persistence and use core NATS: `Register` is a request on `swarm.master.register` that the master answers, and heartbeats are plain publishes on `swarm.worker.<workerId>.hb`. Leases stay in the master's database, because the master is their only writer.
+Registration and heartbeats need no persistence and use core NATS: `Register` is a request on `swarm.master.register` that the master answers, and heartbeats are plain publishes on `swarm.worker.<workerId>.hb`. Assignments and their numbers stay in the master's database, because the master is their only writer.
 
 **Envelope.** Every message carries `message_id` (UUID), `sender`, `correlation_id` (task or session), `seq` (per correlation, increasing), `type`, `protocol_version`, `created_at` and a payload. `message_id` is also sent as the `Nats-Msg-Id` header, which turns on JetStream's deduplication.
 
@@ -152,9 +189,9 @@ Registration and heartbeats need no persistence and use core NATS: `Register` is
 
 | Direction | Type | Carried on | Purpose |
 | --- | --- | --- | --- |
-| Worker → Master | `Register` | Core request/reply | Capabilities, version, free slots; the reply accepts or refuses |
-| Worker → Master | `Heartbeat` | Core publish | Liveness, lease renewal for running tasks |
-| Master → Worker | `AssignTask` | `COMMANDS` | Task, lease, resume flag and session id |
+| Worker → Master | `Register` | Core request/reply | Capabilities, version, free slots, unfinished tasks with their assignment numbers; the reply accepts or refuses |
+| Worker → Master | `Heartbeat` | Core publish | Liveness, shown as the worker's online state |
+| Master → Worker | `AssignTask` | `COMMANDS` | Task, assignment number, resume flag and session id |
 | Master → Worker | `CancelTask` | `COMMANDS` | Stop a session and release the workspace |
 | Master → Worker | `Answer` | `COMMANDS` | The answer, its source (human or precedent); whether it is needed at all is an open question, see below |
 | Worker → Master | `TaskProgress` | `EVENTS` | Status, short summary, token and cost counters |
@@ -163,7 +200,7 @@ Registration and heartbeats need no persistence and use core NATS: `Register` is
 
 **Versioning.** `Register` carries the protocol version; the master refuses a worker outside the supported range, so workers and master can be upgraded separately.
 
-**Alternative considered: Temporal.** A durable-execution engine would also replace the scheduler, leases, retries and the wait for a human (workflow per task, activity heartbeats, signals, a task queue per worker for resume affinity). It moves the source of truth for task state out of SQLite and adds a server with its own database, so it is evaluated in a short spike before stage 4 rather than adopted now.
+**Alternative considered: Temporal.** A durable-execution engine would also replace the scheduler, retries and the wait for a human (workflow per task, signals, a task queue per worker for resume affinity). Its activity heartbeats and timeouts would have replaced leases, but assignment is now persistent and re-planned by hand, so that part of its value is gone. It moves the source of truth for task state out of SQLite and adds a server with its own database, so it is evaluated in a short spike before stage 5 rather than adopted now.
 
 ## Questions, decision memory and escalation
 
@@ -194,7 +231,7 @@ Agents run shell commands, so each session is confined to its own workspace and 
 
 - **Workspace.** One git worktree per task under a dedicated OS user on the worker; containers per task come later.
 - **Permissions.** The SDK runs with an explicit allow-list of tools and commands; anything outside it becomes a *permission* question to the human.
-- **Secrets.** Workers get only what tasks need: the API key, a git token limited to the target repositories with no rights to merge into the main branch. YouTrack credentials stay on the master.
+- **Secrets.** Workers get only what tasks need: the API key, a git token limited to the target repositories with no rights to merge into the main branch. Tracker and forge API tokens stay on the master.
 - **Budgets.** Per task: a token and cost ceiling, a wall-clock limit and a turn limit; reaching one stops the session and asks the human whether to extend.
 - **Concurrency.** A global cap on running sessions protects the organization's rate limits; each worker declares its own slot count.
 - **Stop controls.** Cancel one task, drain one worker, or pause the whole swarm from the web UI.
@@ -202,7 +239,7 @@ Agents run shell commands, so each session is confined to its own workspace and 
 
 ## MVP stages
 
-The MVP is built in five stages, each ending in something that runs end to end; the risky parts (the sidecar and suspend/resume) come first, the distributed parts later.
+The MVP is built in six stages, each ending in something that runs end to end; the risky parts (the sidecar and suspend/resume) come first, the distributed parts later.
 
 1. **One agent, end to end, on one machine.**
     - Master and one worker in separate processes, a local NATS server with JetStream, no TLS yet.
@@ -211,23 +248,33 @@ The MVP is built in five stages, each ending in something that runs end to end; 
     - *Exit:* a hand-written task produces a branch with commits, and its events and cost are visible.
     - *Status:* implemented; see the README for how to run it. Not yet covered: the worker ignores `CancelTask`,
       and a failed task is not retried.
-2. **YouTrack and the web UI.**
-    - `ITaskSource` for YouTrack: polling, Definition of Ready by status or custom field, claim, status and comment write-back.
-    - Pull request per task; *InReview* until a human merges or rejects.
+2. **Forgejo and the web UI.**
+    - `ITaskSource` for Forgejo issues: polling, Definition of Ready and claim by label, label and comment write-back.
+    - Repository catalog on the master, the forge chosen per repository; the worker keeps a cached clone per repository, fetches before a task and pushes the task branch after it.
+    - Ready for workspaces without building them: a task targets a workspace (here always a single repository), and its result is a list of per-repository changes, so the protocol and the schema need no change in stage 3.
+    - The agent commits; the worker's fallback commit from stage 1 is replaced by one follow-up turn asking for the missing commits.
+    - `IForge` for Forgejo: pull request per task, created only if none exists for the branch; *InReview* until a human merges or rejects.
+    - Task source and forge tests run against a real Forgejo in a container; the master's logic is tested with in-memory fakes.
     - Web UI: tasks, sessions, their events and costs.
-    - *Exit:* a ready issue becomes a pull request and the issue moves to review with no manual step.
-3. **Questions and suspend/resume.**
+    - *Exit:* a labelled Forgejo issue becomes a pull request and the issue moves to review with no manual step, checked end to end against a Forgejo container.
+3. **Workspaces.**
+    - Workspaces in the catalog: root repository, members and their paths, default base branches, test dependencies between members, setup command.
+    - Working copy built from worktrees: the root plus the members the task needs, with the members their tests depend on; the prompt lists what is present and what is not.
+    - Tasks from root-repository issues with members chosen by labels; tasks from member-repository issues run inside their workspace.
+    - Push and a pull request for every changed repository, possibly on different forges; the task is *Done* when all are merged. `IForge` for GitHub, tested against an HTTP fake and checked by hand on a sandbox repository.
+    - *Exit:* an issue in a workspace's root repository yields linked pull requests in the root and in two members on two forges, and the task closes once all are merged.
+4. **Questions and suspend/resume.**
     - Before the stage starts: settle the role of `Answer` (open question below).
     - `ask_master` tool and permission requests routed to the master.
     - *WaitingForAnswer* releases the slot; the answer resumes the session on the same worker.
     - Questions answered in the web UI; every answer stored as a decision record.
     - *Exit:* an agent asks, its slot is freed, a human answers hours later, and the session finishes the task.
-4. **Several workers, reliably.**
+5. **Several workers, reliably.**
     - Spike on Temporal first; continue with NATS unless it clearly wins.
-    - TLS and per-worker NKeys for NATS, worker registration, heartbeats, leases, retries.
+    - TLS and per-worker NKeys for NATS; heartbeats and online state; persistent assignment with assignment numbers; reconciliation on reconnect; offline and mismatch notifications; re-planning by hand in the web UI; retries of failed sessions.
     - Outbox and inbox on both sides, redelivery limits and failed-delivery alerts; budgets, cancel, drain, pause.
-    - *Exit:* killing a worker, the master or the NATS server mid-task loses no task and never runs one task on two workers at once (checked by a fault-injection test).
-5. **Precedent suggestions.**
+    - *Exit:* killing a worker, the master or the NATS server mid-task loses no task and never runs one task on two workers at once: a short outage resumes the work where it stopped, a re-planned task's old worker is stopped on reconnect (checked by a fault-injection test).
+6. **Precedent suggestions.**
     - Scope filter, FTS5 search and the LLM judge; the suggestion is pre-filled in the web UI.
     - Accept and reject rates logged per project.
     - *Exit:* repeated questions show a suggestion, and the accept rate is measured on real use.
@@ -240,7 +287,12 @@ The MVP is built in five stages, each ending in something that runs end to end; 
 - Embeddings for search (`sqlite-vec`, an embedding provider still to choose).
 - Telegram and Slack channels; grouping of similar open questions.
 - Moving a suspended session to another worker.
-- Containers per task; task dependencies and file-conflict checks between tasks.
+- Master review of the pushed branch before the pull request, sending the task back on significant findings.
+- `IForge` for GitLab.
+- Master review of a workspace task's changes as one set; merge order of linked pull requests; checking the set together in CI.
+- `ITaskSource` for YouTrack: Definition of Ready by status or custom field, claim, status and comment write-back.
+- Containers per task; task dependencies.
+- Conflict-aware planning: choosing the next tasks by conflict risk, holding back breaking changes (see *Choosing what runs next*).
 - Managed Agents as a second `IAgentRuntime`.
 - A NATS cluster instead of a single server, for availability of the transport.
 
@@ -249,10 +301,11 @@ The MVP is built in five stages, each ending in something that runs end to end; 
 - [ ] Sidecar in Python or TypeScript? Both SDKs are equivalent; Python is assumed here.
 - [ ] One sidecar process per session, or one per worker running several sessions?
 - [ ] Where does the master run, and who may open the web UI (authentication)?
-- [ ] Which YouTrack statuses and fields map to *Ready*, *In progress by agent*, *In review*, *Done*?
+- [ ] Which YouTrack statuses and fields map to *Ready*, *In progress by agent*, *In review*, *Done*? To be settled when the YouTrack source is built.
 - [ ] Budget defaults per task: tokens, cost, wall-clock time.
 - [ ] Does a rejected pull request re-queue the task automatically, or wait for a human?
 - [ ] Resume affinity: is pinning a resumed session to the same worker acceptable for the MVP?
-- [ ] Is a separate `Answer` command needed? By the lifecycle, an answer re-queues the task and the session resumes through `AssignTask` with the resume flag, so `Answer` may only matter for permission requests answered while the session is still alive. To be settled before stage 3; it does not affect stages 1 and 2.
-- [ ] Temporal or NATS JetStream as the backbone from stage 4 on? Decided by the spike.
+- [ ] Is a separate `Answer` command needed? By the lifecycle, an answer re-queues the task and the session resumes through `AssignTask` with the resume flag, so `Answer` may only matter for permission requests answered while the session is still alive. To be settled before stage 4; it does not affect stages 1 to 3.
+- [ ] Temporal or NATS JetStream as the backbone from stage 5 on? Decided by the spike.
+- [ ] How does the master estimate a task's conflict risk and whether it is a breaking change: from the issue text by a model, from labels, from the files the previous tasks touched? To be settled before conflict-aware planning.
 - [ ] With Temporal, which channel carries the agent's progress stream? Workflow history is limited (about 2 MB per payload, about 50k events or 50 MB per workflow) and an activity heartbeat keeps only its last value, so `TaskProgress` needs a second channel. If that channel is NATS anyway, much of Temporal's advantage is gone; the spike answers this first.
