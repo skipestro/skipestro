@@ -1,0 +1,157 @@
+# Helpers shared by the node installers; dot-sourced, not run on its own.
+
+function Remove-NodeService([string]$Name) {
+    $service = Get-Service -Name $Name -ErrorAction SilentlyContinue
+    if ($null -eq $service) {
+        return
+    }
+
+    if ($service.Status -ne 'Stopped') {
+        Stop-Service -Name $Name -Force
+        $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
+    }
+
+    sc.exe delete $Name | Out-Null
+    Write-Host "Removed the service $Name."
+}
+
+function Stop-NodeService([string]$Name) {
+    $service = Get-Service -Name $Name -ErrorAction SilentlyContinue
+    if ($null -ne $service -and $service.Status -ne 'Stopped') {
+        Stop-Service -Name $Name -Force
+        $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
+    }
+}
+
+# Registers the service, or points an existing one at the given command; it runs as its own virtual account.
+function Set-NodeService([string]$Name, [string]$DisplayName, [string]$Command, [string]$Description, [string[]]$DependsOn = @()) {
+    if ($null -eq (Get-Service -Name $Name -ErrorAction SilentlyContinue)) {
+        New-Service -Name $Name -DisplayName $DisplayName -BinaryPathName $Command -StartupType Automatic -DependsOn $DependsOn | Out-Null
+        Write-Host "Registered the service $Name."
+    }
+    else {
+        $depend = if ($DependsOn.Count -gt 0) { $DependsOn -join '/' } else { '/' }
+        sc.exe config $Name binPath= $Command start= auto depend= $depend | Out-Null
+    }
+
+    sc.exe config $Name obj= "NT SERVICE\$Name" | Out-Null
+    sc.exe description $Name $Description | Out-Null
+    # Restart after a crash: in 10 s, then every minute.
+    sc.exe failure $Name reset= 86400 actions= restart/10000/restart/60000/restart/60000 | Out-Null
+}
+
+# Names the file the service reads its settings from, in the service's own environment.
+function Set-NodeSettingsVariable([string]$Service, [string]$Settings) {
+    Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$Service" -Name Environment -Type MultiString -Value @("AGENTSWARM_CONFIG=$Settings")
+}
+
+function Invoke-Icacls {
+    icacls @args /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "icacls $($args -join ' ') failed with exit code $LASTEXITCODE."
+    }
+}
+
+# Lets the service's account change a folder it writes to. Its virtual account exists once the service does.
+function Grant-ServiceAccess([string]$Path, [string]$Service) {
+    New-Item -ItemType Directory -Force -Path $Path | Out-Null
+    Invoke-Icacls $Path /grant "NT SERVICE\${Service}:(OI)(CI)M"
+}
+
+# Leaves a file or a folder readable only by the service, SYSTEM and administrators: it holds secrets.
+function Protect-Secret([string]$Path, [string]$Service) {
+    if (Test-Path $Path -PathType Container) {
+        Invoke-Icacls $Path /inheritance:r /grant:r "NT SERVICE\${Service}:(OI)(CI)RX" '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
+    }
+    else {
+        Invoke-Icacls $Path /inheritance:r /grant:r "NT SERVICE\${Service}:R" '*S-1-5-18:F' '*S-1-5-32-544:F'
+    }
+}
+
+# A program on the machine's PATH: what a service sees, unlike the PATH of the administrator running this.
+function Find-MachineProgram([string]$FileName) {
+    foreach ($folder in ([Environment]::GetEnvironmentVariable('PATH', 'Machine') -split ';')) {
+        if ($folder -and (Test-Path (Join-Path $folder $FileName) -PathType Leaf)) {
+            return (Join-Path $folder $FileName)
+        }
+    }
+
+    return $null
+}
+
+# A program on this session's PATH or where winget puts portable programs, which a new install has not added yet.
+function Find-WingetProgram([string]$FileName) {
+    $command = Get-Command $FileName -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $command) {
+        return $command.Source
+    }
+
+    foreach ($folder in @((Join-Path $env:ProgramFiles 'WinGet'), (Join-Path $env:LOCALAPPDATA 'Microsoft' 'WinGet'))) {
+        $found = Get-ChildItem -Path $folder -Recurse -Filter $FileName -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -ne $found) {
+            return $found.FullName
+        }
+    }
+
+    return $null
+}
+
+function Install-WingetPackage([string]$Id) {
+    Write-Host "Installing $Id through winget..."
+    winget install --id $Id --exact --scope machine --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+    if ($LASTEXITCODE -ne 0) {
+        throw "winget could not install $Id (exit code $LASTEXITCODE)."
+    }
+}
+
+function Copy-Program([string]$Source, [string]$Target, [string[]]$Keep = @()) {
+    New-Item -ItemType Directory -Force -Path $Target | Out-Null
+    $exclude = if ($Keep.Count -gt 0) { @('/XD') + $Keep } else { @() }
+    robocopy $Source $Target /MIR /NFL /NDL /NJH /NJS /NP @exclude | Out-Null
+    if ($LASTEXITCODE -ge 8) {
+        throw "Copying $Source to $Target failed (robocopy exit code $LASTEXITCODE)."
+    }
+
+    $global:LASTEXITCODE = 0
+}
+
+function Set-EventSource([string]$Source) {
+    if (-not [Diagnostics.EventLog]::SourceExists($Source)) {
+        [Diagnostics.EventLog]::CreateEventSource($Source, 'Application')
+    }
+}
+
+function Remove-EventSource([string]$Source) {
+    if ([Diagnostics.EventLog]::SourceExists($Source)) {
+        [Diagnostics.EventLog]::DeleteEventSource($Source)
+    }
+}
+
+function Remove-Folders([string[]]$Folders) {
+    foreach ($folder in $Folders) {
+        if (Test-Path $folder) {
+            Remove-Item $folder -Recurse -Force
+        }
+    }
+}
+
+# Calls the script block once a second until it returns true, failing with the message after the timeout.
+function Wait-Until([scriptblock]$Condition, [int]$Seconds, [string]$Message) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ($true) {
+        try {
+            if (& $Condition) {
+                return
+            }
+        }
+        catch {
+            # Not there yet.
+        }
+
+        if ((Get-Date) -gt $deadline) {
+            throw $Message
+        }
+
+        Start-Sleep -Seconds 1
+    }
+}

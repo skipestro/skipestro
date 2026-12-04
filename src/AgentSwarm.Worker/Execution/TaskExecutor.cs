@@ -80,6 +80,9 @@ public sealed class TaskExecutor(
         var usage = new Usage();
         try
         {
+            // Programs installed since the worker started, by a hook of an earlier task among others.
+            SearchPath.Refresh();
+
             // Outer repositories first: a member's worktree goes inside its root's.
             var prepared = new List<Workspace>();
             foreach (var repository in task.Repositories.OrderBy(r => r.Path.Length))

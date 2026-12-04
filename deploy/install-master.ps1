@@ -54,103 +54,20 @@ $settings = Join-Path $masterData 'appsettings.json'
 # The source the service's log entries carry in the Application event log; only an administrator can create it.
 $eventSource = 'AgentSwarm.Master'
 
-function Remove-NodeService([string]$Name) {
-    $service = Get-Service -Name $Name -ErrorAction SilentlyContinue
-    if ($null -eq $service) {
-        return
-    }
-
-    if ($service.Status -ne 'Stopped') {
-        Stop-Service -Name $Name -Force
-        $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
-    }
-
-    sc.exe delete $Name | Out-Null
-    Write-Host "Removed the service $Name."
-}
-
-function Stop-NodeService([string]$Name) {
-    $service = Get-Service -Name $Name -ErrorAction SilentlyContinue
-    if ($null -ne $service -and $service.Status -ne 'Stopped') {
-        Stop-Service -Name $Name -Force
-        $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
-    }
-}
-
-# Registers the service, or points an existing one at the given command; it runs as its own virtual account.
-function Set-NodeService([string]$Name, [string]$DisplayName, [string]$Command, [string]$Description, [string[]]$DependsOn = @()) {
-    if ($null -eq (Get-Service -Name $Name -ErrorAction SilentlyContinue)) {
-        New-Service -Name $Name -DisplayName $DisplayName -BinaryPathName $Command -StartupType Automatic -DependsOn $DependsOn | Out-Null
-        Write-Host "Registered the service $Name."
-    }
-    else {
-        sc.exe config $Name binPath= $Command start= auto | Out-Null
-    }
-
-    sc.exe config $Name obj= "NT SERVICE\$Name" | Out-Null
-    sc.exe description $Name $Description | Out-Null
-    # Restart after a crash: in 10 s, then every minute.
-    sc.exe failure $Name reset= 86400 actions= restart/10000/restart/60000/restart/60000 | Out-Null
-}
-
-function Invoke-Icacls {
-    icacls @args /Q | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-        throw "icacls $($args -join ' ') failed with exit code $LASTEXITCODE."
-    }
-}
-
-# Lets the service's account change a folder it writes to. Its virtual account exists once the service does.
-function Grant-ServiceAccess([string]$Path, [string]$Service) {
-    New-Item -ItemType Directory -Force -Path $Path | Out-Null
-    Invoke-Icacls $Path /grant "NT SERVICE\${Service}:(OI)(CI)M"
-}
-
-# Leaves the file readable only by the service, SYSTEM and administrators: it holds the forge token.
-function Protect-Settings([string]$Path, [string]$Service) {
-    Invoke-Icacls $Path /inheritance:r /grant:r "NT SERVICE\${Service}:R" '*S-1-5-18:F' '*S-1-5-32-544:F'
-}
-
-function Find-NatsServer {
-    $command = Get-Command nats-server -ErrorAction SilentlyContinue
-    if ($null -ne $command) {
-        return $command.Source
-    }
-
-    # winget puts portable programs here; a new install is not on this session's PATH yet.
-    foreach ($folder in @((Join-Path $env:ProgramFiles 'WinGet'), (Join-Path $env:LOCALAPPDATA 'Microsoft' 'WinGet'))) {
-        $found = Get-ChildItem -Path $folder -Recurse -Filter 'nats-server.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($null -ne $found) {
-            return $found.FullName
-        }
-    }
-
-    return $null
-}
+. (Join-Path $PSScriptRoot 'NodeSetup.ps1')
 
 if ($Uninstall) {
     Remove-NodeService $masterService
     Remove-NodeService $natsService
-    foreach ($folder in @($masterProgram, $natsProgram)) {
-        if (Test-Path $folder) {
-            Remove-Item $folder -Recurse -Force
-        }
-    }
-
-    if ([Diagnostics.EventLog]::SourceExists($eventSource)) {
-        [Diagnostics.EventLog]::DeleteEventSource($eventSource)
-    }
+    Remove-Folders @($masterProgram, $natsProgram)
+    Remove-EventSource $eventSource
 
     if ((Test-Path $InstallRoot) -and -not (Get-ChildItem $InstallRoot)) {
         Remove-Item $InstallRoot
     }
 
     if ($RemoveData) {
-        foreach ($folder in @($masterData, $natsData)) {
-            if (Test-Path $folder) {
-                Remove-Item $folder -Recurse -Force
-            }
-        }
+        Remove-Folders @($masterData, $natsData)
 
         Write-Host 'The master is removed, with its data and settings.'
     }
@@ -166,14 +83,10 @@ if (-not (Test-Path (Join-Path $Source 'AgentSwarm.Master.exe'))) {
 }
 
 # NATS: the winget package, copied into the program folder so that the service does not move with winget.
-$nats = Find-NatsServer
+$nats = Find-WingetProgram 'nats-server.exe'
 if ($null -eq $nats) {
-    winget install --id NATSAuthors.NATSServer --exact --scope machine --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
-    if ($LASTEXITCODE -ne 0) {
-        throw "winget could not install the NATS server (exit code $LASTEXITCODE)."
-    }
-
-    $nats = Find-NatsServer
+    Install-WingetPackage 'NATSAuthors.NATSServer'
+    $nats = Find-WingetProgram 'nats-server.exe'
     if ($null -eq $nats) {
         throw 'winget installed the NATS server, but nats-server.exe was not found.'
     }
@@ -204,16 +117,9 @@ Set-NodeService $natsService 'AgentSwarm NATS' "`"$(Join-Path $natsProgram 'nats
 Grant-ServiceAccess $natsData $natsService
 
 # The master: the program replaced, the settings written only once.
-New-Item -ItemType Directory -Force -Path $masterProgram | Out-Null
-robocopy $Source $masterProgram /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
-if ($LASTEXITCODE -ge 8) {
-    throw "Copying the master failed (robocopy exit code $LASTEXITCODE)."
-}
-
+Copy-Program $Source $masterProgram
 New-Item -ItemType Directory -Force -Path (Join-Path $masterData 'data') | Out-Null
-if (-not [Diagnostics.EventLog]::SourceExists($eventSource)) {
-    [Diagnostics.EventLog]::CreateEventSource($eventSource, 'Application')
-}
+Set-EventSource $eventSource
 
 if (-not (Test-Path $settings)) {
     @{
@@ -230,28 +136,13 @@ if (-not (Test-Path $settings)) {
 
 Set-NodeService $masterService 'AgentSwarm Master' "`"$(Join-Path $masterProgram 'AgentSwarm.Master.exe')`"" 'Schedules AgentSwarm tasks onto workers and serves the web UI.' @($natsService)
 Grant-ServiceAccess (Join-Path $masterData 'data') $masterService
-Protect-Settings $settings $masterService
-Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$masterService" -Name Environment -Type MultiString -Value @("AGENTSWARM_CONFIG=$settings")
+Protect-Secret $settings $masterService
+Set-NodeSettingsVariable $masterService $settings
 
 Start-Service $natsService
 Start-Service $masterService
 
-$deadline = (Get-Date).AddSeconds(60)
-while ($true) {
-    try {
-        if ((Invoke-WebRequest -Uri "$Url/health" -UseBasicParsing -TimeoutSec 5).Content -eq 'Healthy') {
-            break
-        }
-    }
-    catch {
-        # Not up yet.
-    }
-
-    if ((Get-Date) -gt $deadline) {
-        throw "The master did not answer $Url/health within a minute; see the Application event log."
-    }
-
-    Start-Sleep -Seconds 1
-}
+Wait-Until { (Invoke-WebRequest -Uri "$Url/health" -UseBasicParsing -TimeoutSec 5).Content -eq 'Healthy' } 60 `
+    "The master did not answer $Url/health within a minute; see the Application event log."
 
 Write-Host "The master is running: $Url/ (settings: $settings)."

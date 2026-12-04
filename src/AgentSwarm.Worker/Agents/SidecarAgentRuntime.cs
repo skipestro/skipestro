@@ -92,7 +92,6 @@ public sealed class SidecarAgentRuntime(IOptions<SidecarOptions> options, ILogge
             start.ArgumentList.Add(argument);
         }
 
-        start.Environment["PATH"] = SearchPath.Current();
         start.Environment["PYTHONUNBUFFERED"] = "1";
         start.Environment["PYTHONIOENCODING"] = "utf-8";
         foreach (var (name, value) in settings.Environment)

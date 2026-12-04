@@ -90,7 +90,6 @@ public sealed class RepositoryHooks(
             start.ArgumentList.Add(argument);
         }
 
-        start.Environment["PATH"] = SearchPath.Current();
         start.Environment["AGENTSWARM_REPOSITORY"] = workspace.Repository;
         start.Environment["AGENTSWARM_TASK_ID"] = taskId;
 

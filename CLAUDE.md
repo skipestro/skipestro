@@ -86,9 +86,11 @@ after the first interactive render. `MasterApp` pins `ApplicationName` to the ma
 `NodeConfiguration` (in Messaging) adds the JSON file named by `AGENTSWARM_CONFIG` (the installer's settings outside
 the program folder) after `appsettings.json`, below environment variables. The worker's `appsettings.json` holds what
 an installed node needs; `dotnet run` uses the Development environment (`Properties/launchSettings.json`), whose
-`appsettings.Development.json` starts the sidecar through `uv` from the source tree. Every process the worker starts
-gets the machine's and user's PATH re-read from the registry (`SearchPath`), since a service keeps its start
-environment.
+`appsettings.Development.json` starts the sidecar through `uv` from the source tree. Before every task the worker adds the
+machine's and user's PATH, re-read from the registry, to its own (`SearchPath`), since a service keeps the
+environment it started with. `deploy/publish.ps1` builds both nodes and copies the sidecar's sources;
+`deploy/install-master.ps1` and `deploy/install-worker.ps1` (helpers in `deploy/NodeSetup.ps1`, dot-sourced) need
+administrator rights, so they are checked by hand on this machine, not by the tests.
 
 **Sidecar protocol.** One JSON line on stdin starts the session (snake_case options); stdout carries JSON-line events
 (`session_started`, `message`, `tool_use`, then one final `result` / `error` / `cancelled`); a `cancel` line or stdin

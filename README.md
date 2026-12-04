@@ -4,9 +4,10 @@ A master node schedules coding tasks onto worker nodes; each worker runs a Claud
 in a git worktree and reports its progress, result and cost back over NATS JetStream.
 The design and the staged MVP plan are in [docs/concept.md](docs/concept.md).
 
-Stages 1 to 3 are implemented: a master and workers on one machine, tasks from Forgejo issues or entered by hand,
-single repositories and workspaces of several, pull requests followed through review to the merge, and a read-only
-web UI.
+Stages 1 to 4 are implemented: a master and workers on one machine, tasks from Forgejo issues or entered by hand,
+single repositories and workspaces of several, pull requests followed through review to the merge, a read-only
+web UI, and scripts that install both nodes as Windows services, with repositories provisioning workers through
+hooks.
 
 ## Layout
 
@@ -190,6 +191,43 @@ Running the installer again upgrades the programs and keeps the data and the set
 services and the programs, `-Uninstall -RemoveData` the data and the settings too; the NATS winget package stays.
 Both services listen on localhost only, so workers run on the same machine for now. NATS logs to
 `C:\ProgramData\AgentSwarm\NATS\nats.log`, the master to the Application event log (warnings and errors).
+
+## Installing a worker on Windows
+
+A worker installs as the Windows service `AgentSwarm-Worker` on the master's machine, from the same build. In
+PowerShell 7 as administrator, with the master installed and running:
+
+```powershell
+pwsh deploy/publish.ps1                                          # if not built yet; builds the sidecar's sources too
+pwsh deploy/install-worker.ps1 -AnthropicApiKey "<Claude API key>"
+```
+
+The installer:
+
+1. Installs through winget what is missing from the machine's PATH: Git for Windows (the agent needs its Git Bash)
+   and PowerShell 7 for the repository hooks, and uv, which only the installer uses.
+2. Copies the worker to `C:\Program Files\AgentSwarm\Worker`, and the sidecar to `...\Sidecar` with a Python and an
+   environment of its own, prepared by uv from the sidecar's lock file.
+3. Creates the machine's SSH key in `C:\ProgramData\AgentSwarm\Worker\ssh` and prints its public half.
+4. Writes the settings to `C:\ProgramData\AgentSwarm\Worker\appsettings.json`: the worker's id (the computer's
+   name, or `-WorkerId`), the paths, the key, the sidecar and the API key.
+5. Starts the service and waits until the worker shows up in the master's `GET /workers`.
+
+The service runs as the virtual account `NT SERVICE\AgentSwarm-Worker`, without administrator rights; the agent and
+the hooks run commands as that account, with its profile in `C:\Windows\ServiceProfiles\AgentSwarm-Worker`. Only the
+service and administrators can read the settings and the key.
+
+Then:
+
+- Add the public key to the forge account the worker pushes as, a machine user with write access to the
+  repositories.
+- List the catalog repositories the worker serves under `Worker:Repositories` in its settings, each as `{}` to use the
+  machine's key, and restart it with `Restart-Service AgentSwarm-Worker`.
+
+Running the installer again upgrades the programs and keeps the data, the key and the settings; `-AnthropicApiKey`
+replaces the key in the settings. `-Uninstall` removes the service and the programs; `-Uninstall -RemoveData`
+removes the data, the key and the settings too. The working copies, the cached clones and the hooks' logs are under
+`C:\ProgramData\AgentSwarm\Worker\workspaces`; the worker logs to the Application event log.
 
 ## Tests
 
