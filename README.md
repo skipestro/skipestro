@@ -19,6 +19,7 @@ web UI.
 | `sidecar/` | Python sidecar that runs one Agent SDK session, speaking JSON lines over stdio |
 | `tests/` | .NET tests, including a full-cycle test with a fake sidecar |
 | `compose.yaml` | Local NATS server with JetStream |
+| `deploy/` | Scripts that build the nodes and install them as Windows services |
 
 ## Prerequisites
 
@@ -146,6 +147,28 @@ curl -X POST http://localhost:5080/tasks -H "Content-Type: application/json" \
 
 The sidecar's limits (allowed tools, permission mode, turns, budget, model) are under `Sidecar` in the worker's
 `appsettings.json`.
+
+## Installing the master on Windows
+
+The master node installs as two Windows services, NATS and the master, from a build of this repository. In
+PowerShell 7 as administrator:
+
+```powershell
+pwsh deploy/publish.ps1          # self-contained build into artifacts/publish
+pwsh deploy/install-master.ps1   # installs the NATS server through winget, registers and starts both services
+```
+
+The programs go to `C:\Program Files\AgentSwarm`, the data and the settings to `C:\ProgramData\AgentSwarm`. The
+master's settings are in `C:\ProgramData\AgentSwarm\Master\appsettings.json`, written once with an empty catalog and
+readable only by the service and administrators, since they hold the forge token: fill in `Repositories`,
+`Workspaces` and `Forges` as described above (as JSON rather than environment variables) and restart the service with
+`Restart-Service AgentSwarm-Master`. The installer waits for `http://localhost:5080/health`; the web UI is at
+`http://localhost:5080/`.
+
+Running the installer again upgrades the programs and keeps the data and the settings. `-Uninstall` removes the
+services and the programs, `-Uninstall -RemoveData` the data and the settings too; the NATS winget package stays.
+Both services listen on localhost only, so workers run on the same machine for now. NATS logs to
+`C:\ProgramData\AgentSwarm\NATS\nats.log`, the master to the Application event log (warnings and errors).
 
 ## Tests
 
