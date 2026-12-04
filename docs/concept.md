@@ -270,6 +270,7 @@ The MVP is built in six stages, each ending in something that runs end to end; t
     - Tasks from root-repository issues with members chosen by labels; tasks from member-repository issues run inside their workspace.
     - Push and a pull request for every changed repository, linked to the issue and to each other; the task is *Done* when all are merged, and the master closes the issue. All repositories are on Forgejo in this stage; the model already allows a forge per repository, but a workspace whose repositories live on GitLab or GitHub waits for the integrations stage.
     - The environment is prepared by the agent, following the workspace's own agent instructions; the worker runs no setup command yet. Right after this stage: a setup script per workspace for Windows workers, run by the worker once it has built the working copy.
+    - *Status:* implemented; see the README for the catalog's workspaces and the `repo:*` labels. Not yet covered: a task that no worker can take, because none serves all of its repositories, waits without a word in the web UI or on its issue.
     - *Exit:* an issue in a workspace's root repository yields linked pull requests in the root and in two members, and the task closes once all are merged; checked end to end against a Forgejo container.
 4. **Questions and suspend/resume.**
     - Before the stage starts: settle the role of `Answer` (open question below).

@@ -127,6 +127,92 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task Root_issue_of_a_workspace_ends_in_linked_pull_requests_that_close_it_once_merged()
+    {
+        var token = await _forgejo.CreateUserWithTokenAsync("bot");
+        var projects = new Dictionary<string, string>();
+        var keys = new Dictionary<string, string>();
+        foreach (var name in new[] { "shop", "api", "web" })
+        {
+            projects[name] = await _forgejo.CreateRepositoryAsync(name, "bot");
+            keys[name] = await _forgejo.AddDeployKeyAsync(projects[name], Path.Combine(_root, "keys", name));
+        }
+
+        var ready = await _forgejo.CreateLabelAsync(projects["shop"], "agent:ready");
+        var api = await _forgejo.CreateLabelAsync(projects["shop"], "repo:api");
+        var issue = await _forgejo.CreateIssueAsync(projects["shop"], "Show totals", "Write fake-agent.txt.", ready, api);
+
+        var masterSettings = new Dictionary<string, string?>
+        {
+            ["Master:NatsUrl"] = _nats.Url,
+            ["Master:DatabasePath"] = Path.Combine(_root, "master.db"),
+            ["Master:SchedulerInterval"] = "00:00:00.200",
+            ["Master:ForgeSyncInterval"] = "00:00:00.200",
+            ["Master:IssuePollInterval"] = "00:00:00.300",
+            ["Master:PullRequestPollInterval"] = "00:00:00.300",
+            ["Master:Forges:forgejo:Url"] = _forgejo.Url.ToString(),
+            ["Master:Forges:forgejo:Token"] = token,
+            ["Master:Workspaces:shop:Root"] = "shop",
+            ["Master:Workspaces:shop:Members:api"] = "services/api",
+            ["Master:Workspaces:shop:Members:web"] = "web",
+        };
+        var workerSettings = FakeSidecar.Configuration();
+        workerSettings["Worker:Id"] = "worker-1";
+        workerSettings["Worker:NatsUrl"] = _nats.Url;
+        workerSettings["Worker:DatabasePath"] = Path.Combine(_root, "worker.db");
+        workerSettings["Worker:WorkspaceRoot"] = Path.Combine(_root, "workspaces");
+        foreach (var (name, project) in projects)
+        {
+            masterSettings[$"Master:Repositories:{name}:Url"] = _forgejo.SshUrl(project);
+            masterSettings[$"Master:Repositories:{name}:Forge"] = "forgejo";
+            masterSettings[$"Master:Repositories:{name}:Project"] = project;
+            workerSettings[$"Worker:Repositories:{name}:SshKeyPath"] = keys[name];
+        }
+
+        await using var master = MasterApp.Build([], builder =>
+        {
+            builder.WebHost.UseTestServer();
+            Use(builder.Configuration, masterSettings);
+        });
+        await master.StartAsync(Ct);
+        using var worker = WorkerApp.Build([], builder => Use(builder.Configuration, workerSettings));
+        await worker.StartAsync(Ct);
+
+        try
+        {
+            using var client = master.GetTestClient();
+
+            // The root and the labelled member get pull requests that link the issue and each other; web stays out.
+            var task = await WaitForAsync(client, t => t.Task.Status == SwarmTaskStatus.InReview
+                && t.Changes.Count == 2 && t.Changes.All(c => c.PullRequestUrl is not null), "in review with two pull requests");
+            Assert.Equal(["api", "shop"], task.Changes.Select(c => c.Repository).Order());
+            var rootPull = (await _forgejo.GetAsync($"repos/{projects["shop"]}/pulls?state=all")).AsArray().Single()!;
+            var apiPull = (await _forgejo.GetAsync($"repos/{projects["api"]}/pulls?state=all")).AsArray().Single()!;
+            Assert.Empty((await _forgejo.GetAsync($"repos/{projects["web"]}/pulls?state=all")).AsArray());
+            await WaitUntilAsync(
+                async () => ((string?)(await _forgejo.GetAsync($"repos/{projects["shop"]}/pulls/{(long)rootPull["number"]!}"))["body"])?.Contains((string)apiPull["html_url"]!, StringComparison.Ordinal) == true,
+                "root pull request links the member's");
+            Assert.Contains($"Closes #{issue}", (string)rootPull["body"]!, StringComparison.Ordinal);
+            var apiBody = (string)(await _forgejo.GetAsync($"repos/{projects["api"]}/pulls/{(long)apiPull["number"]!}"))["body"]!;
+            Assert.Contains($"/issues/{issue}", apiBody, StringComparison.Ordinal);
+            Assert.Contains((string)rootPull["html_url"]!, apiBody, StringComparison.Ordinal);
+            await WaitUntilAsync(async () => await IssueLabelsAsync(projects["shop"], issue) is ["agent:review", "repo:api"], "issue labelled for review");
+
+            // Merging the member first leaves the issue open; merging the root as well ends the task.
+            await _forgejo.MergeAsync(projects["api"], (long)apiPull["number"]!);
+            await _forgejo.MergeAsync(projects["shop"], (long)rootPull["number"]!);
+            await WaitForAsync(client, t => t.Task.Id == task.Task.Id && t.Task.Status == SwarmTaskStatus.Done, "done");
+            await WaitUntilAsync(async () => (string?)(await _forgejo.GetAsync($"repos/{projects["shop"]}/issues/{issue}"))["state"] == "closed", "issue closed");
+            await WaitUntilAsync(() => Task.FromResult(!Directory.Exists(Path.Combine(_root, "workspaces", "tasks", task.Task.Id))), "working copy released");
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+            await master.StopAsync(CancellationToken.None);
+        }
+    }
+
     private async Task<List<string>> IssueLabelsAsync(string project, long issue) =>
         (await _forgejo.GetAsync($"repos/{project}/issues/{issue}/labels")).AsArray().Select(l => (string)l!["name"]!).Order().ToList();
 

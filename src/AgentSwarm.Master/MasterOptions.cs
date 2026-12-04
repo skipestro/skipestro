@@ -58,6 +58,12 @@ public sealed class IssueLabels
     public string Review { get; set; } = "agent:review";
     public string Failed { get; set; } = "agent:failed";
 
+    /// <summary>
+    /// Prefix of the labels that pick a workspace task's members: <c>repo:backend</c> on an issue
+    /// asks for the member <c>backend</c>.
+    /// </summary>
+    public string MemberPrefix { get; set; } = "repo:";
+
     /// <summary>All of them but <see cref="Ready"/>, which only a human sets.</summary>
     public IReadOnlyList<string> All => [Ready, InProgress, Review, Failed];
 }

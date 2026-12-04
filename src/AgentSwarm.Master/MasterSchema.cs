@@ -91,5 +91,11 @@ internal static class MasterSchema
             );
             INSERT INTO task_repositories (task_id, repository, path) SELECT id, repository, '' FROM tasks;
             """),
+        new(
+            14,
+            "pull request descriptions",
+            """
+            ALTER TABLE task_changes ADD COLUMN pr_body TEXT;
+            """),
     ];
 }

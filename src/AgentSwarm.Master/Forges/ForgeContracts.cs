@@ -1,7 +1,7 @@
 namespace AgentSwarm.Master.Forges;
 
-/// <summary>An issue that is ready for an agent.</summary>
-public sealed record SourceIssue(long Number, string Title, string Body, string Url);
+/// <summary>An issue that is ready for an agent, with the names of all its labels.</summary>
+public sealed record SourceIssue(long Number, string Title, string Body, string Url, IReadOnlyList<string>? Labels = null);
 
 /// <summary>A pull request as the forge numbers and shows it.</summary>
 public sealed record PullRequest(long Number, string Url);
@@ -42,6 +42,9 @@ public interface ITaskSource
     Task SetAgentLabelAsync(string project, long issue, string? label, IReadOnlyList<string> agentLabels, CancellationToken cancellationToken);
 
     Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken);
+
+    /// <summary>Closes the issue; closing a closed issue does nothing.</summary>
+    Task CloseIssueAsync(string project, long issue, CancellationToken cancellationToken);
 }
 
 /// <summary>The Git host's API: pull requests and their reviews. Git itself runs on the workers.</summary>
@@ -57,4 +60,7 @@ public interface IForge
         CancellationToken cancellationToken);
 
     Task<PullRequestStatus> GetPullRequestAsync(string project, long number, CancellationToken cancellationToken);
+
+    /// <summary>Replaces the pull request's description.</summary>
+    Task UpdatePullRequestBodyAsync(string project, long number, string body, CancellationToken cancellationToken);
 }

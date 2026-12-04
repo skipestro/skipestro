@@ -168,6 +168,10 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
 
             Assert.Throws<InvalidOperationException>(() => docs.Git("rev-parse", "--verify", branch));
             Assert.Contains("Not checked out for this task", api.Git("show", $"{branch}:fake-agent.txt"), StringComparison.Ordinal);
+
+            var page = await client.GetStringAsync(new Uri($"/ui/task/{created.Id}", UriKind.Relative), ct);
+            Assert.Contains("product", page, StringComparison.Ordinal);
+            Assert.Contains("services/api/", page, StringComparison.Ordinal);
         }
         finally
         {

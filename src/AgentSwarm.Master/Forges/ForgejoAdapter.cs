@@ -46,7 +46,7 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
             var batch = await GetAsync<List<IssueDto>>(
                 $"repos/{project}/issues?state=open&type=issues&labels={Uri.EscapeDataString(readyLabel)}&page={page}&limit={PageSize}",
                 cancellationToken);
-            issues.AddRange(batch.Select(i => new SourceIssue(i.Number, i.Title, i.Body ?? "", i.HtmlUrl)));
+            issues.AddRange(batch.Select(i => new SourceIssue(i.Number, i.Title, i.Body ?? "", i.HtmlUrl, (i.Labels ?? []).Select(l => l.Name).ToList())));
             if (batch.Count < PageSize)
             {
                 return issues;
@@ -76,6 +76,12 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
 
     public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Post, $"repos/{project}/issues/{issue}/comments", new { body }, cancellationToken);
+
+    public Task CloseIssueAsync(string project, long issue, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Patch, $"repos/{project}/issues/{issue}", new { state = "closed" }, cancellationToken);
+
+    public Task UpdatePullRequestBodyAsync(string project, long number, string body, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Patch, $"repos/{project}/pulls/{number}", new { body }, cancellationToken);
 
     public async Task<PullRequest> FindOrCreatePullRequestAsync(
         string project,
@@ -172,7 +178,7 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
 
     private sealed record LabelDto(long Id, string Name);
 
-    private sealed record IssueDto(long Number, string Title, string? Body, string HtmlUrl);
+    private sealed record IssueDto(long Number, string Title, string? Body, string HtmlUrl, List<LabelDto>? Labels);
 
     private sealed record BranchDto(string Ref);
 

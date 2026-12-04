@@ -64,11 +64,14 @@ branches that moved past their base (never forced) and reports the result with t
 the outbox. Tasks left `Running` by a shutdown are reset to `Pending` at start.
 
 **Forge flow** (`Forges/`). `ForgeSyncService` runs `ForgeSynchronizer` in rounds: import issues labelled ready as
-tasks, open a pull request (`IForge`, `Closes #N`) per pushed change of a task in review, check pull requests (all
-merged → `Done` + `ReleaseTask`; closed unmerged → `Cancelled` + `ReleaseTask`; a new changes-requested review →
-`ContinueTask` to the same worker's session, or back to the queue with the review in the prompt if the worker was
-removed), and mirror each task's state onto its issue's `agent:*` label. Forge calls are outside transactions and
-repeatable; `tasks.issue_label` and `task_changes.pr_number` record what is done. `ForgejoAdapter` is the only
+tasks (`repo:<member>` labels pick a workspace task's members), open a pull request (`IForge`) per pushed change of
+a task in review into the task's base branch and keep each description linking the issue (`Closes #N` in the
+issue's repository) and the sibling pull requests, check pull requests (all merged → `Done` + `ReleaseTask`, and the
+issue is closed; one closed unmerged → `Cancelled` + `ReleaseTask`, with what was merged in `tasks.error`; new
+changes-requested reviews → `ContinueTask` to the same worker's session, grouped by repository, or back to the queue
+with the reviews in the prompt if the worker was removed), and mirror each task's state onto its issue's `agent:*`
+label. Forge calls are outside transactions and repeatable; `tasks.issue_label`, `task_changes.pr_number` and
+`task_changes.pr_body` record what is done. `ForgejoAdapter` is the only
 `ITaskSource`/`IForge`; `IForgeRegistry` maps catalog repositories to adapters.
 
 **Web UI** (`Components/`). Blazor with interactive server rendering, read-only, pages under `/ui` (`/` redirects

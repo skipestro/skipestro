@@ -90,6 +90,13 @@ request without merging cancels the task. Labelling a failed or cancelled issue 
 Issues are polled every minute and pull requests every two minutes (`Master:IssuePollInterval`,
 `Master:PullRequestPollInterval`).
 
+An issue in a workspace's root repository becomes a task on that workspace (see *Workspaces* below): labels such as
+`repo:backend` pick its members (`Master:Labels:MemberPrefix`), and without any it gets the workspace's default
+members. An issue in a member repository runs in the member's home workspace. Each changed repository gets its own
+pull request; every one links the issue and the task's other pull requests. The task is done once all of them are
+merged, and the master then closes the issue itself. Reviews on any of them go back to the same session, grouped by
+repository; one closed without merging cancels the task, and the issue's comment says which were merged already.
+
 A worker that is gone for good is taken out of the swarm with `curl -X DELETE http://localhost:5080/workers/<id>`:
 its running tasks go to other workers, which continue from the pushed branches in a new session.
 

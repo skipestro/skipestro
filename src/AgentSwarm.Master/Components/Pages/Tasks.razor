@@ -25,7 +25,7 @@ else
             {
                 <tr>
                     <td><a href="ui/task/@task.Id">@task.Title</a></td>
-                    <td>@task.Repository</td>
+                    <td>@task.Repository@(task.Workspace is null ? "" : $" ({task.Workspace})")</td>
                     <td><span class="@Format.StatusClass(task.Status)">@task.Status</span></td>
                     <td>@(task.WorkerId ?? "–")</td>
                     <td class="number">@Format.Cost(task.CostUsd)</td>

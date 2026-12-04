@@ -25,6 +25,23 @@ else
 
     <dl>
         <dt>Repository</dt><dd>@_task.Repository</dd>
+        @if (_task.Workspace is not null)
+        {
+            <dt>Workspace</dt><dd>@_task.Workspace</dd>
+            <dt>Working copy</dt>
+            <dd>
+                @foreach (var repository in _repositories)
+                {
+                    <div>
+                        <code>@(repository.Path.Length == 0 ? "./" : repository.Path + "/")</code> @repository.Repository
+                        @if (repository.BaseBranch is not null)
+                        {
+                            <span class="muted">from @repository.BaseBranch</span>
+                        }
+                    </div>
+                }
+            </dd>
+        }
         <dt>Worker</dt><dd>@(_task.WorkerId ?? "–")</dd>
         <dt>Session</dt><dd><code>@(_task.SessionId ?? "–")</code></dd>
         <dt>Turns</dt><dd>@Format.Count(_task.Turns)</dd>
@@ -86,6 +103,7 @@ else
 
 @code {
     private TaskView? _task;
+    private IReadOnlyList<TaskRepositoryView> _repositories = [];
     private IReadOnlyList<TaskChangeView> _changes = [];
     private IReadOnlyList<TaskEventView> _events = [];
     private bool _loaded;
@@ -98,6 +116,7 @@ else
         _task = await Store.GetAsync(Id, cancellationToken);
         if (_task is not null)
         {
+            _repositories = await Store.GetRepositoriesAsync(Id, cancellationToken);
             _changes = await Store.GetChangesAsync(Id, cancellationToken);
             _events = await Store.GetEventsAsync(Id, cancellationToken);
         }
