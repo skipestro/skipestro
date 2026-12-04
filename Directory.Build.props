@@ -1,0 +1,12 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <!-- No synchronization context to capture (CA2007); logging is not on a hot path (CA1848, CA1873). -->
+    <NoWarn>$(NoWarn);CA2007;CA1848;CA1873</NoWarn>
+  </PropertyGroup>
+</Project>

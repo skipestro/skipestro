@@ -1,0 +1,20 @@
+namespace AgentSwarm.Contracts;
+
+/// <summary>
+/// Version of the master-worker protocol. The master refuses workers that speak another version.
+/// </summary>
+public static class Protocol
+{
+    public const int Version = 1;
+}
+
+/// <summary>
+/// Values of <see cref="Envelope.Type"/>.
+/// </summary>
+public static class MessageTypes
+{
+    public const string AssignTask = "assign_task";
+    public const string CancelTask = "cancel_task";
+    public const string TaskProgress = "task_progress";
+    public const string TaskResult = "task_result";
+}

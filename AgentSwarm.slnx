@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AgentSwarm.Contracts/AgentSwarm.Contracts.csproj" />
+    <Project Path="src/AgentSwarm.Messaging/AgentSwarm.Messaging.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AgentSwarm.Messaging.Tests/AgentSwarm.Messaging.Tests.csproj" />
+  </Folder>
+</Solution>
