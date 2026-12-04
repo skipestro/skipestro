@@ -5,6 +5,7 @@ using AgentSwarm.Master.Scheduling;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master;
@@ -30,15 +31,22 @@ public sealed record TaskDetails(
 /// <summary>Builds the master's web application: the HTTP API and the web UI.</summary>
 public static class MasterApp
 {
+    /// <summary>Name of the master's Windows service.</summary>
+    public const string ServiceName = "AgentSwarm-Master";
+
     public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configure = null)
     {
         // The application name picks the static assets manifest; pinned so that a host started from
-        // another assembly, such as a test, still finds the master's web UI assets.
+        // another assembly, such as a test, still finds the master's web UI assets. A Windows service
+        // starts in the system folder, so as one the master looks for its files next to itself.
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             Args = args,
             ApplicationName = typeof(MasterApp).Assembly.GetName().Name,
+            ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null,
         });
+        builder.Services.AddWindowsService(service => service.ServiceName = ServiceName);
+        NodeConfiguration.AddFile(builder.Configuration, Environment.GetEnvironmentVariable(NodeConfiguration.Variable));
         configure?.Invoke(builder);
 
         var section = builder.Configuration.GetSection(MasterOptions.Section);
@@ -57,9 +65,11 @@ public static class MasterApp
         builder.Services.AddSingleton<ForgeSynchronizer>();
         builder.Services.AddHostedService<ForgeSyncService>();
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+        builder.Services.AddHealthChecks();
 
         var app = builder.Build();
         app.UseAntiforgery();
+        app.MapHealthChecks("/health");
         app.MapStaticAssets();
         // The pages live under /ui so that they never shadow an API route.
         app.MapGet("/", () => Results.Redirect("/ui")).ExcludeFromDescription();

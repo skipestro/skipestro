@@ -79,6 +79,10 @@ there) so they never shadow an API route. Pages derive from `LivePage`, which re
 after the first interactive render. `MasterApp` pins `ApplicationName` to the master assembly so that
 `MapStaticAssets` finds its manifest when a test host builds the app.
 
+**Installed master.** `MasterApp` runs as the Windows service `AgentSwarm-Master` when started as one (content root
+then = its own folder) and serves `GET /health`. `NodeConfiguration` adds the JSON file named by `AGENTSWARM_CONFIG`
+(the installer's settings outside the program folder) after `appsettings.json`, below environment variables.
+
 **Sidecar protocol.** One JSON line on stdin starts the session (snake_case options); stdout carries JSON-line events
 (`session_started`, `message`, `tool_use`, then one final `result` / `error` / `cancelled`); a `cancel` line or stdin
 EOF stops it; logs go to stderr. `SidecarAgentRuntime` turns an exit without a final event into an error.

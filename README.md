@@ -4,7 +4,9 @@ A master node schedules coding tasks onto worker nodes; each worker runs a Claud
 in a git worktree and reports its progress, result and cost back over NATS JetStream.
 The design and the staged MVP plan are in [docs/concept.md](docs/concept.md).
 
-Stage 1 is implemented: a master and one worker on one machine, tasks entered by hand through an HTTP API.
+Stages 1 to 3 are implemented: a master and workers on one machine, tasks from Forgejo issues or entered by hand,
+single repositories and workspaces of several, pull requests followed through review to the merge, and a read-only
+web UI.
 
 ## Layout
 

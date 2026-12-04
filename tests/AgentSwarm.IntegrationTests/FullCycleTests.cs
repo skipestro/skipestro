@@ -92,6 +92,9 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             Assert.Contains("$0.25", page, StringComparison.Ordinal);
             var workers = await client.GetStringAsync(new Uri("/ui/workers", UriKind.Relative), TestContext.Current.CancellationToken);
             Assert.Contains("worker-1", workers, StringComparison.Ordinal);
+
+            // What the installer waits for.
+            Assert.Equal("Healthy", await client.GetStringAsync(new Uri("/health", UriKind.Relative), TestContext.Current.CancellationToken));
         }
         finally
         {

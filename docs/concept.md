@@ -204,7 +204,7 @@ Registration and heartbeats need no persistence and use core NATS: `Register` is
 
 **Versioning.** `Register` carries the protocol version; the master refuses a worker outside the supported range, so workers and master can be upgraded separately.
 
-**Alternative considered: Temporal.** A durable-execution engine would also replace the scheduler, retries and the wait for a human (workflow per task, signals, a task queue per worker for resume affinity). Its activity heartbeats and timeouts would have replaced leases, but assignment is now persistent and re-planned by hand, so that part of its value is gone. It moves the source of truth for task state out of SQLite and adds a server with its own database, so it is evaluated in a short spike before stage 5 rather than adopted now.
+**Alternative considered: Temporal.** A durable-execution engine would also replace the scheduler, retries and the wait for a human (workflow per task, signals, a task queue per worker for resume affinity). Its activity heartbeats and timeouts would have replaced leases, but assignment is now persistent and re-planned by hand, so that part of its value is gone. It moves the source of truth for task state out of SQLite and adds a server with its own database, so it is evaluated in a short spike before stage 6 rather than adopted now.
 
 ## Questions, decision memory and escalation
 
@@ -243,7 +243,7 @@ Agents run shell commands, so each session is confined to its own workspace and 
 
 ## MVP stages
 
-The MVP is built in six stages, each ending in something that runs end to end; the risky parts (the sidecar and suspend/resume) come first, the distributed parts later.
+The MVP is built in seven stages, each ending in something that runs end to end; the risky parts (the sidecar and suspend/resume) come first, the distributed parts later.
 
 1. **One agent, end to end, on one machine.**
     - Master and one worker in separate processes, a local NATS server with JetStream, no TLS yet.
@@ -269,21 +269,29 @@ The MVP is built in six stages, each ending in something that runs end to end; t
     - Working copy built from worktrees: the root plus the members the task needs, with the members their tests depend on; the prompt lists what is present and what is not.
     - Tasks from root-repository issues with members chosen by labels; tasks from member-repository issues run inside their workspace.
     - Push and a pull request for every changed repository, linked to the issue and to each other; the task is *Done* when all are merged, and the master closes the issue. All repositories are on Forgejo in this stage; the model already allows a forge per repository, but a workspace whose repositories live on GitLab or GitHub waits for the integrations stage.
-    - The environment is prepared by the agent, following the workspace's own agent instructions; the worker runs no setup command yet. Right after this stage: a setup script per workspace for Windows workers, run by the worker once it has built the working copy.
+    - The environment is prepared by the agent, following the workspace's own agent instructions; the worker runs no setup command yet.
     - *Status:* implemented; see the README for the catalog's workspaces and the `repo:*` labels. Not yet covered: a task that no worker can take, because none serves all of its repositories, waits without a word in the web UI or on its issue.
     - *Exit:* an issue in a workspace's root repository yields linked pull requests in the root and in two members, and the task closes once all are merged; checked end to end against a Forgejo container.
-4. **Questions and suspend/resume.**
+4. **Node installation.**
+    - One script per kind of node, run as administrator, installs what the node needs and the node itself; run again, it upgrades the node, and with `-Uninstall` it removes it, keeping the data unless told otherwise. It installs from a `dotnet publish` output in a local folder for now, from published releases later.
+    - Master: NATS as a native Windows service (Docker was only ever used for NATS), the master as a Windows service under a virtual account, its configuration (catalog, forges, the bot's token) in a file under `ProgramData` that only the service and administrators can read, and a check of `/health` at the end.
+    - Worker: git, PowerShell 7, uv and Python; the worker as a Windows service under a dedicated user without administrator rights, since the agent runs commands as that user; the Claude API key given to the installer and kept in the service's environment; one SSH key for the machine, registered on the forge as the key of a machine user, since not every forge lets one deploy key serve several repositories; a key per repository stays possible.
+    - Repository hooks: a repository shapes what a worker does with it through scripts in `.agentswarm/hooks/`, named after the event, with the extension of the worker's platform (`.ps1` on Windows). The first is `provision-worker`, which installs what working on the repository needs (SDKs, package managers) and may be run any number of times. The worker runs it without elevation, one hook at a time, when it first takes a task of the repository and again whenever the hook changes, taken from the base branch, never from a task branch the agent can change; in a workspace, the hooks of the root and of every member present run. A failure, or a run past the timeout, fails the task before its session starts, naming the hook and the repository, with the end of its output; the full output is logged on the worker.
+    - Master and workers share one machine for now: NATS listens on localhost only until TLS and NKeys come with several workers.
+    - Windows only, checked on a developer machine rather than a clean one.
+    - *Exit:* on one Windows machine the two installers bring up NATS, the master and a worker as services; a task on a repository with a `provision-worker` hook runs the hook once, then the session; installing again upgrades without losing data.
+5. **Questions and suspend/resume.**
     - Before the stage starts: settle the role of `Answer` (open question below).
     - `ask_master` tool and permission requests routed to the master.
     - *WaitingForAnswer* releases the slot; the answer resumes the session on the same worker.
     - Questions answered in the web UI; every answer stored as a decision record.
     - *Exit:* an agent asks, its slot is freed, a human answers hours later, and the session finishes the task.
-5. **Several workers, reliably.**
+6. **Several workers, reliably.**
     - Spike on Temporal first; continue with NATS unless it clearly wins.
     - TLS and per-worker NKeys for NATS; heartbeats and online state; persistent assignment with assignment numbers; reconciliation on reconnect; offline and mismatch notifications; re-planning by hand in the web UI; retries of failed sessions.
     - Outbox and inbox on both sides, redelivery limits and failed-delivery alerts; budgets, cancel, drain, pause.
     - *Exit:* killing a worker, the master or the NATS server mid-task loses no task and never runs one task on two workers at once: a short outage resumes the work where it stopped, a re-planned task's old worker is stopped on reconnect (checked by a fault-injection test).
-6. **Precedent suggestions.**
+7. **Precedent suggestions.**
     - Scope filter, FTS5 search and the LLM judge; the suggestion is pre-filled in the web UI.
     - Accept and reject rates logged per project.
     - *Exit:* repeated questions show a suggestion, and the accept rate is measured on real use.
@@ -300,7 +308,8 @@ The MVP is built in six stages, each ending in something that runs end to end; t
 - Integrations stage, when needed: `IForge` for GitLab and GitHub (tested against HTTP fakes and checked by hand, their servers being too heavy or impossible to run in tests); `ITaskSource` for YouTrack, with Definition of Ready by status or custom field, claim, status and comment write-back; then workspaces spanning several forges.
 - Master review of a workspace task's changes as one set; merge order of linked pull requests; checking the set together in CI.
 - Containers per task; task dependencies.
-- Setup scripts per workspace for Linux workers (Windows comes right after stage 3).
+- Linux nodes: installers and `.sh` hooks.
+- More repository hooks, such as `post-checkout` to prepare every working copy (restore, install) and `pre-push`.
 - A base branch per member set from the issue, not only through the API.
 - Conflict-aware planning: choosing the next tasks by conflict risk, holding back breaking changes (see *Choosing what runs next*).
 - Managed Agents as a second `IAgentRuntime`.
@@ -310,10 +319,11 @@ The MVP is built in six stages, each ending in something that runs end to end; t
 
 - [ ] Sidecar in Python or TypeScript? Both SDKs are equivalent; Python is assumed here.
 - [ ] One sidecar process per session, or one per worker running several sessions?
-- [ ] Where does the master run, and who may open the web UI (authentication)? Until stage 5 the master listens on localhost only, without authentication.
+- [ ] Where does the master run, and who may open the web UI (authentication)? Until stage 6 the master listens on localhost only, without authentication.
 - [ ] Which YouTrack statuses and fields map to *Ready*, *In progress by agent*, *In review*, *Done*? To be settled when the YouTrack source is built.
 - [ ] Budget defaults per task: tokens, cost, wall-clock time.
-- [ ] Is a separate `Answer` command needed? By the lifecycle, an answer re-queues the task and the session resumes through `AssignTask` with the resume flag, so `Answer` may only matter for permission requests answered while the session is still alive. To be settled before stage 4; it does not affect stages 1 to 3.
-- [ ] Temporal or NATS JetStream as the backbone from stage 5 on? Decided by the spike.
+- [ ] Secrets a task's environment needs (e.g. a workspace's own `fetch-secrets` step): none for tasks; fetched into the working copy by its setup, accepting that the agent can read them until tasks are isolated; or placed once on the worker machine, outside the working copies?
+- [ ] Is a separate `Answer` command needed? By the lifecycle, an answer re-queues the task and the session resumes through `AssignTask` with the resume flag, so `Answer` may only matter for permission requests answered while the session is still alive. To be settled before stage 5; it does not affect stages 1 to 4.
+- [ ] Temporal or NATS JetStream as the backbone from stage 6 on? Decided by the spike.
 - [ ] How does the master estimate a task's conflict risk and whether it is a breaking change: from the issue text by a model, from labels, from the files the previous tasks touched? To be settled before conflict-aware planning.
 - [ ] With Temporal, which channel carries the agent's progress stream? Workflow history is limited (about 2 MB per payload, about 50k events or 50 MB per workflow) and an activity heartbeat keeps only its last value, so `TaskProgress` needs a second channel. If that channel is NATS anyway, much of Temporal's advantage is gone; the spike answers this first.
