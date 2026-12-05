@@ -92,6 +92,11 @@ if ($null -eq $nats) {
     }
 }
 
+# Stopping NATS stops the services that depend on it, a worker on this machine among them: note the running ones
+# to start them again once the master is back.
+$dependents = @(Get-Service -Name $natsService -ErrorAction SilentlyContinue | ForEach-Object DependentServices |
+    Where-Object { $_.Status -eq 'Running' -and $_.Name -ne $masterService } | ForEach-Object Name)
+
 Stop-NodeService $masterService
 Stop-NodeService $natsService
 
@@ -144,5 +149,10 @@ Start-Service $masterService
 
 Wait-Until { (Invoke-WebRequest -Uri "$Url/health" -UseBasicParsing -TimeoutSec 5).Content -eq 'Healthy' } 60 `
     "The master did not answer $Url/health within a minute; see the Application event log."
+
+foreach ($dependent in $dependents) {
+    Start-Service $dependent
+    Write-Host "Started $dependent again, which stopping NATS had stopped."
+}
 
 Write-Host "The master is running: $Url/ (settings: $settings)."
