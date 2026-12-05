@@ -236,7 +236,7 @@ Agents run shell commands, so each session is confined to its own workspace and 
 
 - **Workspace.** One git worktree per task under a dedicated OS user on the worker; containers per task come later. Until then the tasks of one worker share that user, so nothing but the prompt keeps an agent out of other tasks' working copies and the repository caches; an account or a container per task is a stage-6 topic.
 - **Permissions.** The SDK runs with an explicit allow-list of tools and commands; anything outside it becomes a *permission* question to the human.
-- **Secrets.** Workers get only what tasks need: the API key, a git token limited to the target repositories with no rights to merge into the main branch. Tracker and forge API tokens stay on the master.
+- **Secrets.** Workers get only what tasks need: the API key, a git token limited to the target repositories with no rights to merge into the main branch. Tracker and forge API tokens stay on the master. A known trade-off for now: the agent runs as the worker's own account, so it can read the worker's settings and with them the Claude API key or subscription token. Only a proxy that adds the credential on the way out would keep it from the agent; whether a subscription can be used through one is not settled.
 - **Budgets.** Per task: a token and cost ceiling, a wall-clock limit and a turn limit; reaching one stops the session and asks the human whether to extend.
 - **Concurrency.** A global cap on running sessions protects the organization's rate limits; each worker declares its own slot count.
 - **Stop controls.** Cancel one task, drain one worker, or pause the whole swarm from the web UI.

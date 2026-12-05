@@ -185,6 +185,20 @@ with `AGENTSWARM_REPOSITORY` and `AGENTSWARM_TASK_ID` set.
   starts, with the end of the hook's output as the reason. The full output of the last run is in
   `<WorkspaceRoot>/hooks/<repository>/provision-worker.log`.
 
+What needs administrator rights (programs for the whole machine, a group for the worker's account) is outside the
+worker's reach, and outside its installer too, which knows nothing of repositories. A repository describes it in a
+script that an administrator runs once on each worker, and again when it changes. This repository's is
+`.agentswarm/setup-worker.ps1` (the .NET SDK, PowerShell 7, Docker Desktop and uv for the machine, and the worker
+service in `docker-users`):
+
+```powershell
+pwsh .agentswarm/setup-worker.ps1
+Restart-Service AgentSwarm-Worker
+```
+
+Docker Desktop runs only while its user is signed in to Windows; until then the tests that start containers fail for
+the agent too.
+
 ## Installing the master on Windows
 
 The master node installs as two Windows services, NATS and the master, from a build of this repository. In
