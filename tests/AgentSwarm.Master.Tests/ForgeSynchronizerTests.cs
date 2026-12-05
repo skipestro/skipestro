@@ -130,6 +130,25 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Issue_is_told_once_when_a_review_is_worked_in()
+    {
+        var task = await InReviewWithPullRequestAsync();
+        await _sync.SyncIssuesAsync(Ct);
+        _forge.Pulls[0].ChangeRequests.Add(new ChangesRequested(41, "Rename it.", []));
+        await _sync.CheckPullRequestsAsync(Ct);
+        await _sync.SyncIssuesAsync(Ct);
+
+        await ResultAsync(task.Id, 2, new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", $"agent/{task.Id}", "def")], "s-1"));
+        await _sync.SyncIssuesAsync(Ct);
+        await _sync.SyncIssuesAsync(Ct);
+
+        var url = _forge.Pulls[0].Url;
+        Assert.Equal(
+            [$"Ready for review: {url}", $"Review worked in: {url}"],
+            _forge.Issues[0].Comments);
+    }
+
+    [Fact]
     public async Task Review_of_a_task_whose_worker_left_queues_it_with_the_review_in_the_prompt()
     {
         var task = await InReviewWithPullRequestAsync();

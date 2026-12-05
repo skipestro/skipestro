@@ -95,6 +95,8 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
                 && t.Changes.Single().CommitSha != firstCommit, "reworked after the review");
             // Forgejo updates a pull request from a push in the background.
             await WaitUntilAsync(async () => (await _forgejo.GetAsync($"repos/{project}/pulls/{pullNumber}/commits")).AsArray().Count == 2, "two commits in the pull request");
+            await WaitUntilAsync(async () => (await _forgejo.CommentsAsync(project, issue)) is [_, _, var reworked]
+                && reworked.StartsWith("Review worked in", StringComparison.Ordinal), "issue told the review is worked in");
             var file = await _forgejo.GetAsync($"repos/{project}/contents/fake-agent.txt?ref=agent/{task.Task.Id}");
             Assert.Contains("Mention the review in the file.", Encoding.UTF8.GetString(Convert.FromBase64String((string)file["content"]!)), StringComparison.Ordinal);
             Assert.Equal(0.5m, task.Task.CostUsd);

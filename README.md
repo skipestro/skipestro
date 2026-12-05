@@ -86,9 +86,9 @@ $env:Master__Repositories__app__Project = "team/app"
 ```
 
 An open issue assigned to the bot becomes a task, once: the task's state lives in the master and is shown in the
-web UI, and the master tells the issue by comments when it takes it, when the pull request waits for review, and
-why the task failed or was cancelled. The pull request says `Closes #<issue>`, so merging it closes the issue and
-ends the task. A review that requests changes sends its comments to the same agent session, which pushes to the
+web UI, and the master tells the issue by comments when it takes it, when the pull request waits for review, when
+a review is worked in, and why the task failed or was cancelled. The pull request says `Closes #<issue>`, so
+merging it closes the issue and ends the task. A review that requests changes sends its comments to the same agent session, which pushes to the
 same pull request; closing the pull request without merging cancels the task. A failed or cancelled task is
 started again from the master, with the button on its page or `curl -X POST http://localhost:5080/tasks/<id>/retry`,
 as a new session; the issue stays assigned throughout. Issues are polled every minute and pull requests every two

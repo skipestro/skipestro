@@ -31,6 +31,9 @@ public sealed class ForgeSynchronizer(
     {
         public const string InProgress = "in-progress";
         public const string Review = "review";
+
+        /// <summary>Back at work on a review, after the task was reported in review.</summary>
+        public const string Rework = "rework";
         public const string Failed = "failed";
         public const string Done = "done";
         public const string Cancelled = "cancelled";
@@ -455,11 +458,13 @@ public sealed class ForgeSynchronizer(
         SwarmTaskStatus.Failed => Reported.Failed,
         SwarmTaskStatus.Done => Reported.Done,
         SwarmTaskStatus.Cancelled => Reported.Cancelled,
+        _ when row.Reported is Reported.Review or Reported.Rework => Reported.Rework,
         _ => Reported.InProgress,
     };
 
     private static string? Comment(IssueRow row, string wanted) => wanted switch
     {
+        Reported.Review when row.Reported == Reported.Rework => $"Review worked in: {row.PullRequestUrls}",
         Reported.Review => $"Ready for review: {row.PullRequestUrls}",
         Reported.Failed => $"The agent could not finish this: {row.Error}",
         Reported.InProgress when row.Reported is null => $"Taken by AgentSwarm as task `{row.TaskId}`.",
