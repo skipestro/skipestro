@@ -42,6 +42,13 @@ public sealed class MasterOptions
     /// </summary>
     public string? DefaultModel { get; set; }
 
+    /// <summary>
+    /// The model of a task that names none and works across a workspace: an issue in its root, with members
+    /// in the working copy. Such work weighs more than a change in one repository, which is what a task on a
+    /// single member is even though it runs under the root. Without one, <see cref="DefaultModel"/>.
+    /// </summary>
+    public string? WorkspaceModel { get; set; }
+
     /// <summary>How often the forge work runs: opening pull requests, updating issues.</summary>
     public TimeSpan ForgeSyncInterval { get; set; } = TimeSpan.FromSeconds(5);
 

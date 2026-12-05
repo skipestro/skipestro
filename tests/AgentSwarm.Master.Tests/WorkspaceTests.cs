@@ -129,6 +129,31 @@ public sealed class WorkspaceTests : IAsyncLifetime
         Assert.Equal(["backend", "frontend", "root"], (await _tasks.GetRepositoriesAsync(task.Id, Ct)).Select(r => r.Repository).Order());
     }
 
+    [Fact]
+    public async Task Task_across_a_workspace_runs_on_the_workspace_model_unless_it_names_one()
+    {
+        _options.DefaultModel = "sonnet";
+        _options.WorkspaceModel = "opus";
+        await _registry.RegisterAsync(new RegisterRequest("full", Protocol.Version, 4, ["root", "backend", "frontend", "deploy"], AgentAuth.ApiKey), Ct);
+        var workspace = await _tasks.CreateAsync("root", "Add a page", "", Ct, TaskTargets.Resolve(_options, "root").Target);
+        var named = await _tasks.CreateAsync("root", "Rename a page", "", Ct, TaskTargets.Resolve(_options, "root").Target, model: "haiku");
+        var single = await _tasks.CreateAsync("deploy", "Bump a version", "", Ct, TaskTargets.Resolve(_options, "deploy").Target);
+
+        await _scheduler.AssignQueuedAsync(Ct);
+
+        var models = (await AllAssignedAsync()).ToDictionary(a => a.TaskId, a => a.Model);
+        Assert.Equal("opus", models[workspace.Id]);
+        Assert.Equal("haiku", models[named.Id]);
+        Assert.Equal("sonnet", models[single.Id]);
+    }
+
+    private async Task<List<AssignTask>> AllAssignedAsync()
+    {
+        await using var connection = await _db.Database.OpenAsync(Ct);
+        var bodies = await connection.QueryAsync<byte[]>("SELECT body FROM outbox ORDER BY rowid");
+        return bodies.Select(b => ProtocolJson.Deserialize<Envelope>(b).PayloadAs<AssignTask>()).ToList();
+    }
+
     private async Task<AssignTask> AssignedAsync()
     {
         await using var connection = await _db.Database.OpenAsync(Ct);

@@ -110,8 +110,10 @@ repository; one closed without merging cancels the task, and the issue's comment
 
 A label such as `model:haiku` on the issue picks the model its task runs on (`Master:ModelLabelPrefix`): an alias
 Claude Code knows (`haiku`, `sonnet`, `opus`) or a full model id. A task that names none runs on
-`Master:DefaultModel`, and without that on the worker's `Sidecar:Model` or Claude Code's default. The model is not
-checked in advance: a name Claude Code does not know fails the task. Haiku keeps trial runs cheap.
+`Master:WorkspaceModel` if it works across a workspace (an issue in its root, with members), else on
+`Master:DefaultModel`, and without those on the worker's `Sidecar:Model` or Claude Code's default. The model is not
+checked in advance: a name Claude Code does not know fails the task. A rule of thumb: Haiku for simple changes that
+need no design decisions (its label set by hand), Sonnet as the default, Opus for work across a workspace.
 
 A worker that is gone for good is taken out of the swarm with `curl -X DELETE http://localhost:5080/workers/<id>`:
 its running tasks go to other workers, which continue from the pushed branches in a new session.

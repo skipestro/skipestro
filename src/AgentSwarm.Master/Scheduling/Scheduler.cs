@@ -109,7 +109,7 @@ public sealed class Scheduler(
                 Subjects.WorkerCommands(worker.Id),
                 MessageTypes.AssignTask,
                 task.Id,
-                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories), Model: task.Model ?? DefaultModel));
+                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories), Model: task.Model ?? ModelFor(SpansWorkspace(task, repositories))));
 
             worker.FreeSlots--;
             assigned++;
@@ -146,7 +146,18 @@ public sealed class Scheduler(
         return authors;
     }
 
-    private string? DefaultModel => string.IsNullOrWhiteSpace(options.Value.DefaultModel) ? null : options.Value.DefaultModel.Trim();
+    /// <summary>
+    /// True for a task on a workspace's root that brings members with it. A task on one member also runs in
+    /// its workspace, under the root, but changes that member alone.
+    /// </summary>
+    private static bool SpansWorkspace(QueuedRow task, List<TaskRepository> repositories) =>
+        repositories.Count > 1 && repositories[0].Name == task.Repository;
+
+    /// <summary>The model of a task that names none: the workspace model for work across a workspace, else the default.</summary>
+    private string? ModelFor(bool spansWorkspace) =>
+        (spansWorkspace ? Setting(options.Value.WorkspaceModel) : null) ?? Setting(options.Value.DefaultModel);
+
+    private static string? Setting(string? model) => string.IsNullOrWhiteSpace(model) ? null : model.Trim();
 
     /// <summary>
     /// The task's description, followed for a workspace task by what its working copy holds, and for
