@@ -188,6 +188,78 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
         }
     }
 
+    [Fact]
+    public async Task Stopped_task_pushes_nothing_and_cancelling_it_drops_its_working_copy()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        await using var master = MasterApp.Build([], builder =>
+        {
+            builder.WebHost.UseTestServer();
+            Use(builder.Configuration, new()
+            {
+                ["Master:NatsUrl"] = _nats.Url,
+                ["Master:DatabasePath"] = Path.Combine(_repo.Root, "master.db"),
+                ["Master:SchedulerInterval"] = "00:00:00.200",
+                ["Master:Repositories:app:Url"] = _repo.RepositoryPath,
+                ["Master:Repositories:app:BaseBranch"] = _repo.DefaultBranch,
+            });
+        });
+        await master.StartAsync(ct);
+
+        var workerSettings = FakeSidecar.Configuration();
+        workerSettings["Sidecar:Environment:FAKE_SIDECAR_MODE"] = "hang";
+        workerSettings["Worker:Id"] = "worker-1";
+        workerSettings["Worker:NatsUrl"] = _nats.Url;
+        workerSettings["Worker:DatabasePath"] = Path.Combine(_repo.Root, "worker.db");
+        workerSettings["Worker:WorkspaceRoot"] = _repo.WorkspaceRoot;
+        workerSettings["Worker:Repositories:app:SshKeyPath"] = "";
+        using var worker = WorkerApp.Build([], builder => Use(builder.Configuration, workerSettings));
+        await worker.StartAsync(ct);
+
+        try
+        {
+            using var client = master.GetTestClient();
+            var response = await client.PostAsJsonAsync("/tasks", new CreateTaskRequest("app", "Runaway", "Never finish."), ct);
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            var created = (await response.Content.ReadFromJsonAsync<TaskView>(ct))!;
+            var branch = $"agent/{created.Id}";
+
+            await WaitForStatusAsync(client, created.Id, SwarmTaskStatus.Running, ct);
+
+            // Only a stopped task can be continued, queued again or cancelled.
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsync($"/tasks/{created.Id}/continue", null, ct)).StatusCode);
+
+            Assert.True((await client.PostAsync($"/tasks/{created.Id}/stop", null, ct)).IsSuccessStatusCode);
+            var stopped = await WaitForStatusAsync(client, created.Id, SwarmTaskStatus.Stopped, ct);
+            Assert.Empty(stopped.Changes);
+            Assert.Throws<InvalidOperationException>(() => _repo.Git("rev-parse", "--verify", branch));
+
+            // Until the worker's cancelled result says the run ended, the master refuses to go on.
+            await WaitUntilAsync(async () => (await client.PostAsync($"/tasks/{created.Id}/cancel", null, ct)).IsSuccessStatusCode, ct);
+            await WaitForStatusAsync(client, created.Id, SwarmTaskStatus.Cancelled, ct);
+
+            var workingCopy = Path.Combine(_repo.WorkspaceRoot, "tasks", created.Id);
+            await WaitUntilAsync(() => Task.FromResult(!Directory.Exists(workingCopy)), ct);
+            Assert.Throws<InvalidOperationException>(() => _repo.Git("rev-parse", "--verify", branch));
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+            await master.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private static async Task WaitUntilAsync(Func<Task<bool>> condition, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(60));
+        while (!await condition())
+        {
+            await Task.Delay(200, timeout.Token);
+        }
+    }
+
     /// <summary>Replaces whatever appsettings.json was copied next to the tests with the given values.</summary>
     private static void Use(ConfigurationManager configuration, Dictionary<string, string?> values)
     {
