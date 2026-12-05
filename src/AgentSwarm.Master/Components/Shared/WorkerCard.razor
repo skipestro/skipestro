@@ -52,6 +52,15 @@
             <span>Holds @Holds()</span>
         }
         <span title="@Format.Time(Worker.RegisteredAt)">Registered @Format.Ago(Worker.RegisteredAt, Clock.GetUtcNow())</span>
+        @if (Worker.Version is { } version)
+        {
+            @* Master and workers are built and installed together: a worker on another build was left behind. *@
+            var differs = version != AgentSwarm.Messaging.NodeVersion.Current;
+            <span class="@(differs ? "version-differs" : null)"
+                  title="@(differs ? $"{version}, not the master's {AgentSwarm.Messaging.NodeVersion.Current}" : version)">
+                @($"v{AgentSwarm.Messaging.NodeVersion.Brief(version)}")
+            </span>
+        }
     </footer>
 </FluentCard>
 

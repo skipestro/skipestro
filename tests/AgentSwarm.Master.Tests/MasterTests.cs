@@ -67,6 +67,19 @@ public sealed class MasterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Worker_list_shows_the_version_each_worker_registered_with()
+    {
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey, "0.35.0+aaa"), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey, "0.36.0+bbb"), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("old", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
+
+        var workers = await _registry.ListAsync(Ct);
+
+        Assert.Equal("0.36.0+bbb", workers.Single(w => w.Id == "w1").Version);
+        Assert.Null(workers.Single(w => w.Id == "old").Version);
+    }
+
+    [Fact]
     public async Task Queued_task_goes_to_an_idle_worker_with_its_repository()
     {
         await _registry.RegisterAsync(new RegisterRequest("other", Protocol.Version, ["docs"], AgentAuth.ApiKey), Ct);

@@ -94,6 +94,7 @@ public static class MasterApp
         var app = builder.Build();
         app.UseAntiforgery();
         app.MapHealthChecks("/health");
+        app.MapGet("/version", () => new { Version = NodeVersion.Current });
         app.MapStaticAssets();
         // The pages live under /ui so that they never shadow an API route.
         app.MapGet("/", () => Results.Redirect("/ui")).ExcludeFromDescription();

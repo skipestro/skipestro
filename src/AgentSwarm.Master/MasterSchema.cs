@@ -190,5 +190,11 @@ internal static class MasterSchema
                 PRIMARY KEY (task_id, round, question_id)
             );
             """),
+        new(
+            23,
+            "the version of each worker's build",
+            """
+            ALTER TABLE workers ADD COLUMN version TEXT;
+            """),
     ];
 }

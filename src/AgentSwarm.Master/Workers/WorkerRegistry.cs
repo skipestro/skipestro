@@ -26,18 +26,20 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
         await using var connection = await database.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
-            INSERT INTO workers (id, protocol_version, repositories, agent_auth, registered_at, last_seen_at)
-            VALUES (@WorkerId, @ProtocolVersion, @repositories, @agentAuth, @now, @now)
+            INSERT INTO workers (id, protocol_version, repositories, agent_auth, version, registered_at, last_seen_at)
+            VALUES (@WorkerId, @ProtocolVersion, @repositories, @agentAuth, @Version, @now, @now)
             ON CONFLICT (id) DO UPDATE SET
                 protocol_version = excluded.protocol_version,
                 repositories = excluded.repositories,
                 agent_auth = excluded.agent_auth,
+                version = excluded.version,
                 last_seen_at = excluded.last_seen_at
             """,
             new
             {
                 request.WorkerId,
                 request.ProtocolVersion,
+                request.Version,
                 repositories = JsonSerializer.Serialize(request.Repositories),
                 agentAuth = request.AgentAuth.ToString(),
                 now = timeProvider.GetUtcNow().ToString("O"),
@@ -92,7 +94,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
         var rows = await connection.QueryAsync<WorkerRow>(
             """
             SELECT w.id AS Id, w.repositories AS Repositories, w.agent_auth AS AgentAuth, w.registered_at AS RegisteredAt,
-                   w.last_seen_at AS LastSeenAt,
+                   w.last_seen_at AS LastSeenAt, w.version AS Version,
                    t.id AS TaskId, t.title AS TaskTitle, t.status AS TaskStatus,
                    (SELECT occurred_at FROM task_events
                     WHERE task_id = t.id AND kind IN @takenUp ORDER BY id DESC LIMIT 1) AS TaskTakenAt,
@@ -131,7 +133,8 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
                 (int)r.InReview,
                 (int)r.Stopped,
                 r.LastSeenAt is null ? null : Parse(r.LastSeenAt),
-                r.LastSeenAt is not null && Parse(r.LastSeenAt) >= onlineSince))
+                r.LastSeenAt is not null && Parse(r.LastSeenAt) >= onlineSince,
+                r.Version))
             .ToList();
     }
 
@@ -147,6 +150,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
         public string AgentAuth { get; init; } = "";
         public string RegisteredAt { get; init; } = "";
         public string? LastSeenAt { get; init; }
+        public string? Version { get; init; }
         public string? TaskId { get; init; }
         public string? TaskTitle { get; init; }
         public string? TaskStatus { get; init; }
@@ -180,7 +184,8 @@ public enum WorkerState
 /// A registered worker with the task it runs, if any; one whose agent has no way to sign in to Claude is
 /// given no tasks. Its tasks in review or stopped are not running but keep their working copies, and their
 /// sessions, on it. It is online while its heartbeats come; one that stopped sending them may be down or cut off
-/// from NATS, and keeps its tasks all the same.
+/// from NATS, and keeps its tasks all the same. Its version is that of the build it registered with; none for a worker
+/// that registered before workers reported one.
 /// </summary>
 public sealed record WorkerView(
     string Id,
@@ -191,7 +196,8 @@ public sealed record WorkerView(
     int TasksInReview,
     int TasksStopped,
     DateTimeOffset? LastSeenAt,
-    bool Online)
+    bool Online,
+    string? Version = null)
 {
     public WorkerState State => CurrentTask?.Status switch
     {

@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using AgentSwarm.Master;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Master.Workers;
+using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Tests;
 using AgentSwarm.Tests.Shared;
 using AgentSwarm.Worker;
@@ -115,6 +116,13 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             Assert.Contains("Online", dashboard, StringComparison.Ordinal);
             var workerList = await client.GetStringAsync(new Uri("/workers", UriKind.Relative), TestContext.Current.CancellationToken);
             Assert.Contains("\"agentAuth\":\"ApiKey\"", workerList, StringComparison.Ordinal);
+
+            // The worker reports its build, which the dashboard shows beside the master's own.
+            Assert.Contains($"\"version\":\"{NodeVersion.Current}\"", workerList, StringComparison.Ordinal);
+            Assert.Contains(System.Text.Encodings.Web.HtmlEncoder.Default.Encode($"v{NodeVersion.Brief(NodeVersion.Current)}"), dashboard, StringComparison.Ordinal);
+            Assert.DoesNotContain("version-differs", dashboard, StringComparison.Ordinal);
+            var version = await client.GetStringAsync(new Uri("/version", UriKind.Relative), TestContext.Current.CancellationToken);
+            Assert.Equal($"{{\"version\":\"{NodeVersion.Current}\"}}", version);
 
             // What the installer waits for.
             Assert.Equal("Healthy", await client.GetStringAsync(new Uri("/health", UriKind.Relative), TestContext.Current.CancellationToken));

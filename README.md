@@ -262,7 +262,9 @@ Every build carries a version of its own, which `publish.ps1` works out with Git
 `.config/dotnet-tools.json`) from the history alone, with no tags (`GitVersion.yml`): every commit on `master` raises
 it, `feat:` the minor number, `!:` or `BREAKING CHANGE:` the major one, any other type the patch number, and a build of
 another branch is a pre-release of the next version. It needs the full history, not a shallow clone. The nodes carry it
-as their product version, with the commit after a `+`; the installers print it.
+as their product version, with the commit after a `+`; the installers print it, the master serves its own at
+`GET /version` and shows it in the web UI's header, and each worker's on its card, in red when it differs from the
+master's.
 
 The programs go to `C:\Program Files\AgentSwarm`, the data and the settings to `C:\ProgramData\AgentSwarm`. The
 master's settings are in `C:\ProgramData\AgentSwarm\Master\appsettings.json`, written once with an empty catalog and

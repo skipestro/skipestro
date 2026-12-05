@@ -1,11 +1,12 @@
 namespace AgentSwarm.Contracts;
 
-/// <summary>Sent by a worker on start-up, as a core NATS request.</summary>
+/// <summary>Sent by a worker on start-up, as a core NATS request, with the version of its build.</summary>
 public sealed record RegisterRequest(
     string WorkerId,
     int ProtocolVersion,
     IReadOnlyList<string> Repositories,
-    AgentAuth AgentAuth);
+    AgentAuth AgentAuth,
+    string? Version = null);
 
 /// <summary>How a worker's agent signs in to Claude, as far as the worker can tell from its settings.</summary>
 public enum AgentAuth

@@ -88,7 +88,7 @@ public sealed class WorkerMessagingService(
                 AgentCredentials.TokenVariable);
         }
 
-        var request = new RegisterRequest(settings.Id, Protocol.Version, settings.Repositories.Keys.ToList(), auth);
+        var request = new RegisterRequest(settings.Id, Protocol.Version, settings.Repositories.Keys.ToList(), auth, NodeVersion.Current);
         while (true)
         {
             try

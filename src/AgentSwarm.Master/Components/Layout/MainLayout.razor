@@ -6,6 +6,7 @@
         <a href="ui" class="app-name">AgentSwarm</a>
         <SwarmSummary />
         <FluentSpacer />
+        <span class="app-version muted" title="@AgentSwarm.Messaging.NodeVersion.Current">@($"v{AgentSwarm.Messaging.NodeVersion.Brief(AgentSwarm.Messaging.NodeVersion.Current)}")</span>
         <ThemeSwitch />
     </FluentLayoutItem>
     <FluentLayoutItem Area="LayoutArea.Navigation">

@@ -119,7 +119,8 @@ counts (`SwarmSummary`) and the theme switch, a `FluentNav` menu, the page. Page
 `LivePage`, which reloads their data once a second after the first interactive render. The dashboard (`/ui`)
 lists the tasks that wait for a person and the workers offline past `Master:WorkerLostAfter` that hold tasks
 (`TaskAttention`) and shows a `WorkerCard` per worker from `WorkerRegistry.ListAsync` (online or not, its `WorkerState`, current task, that task's
-latest event, the tasks it holds in review or stopped). The task list (`/ui/tasks`) filters by
+latest event, the tasks it holds in review or stopped, the version it registered with, in red when it is not the
+master's own, which the header shows). The task list (`/ui/tasks`) filters by
 `TaskFilter` (kept in `?filter=`); the task page offers the stop, continue, requeue, cancel and retry actions of
 `TaskControl` and `TaskStore`, shows a task awaiting answers its open questions (`QuestionForm`: a radio group for a
 question with one answer, checkboxes for one with several, the recommended options chosen at first; what the person
@@ -133,7 +134,9 @@ grouping switches are plain links, since `FluentTabs` calls back while it is tor
 host builds the app.
 
 **Installed nodes.** `MasterApp` and `WorkerApp` run as the Windows services `AgentSwarm-Master` and
-`AgentSwarm-Worker` when started as one (content root then = their own folder); the master serves `GET /health`.
+`AgentSwarm-Worker` when started as one (content root then = their own folder); the master serves `GET /health` and
+`GET /version`. `NodeVersion` (in Messaging) is the build's informational version, which a worker sends in
+`RegisterRequest.Version` and the master keeps in `workers.version`.
 `NodeConfiguration` (in Messaging) adds the JSON file named by `AGENTSWARM_CONFIG` (the installer's settings outside
 the program folder) after `appsettings.json`, below environment variables. The worker's `appsettings.json` holds what
 an installed node needs; `dotnet run` uses the Development environment (`Properties/launchSettings.json`), whose
