@@ -47,20 +47,17 @@ foreach ($id in $packages.Keys) {
     }
 }
 
-# winget reaches a portable program such as uv through a symbolic link in WinGet\Links, which the worker's virtual
-# account fails to start ("No application is associated with the specified file"). The package's own folder goes
-# first on the machine's PATH instead; its name stays the same when winget upgrades the package.
+# winget unpacks a portable package such as uv in the temporary folder of the administrator running it and moves the
+# files into place with that folder's permissions: only the administrator, Administrators and SYSTEM may run them,
+# and the worker's account is refused. Resetting the package folder makes its files inherit from Program Files again.
 $uvLink = Join-Path $env:ProgramFiles 'WinGet\Links\uv.exe'
 if ((Get-Item $uvLink -ErrorAction SilentlyContinue).LinkType -eq 'SymbolicLink') {
     $uvFolder = Split-Path (Get-Item $uvLink).Target
-    $machinePath = [Environment]::GetEnvironmentVariable('PATH', 'Machine') -split ';' | Where-Object { $_ }
-    if ($machinePath -notcontains $uvFolder) {
-        [Environment]::SetEnvironmentVariable('PATH', (@($uvFolder) + $machinePath) -join ';', 'Machine')
-        Write-Host "Put $uvFolder first on the machine's PATH."
+    icacls $uvFolder /reset /t /q | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "Could not reset the permissions of $uvFolder (icacls exit code $LASTEXITCODE)."
     }
-    else {
-        Write-Host "$uvFolder is on the machine's PATH."
-    }
+    Write-Host "uv in $uvFolder can be run by every user."
 }
 
 $account = "NT SERVICE\$Service"
