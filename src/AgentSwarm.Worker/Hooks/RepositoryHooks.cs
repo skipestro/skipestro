@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using AgentSwarm.Messaging.Sqlite;
 using AgentSwarm.Worker.Workspaces;
 using Dapper;
@@ -19,7 +20,7 @@ namespace AgentSwarm.Worker.Hooks;
 /// its blob id and runs again once it changes. Hooks run one at a time, since two installers at once tend to
 /// trip over each other, under the worker's own account and with a time limit.
 /// </remarks>
-public sealed class RepositoryHooks(
+public sealed partial class RepositoryHooks(
     SqliteDatabase database,
     GitWorkspaceManager workspaces,
     IOptions<WorkerOptions> options,
@@ -104,6 +105,9 @@ public sealed class RepositoryHooks(
                 return;
             }
 
+            // PowerShell colours its error records even when its output is redirected; the log and the task's
+            // error want plain text.
+            line = AnsiEscape().Replace(line, "");
             lock (output)
             {
                 output.Add(line);
@@ -186,6 +190,10 @@ public sealed class RepositoryHooks(
         timeout.TotalMinutes >= 1
             ? string.Create(CultureInfo.InvariantCulture, $"{timeout.TotalMinutes:0.#} minute{(timeout.TotalMinutes == 1 ? "" : "s")}")
             : string.Create(CultureInfo.InvariantCulture, $"{timeout.TotalSeconds:0.#} second{(timeout.TotalSeconds == 1 ? "" : "s")}");
+
+    // Escape sequences of terminal colours and cursor movement.
+    [GeneratedRegex(@"\x1B\[[0-9;?]*[A-Za-z]")]
+    private static partial Regex AnsiEscape();
 }
 
 /// <summary>A repository hook failed; the message says which, how, and ends with the end of its output.</summary>

@@ -215,6 +215,7 @@ public sealed class TaskExecutorTests : IDisposable
         Assert.Equal(TaskOutcome.Failed, result.Outcome);
         Assert.StartsWith("Hook provision-worker of repository 'app' failed with exit code 3:\nchecking the SDK", result.Error, StringComparison.Ordinal);
         Assert.Contains("no SDK found", result.Error, StringComparison.Ordinal);
+        Assert.DoesNotContain("[", result.Error, StringComparison.Ordinal);
         Assert.Empty(runtime.Requests);
 
         CommitHook(_remote.DefaultBranch, "exit 0");

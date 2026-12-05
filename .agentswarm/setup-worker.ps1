@@ -47,6 +47,22 @@ foreach ($id in $packages.Keys) {
     }
 }
 
+# winget reaches a portable program such as uv through a symbolic link in WinGet\Links, which the worker's virtual
+# account fails to start ("No application is associated with the specified file"). The package's own folder goes
+# first on the machine's PATH instead; its name stays the same when winget upgrades the package.
+$uvLink = Join-Path $env:ProgramFiles 'WinGet\Links\uv.exe'
+if ((Get-Item $uvLink -ErrorAction SilentlyContinue).LinkType -eq 'SymbolicLink') {
+    $uvFolder = Split-Path (Get-Item $uvLink).Target
+    $machinePath = [Environment]::GetEnvironmentVariable('PATH', 'Machine') -split ';' | Where-Object { $_ }
+    if ($machinePath -notcontains $uvFolder) {
+        [Environment]::SetEnvironmentVariable('PATH', (@($uvFolder) + $machinePath) -join ';', 'Machine')
+        Write-Host "Put $uvFolder first on the machine's PATH."
+    }
+    else {
+        Write-Host "$uvFolder is on the machine's PATH."
+    }
+}
+
 $account = "NT SERVICE\$Service"
 if (Get-LocalGroupMember -Group docker-users -ErrorAction SilentlyContinue | Where-Object Name -eq $account) {
     Write-Host "$account is in docker-users."
