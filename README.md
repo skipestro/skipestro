@@ -74,7 +74,8 @@ starts it again; like the API it listens on localhost only and has no sign-in.
 ### Tasks from Forgejo
 
 The master takes tasks from Forgejo issues and opens a pull request for each. It acts as a bot user of its own:
-create one, give it write access to the repositories, create an API token for it, and give each worker's SSH key
+create one, give it write access to the repositories, create an API token for it with the scopes `read:user` (the
+master learns from it whose issues to take), `write:issue` and `write:repository`, and give each worker's SSH key
 write access: as the key of a machine user with write access, or as a deploy key per repository. Then tell the master about the forge and put the repository on it:
 
 ```powershell
