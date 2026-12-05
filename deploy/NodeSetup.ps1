@@ -119,6 +119,11 @@ function Copy-Program([string]$Source, [string]$Target, [string[]]$Keep = @()) {
     $global:LASTEXITCODE = 0
 }
 
+# The version deploy/publish.ps1 stamped on a program: its product version, the commit after a '+'.
+function Get-ProgramVersion([string]$Program) {
+    (Get-Item $Program).VersionInfo.ProductVersion
+}
+
 function Set-EventSource([string]$Source) {
     if (-not [Diagnostics.EventLog]::SourceExists($Source)) {
         [Diagnostics.EventLog]::CreateEventSource($Source, 'Application')

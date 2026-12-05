@@ -258,6 +258,12 @@ pwsh deploy/publish.ps1          # self-contained build into artifacts/publish
 pwsh deploy/install-master.ps1   # installs the NATS server through winget, registers and starts both services
 ```
 
+Every build carries a version of its own, which `publish.ps1` works out with GitVersion (a local .NET tool,
+`.config/dotnet-tools.json`) from the history alone, with no tags (`GitVersion.yml`): every commit on `master` raises
+it, `feat:` the minor number, `!:` or `BREAKING CHANGE:` the major one, any other type the patch number, and a build of
+another branch is a pre-release of the next version. It needs the full history, not a shallow clone. The nodes carry it
+as their product version, with the commit after a `+`; the installers print it.
+
 The programs go to `C:\Program Files\AgentSwarm`, the data and the settings to `C:\ProgramData\AgentSwarm`. The
 master's settings are in `C:\ProgramData\AgentSwarm\Master\appsettings.json`, written once with an empty catalog and
 readable only by the service and administrators, since they hold the forge token: fill in `Repositories`,

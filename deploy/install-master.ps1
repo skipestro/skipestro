@@ -155,4 +155,4 @@ foreach ($dependent in $dependents) {
     Write-Host "Started $dependent again, which stopping NATS had stopped."
 }
 
-Write-Host "The master is running: $Url/ (settings: $settings)."
+Write-Host "The master $(Get-ProgramVersion (Join-Path $masterProgram 'AgentSwarm.Master.exe')) is running: $Url/ (settings: $settings)."

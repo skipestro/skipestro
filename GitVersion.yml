@@ -1,0 +1,8 @@
+# Every commit on master is a release with a version of its own, worked out from the history alone, no tags:
+# each commit raises the version by its Conventional Commits type. Other branches get a pre-release of the
+# next version. deploy/publish.ps1 stamps it on the builds.
+workflow: TrunkBased/preview1
+next-version: 0.1.0
+major-version-bump-message: "^[a-z]+(\\([^)]*\\))?!:|BREAKING CHANGE:"
+minor-version-bump-message: "^feat(\\([^)]*\\))?:"
+patch-version-bump-message: "^[a-z]+(\\([^)]*\\))?:"

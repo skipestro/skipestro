@@ -246,7 +246,7 @@ Start-Service $service
 Wait-Until { @(Invoke-RestMethod -Uri "$MasterUrl/workers" -TimeoutSec 5) | Where-Object { $_.id -eq $id } } 60 `
     "The worker '$id' did not register with the master at $MasterUrl within a minute; see the Application event log."
 
-Write-Host "The worker '$id' is running and registered with the master (settings: $settings)."
+Write-Host "The worker '$id' $(Get-ProgramVersion (Join-Path $workerProgram 'AgentSwarm.Worker.exe')) is running and registered with the master (settings: $settings)."
 Write-Host "Add its public SSH key to the forge account it pushes as:"
 Get-Content "$sshKey.pub" | Write-Host
 if (-not $environment.ANTHROPIC_API_KEY -and -not $environment.CLAUDE_CODE_OAUTH_TOKEN) {

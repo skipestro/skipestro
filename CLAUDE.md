@@ -139,9 +139,13 @@ the program folder) after `appsettings.json`, below environment variables. The w
 an installed node needs; `dotnet run` uses the Development environment (`Properties/launchSettings.json`), whose
 `appsettings.Development.json` starts the sidecar through `uv` from the source tree. Before every task the worker adds the
 machine's and user's PATH, re-read from the registry, to its own (`SearchPath`), since a service keeps the
-environment it started with. `deploy/publish.ps1` builds both nodes and copies the sidecar's sources;
+environment it started with. `deploy/publish.ps1` builds both nodes and copies the sidecar's sources, stamped with
+the commit's version from GitVersion (`GitVersion.yml`: trunk-based, no tags, every commit on master raises it by
+its Conventional Commits type; the tool is pinned in `.config/dotnet-tools.json`); ordinary builds stay `1.0.0`.
 `deploy/install-master.ps1` and `deploy/install-worker.ps1` (helpers in `deploy/NodeSetup.ps1`, dot-sourced) need
-administrator rights, so they are checked by hand on this machine, not by the tests.
+administrator rights, so they are checked by hand on this machine, not by the tests. The worker's installer rebuilds
+the sidecar's package in its environment on every run (`--reinstall-package`): uv keeps a built copy of an unchanged
+version, new sources or not.
 
 **Sidecar protocol.** One JSON line on stdin starts the session (snake_case options); stdout carries JSON-line events
 (`session_started`, `message`, `tool_use`, `usage` with one model response's tokens by kind, sent once per change of
