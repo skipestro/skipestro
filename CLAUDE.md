@@ -117,7 +117,7 @@ administrator rights, so they are checked by hand on this machine, not by the te
 (`session_started`, `message`, `tool_use`, then one final `result` / `error` / `cancelled`); a `cancel` line or stdin
 EOF stops it; logs go to stderr. `SidecarAgentRuntime` turns an exit without a final event into an error. The session
 runs on Claude Code's own system prompt with `AgentRules.SystemPrompt` appended (unattended, stay in the working copy,
-commit but never push) and loads project settings only (`setting_sources=["project"]`), so the repository's CLAUDE.md
+commit but never push, no fetch: `origin/*` is as fresh as the run's start) and loads project settings only (`setting_sources=["project"]`), so the repository's CLAUDE.md
 counts and the settings of the account the worker runs as do not.
 `tests/AgentSwarm.FakeSidecar` implements the same protocol (`FAKE_SIDECAR_MODE`: success, error, crash, hang) and is
 what worker and integration tests run.
