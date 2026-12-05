@@ -14,6 +14,11 @@ Emit = Callable[[Event], None]
 
 
 def build_options(request: StartRequest) -> ClaudeAgentOptions:
+    """Claude Code's own system prompt with the worker's rules appended, and the repository's
+    project settings and CLAUDE.md, but none of the settings of the account the worker runs as."""
+    system_prompt: dict[str, str] = {"type": "preset", "preset": "claude_code"}
+    if request.system_prompt_append:
+        system_prompt["append"] = request.system_prompt_append
     return ClaudeAgentOptions(
         cwd=request.cwd,
         allowed_tools=list(request.allowed_tools),
@@ -21,7 +26,8 @@ def build_options(request: StartRequest) -> ClaudeAgentOptions:
         max_turns=request.max_turns,
         max_budget_usd=request.max_budget_usd,
         model=request.model,
-        system_prompt=request.system_prompt,
+        system_prompt=system_prompt,  # type: ignore[arg-type]
+        setting_sources=["project"],
         resume=request.resume_session_id,
     )
 

@@ -42,6 +42,21 @@ public sealed class SidecarAgentRuntimeTests : IDisposable
     }
 
     [Fact]
+    public async Task Session_is_told_how_AgentSwarm_runs_it()
+    {
+        var rulesFile = Path.Combine(Directory.CreateTempSubdirectory("agentswarm-rules-").FullName, "rules.txt");
+        var options = FakeSidecar.Options();
+        options.Environment["FAKE_SIDECAR_RULES_FILE"] = rulesFile;
+        var runtime = new SidecarAgentRuntime(Options.Create(options), NullLogger<SidecarAgentRuntime>.Instance);
+
+        await foreach (var _ in runtime.RunAsync(new AgentRunRequest("Fix the bug", _workDir), TestContext.Current.CancellationToken))
+        {
+        }
+
+        Assert.Equal(AgentRules.SystemPrompt, await File.ReadAllTextAsync(rulesFile, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task Error_event_ends_the_run()
     {
         var events = await RunAsync("error", TestContext.Current.CancellationToken);

@@ -34,7 +34,7 @@ class StartRequest:
     max_turns: int | None = None
     max_budget_usd: float | None = None
     model: str | None = None
-    system_prompt: str | None = None
+    system_prompt_append: str | None = None
     resume_session_id: str | None = None
 
     @staticmethod
@@ -58,7 +58,7 @@ class StartRequest:
             max_turns=obj.get("max_turns"),
             max_budget_usd=obj.get("max_budget_usd"),
             model=obj.get("model"),
-            system_prompt=obj.get("system_prompt"),
+            system_prompt_append=obj.get("system_prompt_append"),
             resume_session_id=obj.get("resume_session_id"),
         )
 

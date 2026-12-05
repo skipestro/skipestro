@@ -40,6 +40,7 @@ public sealed class SidecarAgentRuntime(IOptions<SidecarOptions> options, ILogge
                 settings.MaxTurns,
                 settings.MaxBudgetUsd,
                 request.Model ?? settings.Model,
+                AgentRules.SystemPrompt,
                 request.ResumeSessionId),
             Json));
         await process.StandardInput.FlushAsync(CancellationToken.None);
@@ -188,5 +189,6 @@ public sealed class SidecarAgentRuntime(IOptions<SidecarOptions> options, ILogge
         int? MaxTurns,
         decimal? MaxBudgetUsd,
         string? Model,
+        string SystemPromptAppend,
         string? ResumeSessionId);
 }

@@ -72,6 +72,16 @@ def test_options_carry_the_request():
     assert options.resume == "s-0"
 
 
+def test_session_gets_claude_codes_prompt_with_the_rules_and_only_project_settings():
+    request = StartRequest.parse({**START, "system_prompt_append": "Work unattended."})
+
+    options = build_options(request)
+
+    assert options.system_prompt == {"type": "preset", "preset": "claude_code", "append": "Work unattended."}
+    assert options.setting_sources == ["project"]
+    assert build_options(StartRequest.parse(START)).system_prompt == {"type": "preset", "preset": "claude_code"}
+
+
 def test_sdk_messages_become_events():
     init = SystemMessage(subtype="init", data={"session_id": "s-1"})
     assistant = AssistantMessage(
