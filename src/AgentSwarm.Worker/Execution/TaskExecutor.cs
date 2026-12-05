@@ -36,6 +36,9 @@ public sealed class TaskExecutor(
     // Working copies that could not be removed yet, by task, with the time of the next attempt.
     private readonly Dictionary<string, DateTimeOffset> _releaseRetries = new(StringComparer.Ordinal);
 
+    // The runs in progress, by task, each with the source that stops it when the master asks to.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> _stops = new(StringComparer.Ordinal);
+
     /// <summary>Longest agent text forwarded in one progress event.</summary>
     public const int MaxSummaryLength = 2000;
 
@@ -58,13 +61,18 @@ public sealed class TaskExecutor(
                 try
                 {
                     await ReleaseFinishedAsync(stoppingToken);
+                    await CancelStoppingAsync(stoppingToken);
 
                     var free = options.Value.Slots - running.Count;
                     if (free > 0)
                     {
                         foreach (var task in await NextPendingAsync(running.Keys, free, stoppingToken))
                         {
-                            running[task.TaskId] = RunGuardedAsync(task, stoppingToken);
+                            // Claimed first: a stop that comes in before the run starts must find it running.
+                            if (await ClaimAsync(task, stoppingToken))
+                            {
+                                running[task.TaskId] = RunGuardedAsync(task, stoppingToken);
+                            }
                         }
                     }
                 }
@@ -86,9 +94,56 @@ public sealed class TaskExecutor(
         }
     }
 
-    /// <summary>Runs one task to its end and reports it. Exposed for tests.</summary>
-    internal async Task RunAsync(LocalTask task, CancellationToken cancellationToken)
+    /// <summary>
+    /// Runs one task to its end and reports it; a run the master asked to stop ends as cancelled, pushing
+    /// nothing and keeping the working copy. Exposed for tests.
+    /// </summary>
+    internal async Task RunAsync(LocalTask task, CancellationToken shutdown)
     {
+        using var stop = new CancellationTokenSource();
+        _stops[task.TaskId] = stop;
+        try
+        {
+            await RunCoreAsync(task, stop, shutdown);
+        }
+        finally
+        {
+            _stops.TryRemove(task.TaskId, out _);
+        }
+    }
+
+    /// <summary>Cancels the runs of the tasks the master asked to stop. Exposed for tests.</summary>
+    internal async Task CancelStoppingAsync(CancellationToken cancellationToken)
+    {
+        List<string> stopping;
+        await using (var connection = await database.OpenAsync(cancellationToken))
+        {
+            stopping = (await connection.QueryAsync<string>(
+                "SELECT task_id FROM local_tasks WHERE status = @stopping",
+                new { stopping = LocalTaskStatus.Stopping })).ToList();
+        }
+
+        foreach (var taskId in stopping)
+        {
+            if (_stops.TryGetValue(taskId, out var stop))
+            {
+                logger.LogInformation("Stopping task {TaskId}.", taskId);
+                try
+                {
+                    await stop.CancelAsync();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The run ended on its own just now.
+                }
+            }
+        }
+    }
+
+    private async Task RunCoreAsync(LocalTask task, CancellationTokenSource stop, CancellationToken shutdown)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(shutdown, stop.Token);
+        var cancellationToken = linked.Token;
         await InTransactionAsync(tx => SetStatusAndReportAsync(task, LocalTaskStatus.Running, tx, new TaskProgress(task.TaskId, ProgressKind.Started)), cancellationToken);
 
         var sessionId = task.SessionId;
@@ -113,14 +168,20 @@ public sealed class TaskExecutor(
             }
 
             var workingDirectory = workspaces.TaskPath(task.TaskId);
-            var run = await RunSessionAsync(task, task.NextMessage ?? Prompt(task), workingDirectory, sessionId, cancellationToken);
+            var run = await RunSessionAsync(task, task.NextMessage ?? Prompt(task), workingDirectory, sessionId, cancellationToken, shutdown);
             sessionId = run.SessionId;
             usage.Add(run.Final);
             var (outcome, error) = OutcomeOf(run.Final);
 
-            if (outcome == TaskOutcome.Succeeded)
+            if (outcome == TaskOutcome.Succeeded && !stop.IsCancellationRequested)
             {
-                (outcome, error, sessionId) = await EnsureCommittedAsync(task, prepared, workingDirectory, sessionId, usage, cancellationToken);
+                (outcome, error, sessionId) = await EnsureCommittedAsync(task, prepared, workingDirectory, sessionId, usage, cancellationToken, shutdown);
+            }
+
+            // Once stopped, nothing is pushed, whatever the session made of the cancellation.
+            if (stop.IsCancellationRequested)
+            {
+                (outcome, error) = (TaskOutcome.Cancelled, StoppedMessage);
             }
 
             var changes = new List<RepositoryChange>();
@@ -140,10 +201,25 @@ public sealed class TaskExecutor(
                 new TaskResult(task.TaskId, outcome, changes, sessionId, usage.Turns, usage.CostUsd, usage.InputTokens, usage.OutputTokens, error),
                 cancellationToken);
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
         {
             logger.LogInformation("Task {TaskId} interrupted by shutdown; it runs again on the next start.", task.TaskId);
             throw;
+        }
+        catch (Exception ex) when (stop.IsCancellationRequested)
+        {
+            logger.LogInformation(ex, "Task {TaskId} stopped.", task.TaskId);
+
+            // A session that started before the stop was recorded as its events came in.
+            await using (var connection = await database.OpenAsync(CancellationToken.None))
+            {
+                sessionId ??= await connection.ExecuteScalarAsync<string?>("SELECT session_id FROM local_tasks WHERE task_id = @taskId", new { taskId = task.TaskId });
+            }
+
+            await FinishAsync(
+                task,
+                new TaskResult(task.TaskId, TaskOutcome.Cancelled, [], sessionId, usage.Turns, usage.CostUsd, usage.InputTokens, usage.OutputTokens, StoppedMessage),
+                CancellationToken.None);
         }
         catch (Exception ex)
         {
@@ -165,7 +241,8 @@ public sealed class TaskExecutor(
         string workingDirectory,
         string? sessionId,
         Usage usage,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken shutdown)
     {
         var dirty = await DirtyAsync(prepared, cancellationToken);
         if (dirty.Count == 0)
@@ -179,7 +256,7 @@ public sealed class TaskExecutor(
         }
 
         logger.LogInformation("Task {TaskId} left uncommitted changes in {Repositories}; asking the agent to commit.", task.TaskId, dirty);
-        var run = await RunSessionAsync(task, CommitRequest(dirty.Select(r => FolderOf(task, r)).ToList()), workingDirectory, sessionId, cancellationToken);
+        var run = await RunSessionAsync(task, CommitRequest(dirty.Select(r => FolderOf(task, r)).ToList()), workingDirectory, sessionId, cancellationToken, shutdown);
         usage.Add(run.Final);
         var (outcome, error) = OutcomeOf(run.Final);
         if (outcome != TaskOutcome.Succeeded)
@@ -198,14 +275,16 @@ public sealed class TaskExecutor(
         string prompt,
         string workingDirectory,
         string? resumeSessionId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CancellationToken shutdown)
     {
         var sessionId = resumeSessionId;
         await foreach (var agentEvent in runtime.RunAsync(new AgentRunRequest(prompt, workingDirectory, resumeSessionId, task.Model), cancellationToken))
         {
             if (agentEvent.IsFinal)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                // A shutdown leaves the task to run again; a stop ends the run with what the session reported.
+                shutdown.ThrowIfCancellationRequested();
                 return (agentEvent, agentEvent.SessionId ?? sessionId);
             }
 
@@ -220,7 +299,7 @@ public sealed class TaskExecutor(
             }
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
+        shutdown.ThrowIfCancellationRequested();
         return (null, sessionId);
     }
 
@@ -237,6 +316,8 @@ public sealed class TaskExecutor(
 
         return dirty;
     }
+
+    private const string StoppedMessage = "Stopped by a person.";
 
     private static (TaskOutcome Outcome, string? Error) OutcomeOf(AgentEvent? final) => final switch
     {
@@ -316,6 +397,14 @@ public sealed class TaskExecutor(
         }
     }
 
+    private async Task<bool> ClaimAsync(LocalTask task, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        return await connection.ExecuteAsync(
+            "UPDATE local_tasks SET status = @running, updated_at = @now WHERE task_id = @taskId AND status = @pending",
+            new { running = LocalTaskStatus.Running, pending = LocalTaskStatus.Pending, now = Now(), taskId = task.TaskId }) > 0;
+    }
+
     private async Task RunGuardedAsync(LocalTask task, CancellationToken cancellationToken)
     {
         try
@@ -338,6 +427,16 @@ public sealed class TaskExecutor(
         {
             logger.LogInformation("Re-running {Count} task(s) interrupted by the last shutdown.", count);
         }
+
+        // A run that was being stopped is over; the master waits to be told so.
+        var stopped = (await connection.QueryAsync<LocalTaskRow>($"{SelectTasks} WHERE status = @stopping", new { stopping = LocalTaskStatus.Stopping })).Select(r => r.ToTask()).ToList();
+        foreach (var task in stopped)
+        {
+            await FinishAsync(
+                task,
+                new TaskResult(task.TaskId, TaskOutcome.Cancelled, [], task.SessionId, Error: StoppedMessage),
+                cancellationToken);
+        }
     }
 
     private async Task<IReadOnlyList<LocalTask>> NextPendingAsync(
@@ -357,7 +456,7 @@ public sealed class TaskExecutor(
             async tx =>
             {
                 await tx.Connection!.ExecuteAsync(
-                    "UPDATE local_tasks SET status = @status, session_id = @sessionId, next_message = NULL, updated_at = @now WHERE task_id = @taskId",
+                    "UPDATE local_tasks SET status = @status, session_id = COALESCE(@sessionId, session_id), next_message = NULL, updated_at = @now WHERE task_id = @taskId",
                     new { status = LocalTaskStatus.Finished, sessionId = result.SessionId, now = Now(), taskId = task.TaskId },
                     tx);
                 await outbox.EnqueueAsync(tx, Subject(task), MessageTypes.TaskResult, task.TaskId, result);
@@ -367,8 +466,8 @@ public sealed class TaskExecutor(
     private async Task SetStatusAndReportAsync(LocalTask task, string status, IDbTransaction tx, TaskProgress progress)
     {
         await tx.Connection!.ExecuteAsync(
-            "UPDATE local_tasks SET status = @status, updated_at = @now WHERE task_id = @taskId",
-            new { status, now = Now(), taskId = task.TaskId },
+            "UPDATE local_tasks SET status = @status, updated_at = @now WHERE task_id = @taskId AND status <> @stopping",
+            new { status, now = Now(), taskId = task.TaskId, stopping = LocalTaskStatus.Stopping },
             tx);
         await outbox.EnqueueAsync(tx, Subject(task), MessageTypes.TaskProgress, task.TaskId, progress);
     }

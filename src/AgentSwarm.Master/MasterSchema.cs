@@ -121,5 +121,11 @@ internal static class MasterSchema
             """
             ALTER TABLE tasks ADD COLUMN model TEXT;
             """),
+        new(
+            18,
+            "stopping tasks",
+            """
+            ALTER TABLE tasks ADD COLUMN stop_pending INTEGER NOT NULL DEFAULT 0;
+            """),
     ];
 }

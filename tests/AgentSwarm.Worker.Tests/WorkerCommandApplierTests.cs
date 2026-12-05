@@ -2,13 +2,19 @@ using AgentSwarm.Contracts;
 using AgentSwarm.Messaging.Tests;
 using AgentSwarm.Worker.Execution;
 using Dapper;
+using AgentSwarm.Messaging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Worker.Tests;
 
 public sealed class WorkerCommandApplierTests
 {
-    private readonly WorkerCommandApplier _applier = new(TimeProvider.System, NullLogger<WorkerCommandApplier>.Instance);
+    private readonly WorkerCommandApplier _applier = new(
+        new Outbox("worker-1", TimeProvider.System),
+        Options.Create(new WorkerOptions { Id = "worker-1" }),
+        TimeProvider.System,
+        NullLogger<WorkerCommandApplier>.Instance);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -40,7 +46,66 @@ public sealed class WorkerCommandApplierTests
         Assert.Equal(LocalTaskStatus.Running, await StatusAsync(db));
     }
 
-    private async Task ApplyAsync<T>(TestDatabase db, string type, T payload)
+    [Fact]
+    public async Task Running_task_that_is_stopped_is_left_to_the_executor_to_cancel()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        await AssignAsync(db);
+        await SetStatusAsync(db, LocalTaskStatus.Running);
+
+        await ApplyAsync(db, MessageTypes.CancelTask, new CancelTask("t1"));
+
+        Assert.Equal(LocalTaskStatus.Stopping, await StatusAsync(db));
+        Assert.Empty(await OutboxAsync(db));
+    }
+
+    [Fact]
+    public async Task Pending_task_that_is_stopped_never_starts_but_keeps_what_it_was_to_work_on_and_says_so()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        await AssignAsync(db);
+        await ApplyAsync(db, MessageTypes.ContinueTask, new ContinueTask("t1", "Address the review."));
+        await SetStatusAsync(db, LocalTaskStatus.Finished);
+        await ApplyAsync(db, MessageTypes.ContinueTask, new ContinueTask("t1", "Address the review."));
+        Assert.Equal(LocalTaskStatus.Pending, await StatusAsync(db));
+
+        await ApplyAsync(db, MessageTypes.CancelTask, new CancelTask("t1"));
+
+        Assert.Equal(LocalTaskStatus.Finished, await StatusAsync(db));
+        var result = Assert.Single(await OutboxAsync(db)).PayloadAs<TaskResult>();
+        Assert.Equal(TaskOutcome.Cancelled, result.Outcome);
+
+        // Continued after the stop, the session gets the review and the request to go on.
+        await ApplyAsync(db, MessageTypes.ContinueTask, new ContinueTask("t1", "Go on."));
+        await using var connection = await db.Database.OpenAsync(Ct);
+        Assert.Equal("Address the review.\n\nGo on.", await connection.ExecuteScalarAsync<string>("SELECT next_message FROM local_tasks"));
+    }
+
+    [Fact]
+    public async Task Task_that_is_not_running_confirms_a_stop_so_that_the_master_is_not_left_waiting()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        await AssignAsync(db);
+        await SetStatusAsync(db, LocalTaskStatus.Finished);
+
+        await ApplyAsync(db, MessageTypes.CancelTask, new CancelTask("t1"));
+
+        Assert.Equal(LocalTaskStatus.Finished, await StatusAsync(db));
+        Assert.Equal(TaskOutcome.Cancelled, Assert.Single(await OutboxAsync(db)).PayloadAs<TaskResult>().Outcome);
+    }
+
+    private Task AssignAsync(TestDatabase db) =>
+        ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", ""));
+
+    private static async Task<List<Envelope>> OutboxAsync(TestDatabase db)
+    {
+        await using var connection = await db.Database.OpenAsync();
+        var bodies = await connection.QueryAsync<byte[]>("SELECT body FROM outbox ORDER BY rowid");
+        return bodies.Select(b => ProtocolJson.Deserialize<Envelope>(b)).ToList();
+    }
+
+    private async Task ApplyAsync<T>
+(TestDatabase db, string type, T payload)
     {
         await using var connection = await db.Database.OpenAsync(Ct);
         await using var transaction = await connection.BeginTransactionAsync(Ct);

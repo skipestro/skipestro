@@ -293,7 +293,79 @@ public sealed class TaskExecutorTests : IDisposable
     public void Hook_time_limit_reads_naturally(int seconds, string expected) =>
         Assert.Equal(expected, RepositoryHooks.Describe(TimeSpan.FromSeconds(seconds)));
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Stopped_run_ends_cancelled_pushes_nothing_and_keeps_the_working_copy(bool committedBefore)
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var runtime = new HangingRuntime(committedBefore);
+        var executor = Executor(db, runtime);
+        await InsertTaskAsync(db, "t1");
+        var run = executor.RunAsync(Task("t1"), Ct);
+        await runtime.Started.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        await SetStatusAsync(db, "t1", LocalTaskStatus.Stopping);
+        await executor.CancelStoppingAsync(Ct);
+        await run.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
+        Assert.Equal(TaskOutcome.Cancelled, result.Outcome);
+        Assert.Empty(result.Changes!);
+        Assert.Equal("s-1", result.SessionId);
+        Assert.Equal(LocalTaskStatus.Finished, await StatusAsync(db, "t1"));
+        Assert.Empty(_remote.Git("branch", "--list", "agent/t1"));
+        Assert.True(Directory.Exists(Path.Combine(_remote.WorkspaceRoot, "tasks", "t1")));
+    }
+
+    [Fact]
+    public async Task Stopped_run_goes_on_with_the_same_session_when_continued()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var hanging = new HangingRuntime(committed: true);
+        var executor = Executor(db, hanging);
+        await InsertTaskAsync(db, "t1");
+        var run = executor.RunAsync(Task("t1"), Ct);
+        await hanging.Started.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await SetStatusAsync(db, "t1", LocalTaskStatus.Stopping);
+        await executor.CancelStoppingAsync(Ct);
+        await run.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        var scripted = new ScriptedRuntime(Run.Committing());
+        await Executor(db, scripted).RunAsync(Task("t1", sessionId: "s-1", nextMessage: "Go on."), Ct);
+
+        Assert.Equal("s-1", scripted.Requests[0].ResumeSessionId);
+        var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
+        Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
+        Assert.Single(result.Changes!);
+        Assert.NotEmpty(_remote.Git("branch", "--list", "agent/t1"));
+    }
+
     public void Dispose() => _remote.Dispose();
+
+    /// <summary>A session that commits if asked to and then works until it is cancelled.</summary>
+    private sealed class HangingRuntime(bool committed) : IAgentRuntime
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async IAsyncEnumerable<AgentEvent> RunAsync(
+            AgentRunRequest request,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            yield return new AgentEvent(AgentEvent.SessionStarted, SessionId: "s-1");
+            if (committed)
+            {
+                await File.WriteAllTextAsync(Path.Combine(request.WorkingDirectory, "out.txt"), "work\n", cancellationToken);
+                TempGitRepository.Run(request.WorkingDirectory, "add", "--all");
+                TempGitRepository.Run(request.WorkingDirectory, "-c", "user.name=Agent", "-c", "user.email=agent@localhost", "commit", "--quiet", "-m", "feat: agent work");
+            }
+
+            Started.TrySetResult();
+            await System.Threading.Tasks.Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            yield break;
+        }
+    }
+
 
     /// <summary>Commits a provisioning hook to the remote branch, leaving that branch checked out.</summary>
     private void CommitHook(string branch, params string[] lines)

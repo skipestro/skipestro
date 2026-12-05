@@ -70,6 +70,9 @@ internal static class LocalTaskStatus
     public const string Pending = "Pending";
     public const string Running = "Running";
 
+    /// <summary>The master asked to stop the run; the executor is cancelling the session.</summary>
+    public const string Stopping = "Stopping";
+
     /// <summary>The run ended; the working copy is kept for a follow-up until the master releases it.</summary>
     public const string Finished = "Finished";
 

@@ -1,7 +1,9 @@
 using System.Data;
 using System.Text.Json;
 using AgentSwarm.Contracts;
+using AgentSwarm.Messaging;
 using Dapper;
+using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Worker.Execution;
 
@@ -9,7 +11,7 @@ namespace AgentSwarm.Worker.Execution;
 /// Applies commands from the master to the worker's database. Runs inside the inbox
 /// transaction; the <see cref="TaskExecutor"/> picks the stored tasks up.
 /// </summary>
-public sealed class WorkerCommandApplier(TimeProvider timeProvider, ILogger<WorkerCommandApplier> logger)
+public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> options, TimeProvider timeProvider, ILogger<WorkerCommandApplier> logger)
 {
     public async Task HandleAsync(Envelope envelope, IDbTransaction transaction, CancellationToken cancellationToken)
     {
@@ -27,9 +29,11 @@ public sealed class WorkerCommandApplier(TimeProvider timeProvider, ILogger<Work
             case MessageTypes.ReleaseTask:
                 await ReleaseAsync(envelope.PayloadAs<ReleaseTask>(), transaction);
                 break;
+            case MessageTypes.CancelTask:
+                await CancelAsync(envelope.PayloadAs<CancelTask>(), transaction);
+                break;
             default:
-                // Cancellation and answers come with later stages.
-                logger.LogWarning("Ignoring {Type} for task {TaskId}: not supported yet.", envelope.Type, envelope.CorrelationId);
+                logger.LogWarning("Ignoring {Type} for task {TaskId}: not supported.", envelope.Type, envelope.CorrelationId);
                 break;
         }
     }
@@ -75,7 +79,9 @@ public sealed class WorkerCommandApplier(TimeProvider timeProvider, ILogger<Work
     {
         var updated = await transaction.Connection!.ExecuteAsync(
             """
-            UPDATE local_tasks SET status = @pending, next_message = @Message, updated_at = @now
+            UPDATE local_tasks
+            SET status = @pending, updated_at = @now,
+                next_message = CASE WHEN next_message IS NULL THEN @Message ELSE next_message || char(10) || char(10) || @Message END
             WHERE task_id = @TaskId AND status = @finished
             """,
             new { command.TaskId, command.Message, pending = LocalTaskStatus.Pending, finished = LocalTaskStatus.Finished, now = Now() },
@@ -100,5 +106,54 @@ public sealed class WorkerCommandApplier(TimeProvider timeProvider, ILogger<Work
         }
     }
 
+    /// <summary>
+    /// Stops a task. A run is cancelled by the executor; a task that has not started keeps its working copy
+    /// (and a review it was to work in) and is finished. Either way the master is told the task is
+    /// cancelled, which tells it that nothing runs any more.
+    /// </summary>
+    private async Task CancelAsync(CancelTask command, IDbTransaction transaction)
+    {
+        var connection = transaction.Connection!;
+        var row = await connection.QuerySingleOrDefaultAsync<StateRow>(
+            "SELECT status AS Status, session_id AS SessionId FROM local_tasks WHERE task_id = @TaskId",
+            new { command.TaskId },
+            transaction);
+        if (row?.Status == LocalTaskStatus.Running)
+        {
+            // Whatever message the run was started with is spent.
+            await connection.ExecuteAsync(
+                "UPDATE local_tasks SET status = @stopping, next_message = NULL, updated_at = @now WHERE task_id = @TaskId",
+                new { command.TaskId, stopping = LocalTaskStatus.Stopping, now = Now() },
+                transaction);
+            return;
+        }
+
+        if (row?.Status == LocalTaskStatus.Stopping)
+        {
+            return;
+        }
+
+        if (row?.Status == LocalTaskStatus.Pending)
+        {
+            await connection.ExecuteAsync(
+                "UPDATE local_tasks SET status = @finished, updated_at = @now WHERE task_id = @TaskId",
+                new { command.TaskId, finished = LocalTaskStatus.Finished, now = Now() },
+                transaction);
+        }
+
+        await outbox.EnqueueAsync(
+            transaction,
+            Subjects.TaskEvents(options.Value.Id, command.TaskId),
+            MessageTypes.TaskResult,
+            command.TaskId,
+            new TaskResult(command.TaskId, TaskOutcome.Cancelled, [], row?.SessionId, Error: "The session was cancelled."));
+    }
+
     private string Now() => timeProvider.GetUtcNow().ToString("O");
+
+    private sealed class StateRow
+    {
+        public string Status { get; init; } = "";
+        public string? SessionId { get; init; }
+    }
 }

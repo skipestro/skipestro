@@ -65,7 +65,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timePro
             """
             UPDATE tasks
             SET status = CASE WHEN status IN @holding THEN @queued ELSE status END,
-                worker_id = NULL, session_id = NULL, updated_at = @now
+                worker_id = NULL, session_id = NULL, stop_pending = 0, updated_at = @now
             WHERE worker_id = @workerId
             """,
             new { holding = SwarmTaskStatus.HoldingSlot, queued = SwarmTaskStatus.Queued, workerId, now },

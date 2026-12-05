@@ -60,6 +60,11 @@ transaction.
 applies `TaskProgress` / `TaskResult` (ignoring events from a worker that does not own the task) and moves the task
 to `Running`, then `InReview` / `Failed` / `Cancelled`; a failed or cancelled result also sends `ReleaseTask`, so
 the worker drops that working copy and a retry starts afresh.
+`TaskControl` (`POST /tasks/{id}/stop|continue|requeue|cancel`, buttons on the task page) stops a queued, assigned or
+running task: it becomes `Stopped` at once and `CancelTask` goes to its worker, whose cancelled result (`stop_pending`
+until it arrives) says the run ended; the worker pushes nothing and keeps the working copy. Only then are Continue
+(`ContinueTask`; queued again if no session started), Back to the queue (`ReleaseTask`, `Queued`) and Cancel
+(`ReleaseTask`, `Cancelled`) possible.
 
 **Worker flow.** `WorkerCommandApplier` stores an assigned task in `local_tasks` (`Pending`). `TaskExecutor` picks
 pending tasks up to `Slots`, builds the working copy (`GitWorkspaceManager`: one bare clone per repository under

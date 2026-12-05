@@ -79,17 +79,28 @@ public sealed class WorkerEventApplier(Outbox outbox, TimeProvider timeProvider,
 
     private async Task ApplyResultAsync(Envelope envelope, TaskResult result, IDbTransaction transaction)
     {
+        var connection = transaction.Connection!;
+        var current = await connection.ExecuteScalarAsync<string>("SELECT status FROM tasks WHERE id = @id", new { id = envelope.CorrelationId }, transaction);
         var changes = result.Changes ?? [];
         var (status, error) = result.Outcome switch
         {
             TaskOutcome.Succeeded when changes.Count == 0 => (SwarmTaskStatus.Failed, "The agent finished without changing anything."),
             TaskOutcome.Succeeded => (SwarmTaskStatus.InReview, result.Error),
-            TaskOutcome.Cancelled => (SwarmTaskStatus.Cancelled, result.Error),
+
+            // The worker confirms a stop: the task stays stopped, with its working copy. A cancelled run of a
+            // task that is not being stopped is an end; in any other state it is a late echo of a stop.
+            TaskOutcome.Cancelled when current == SwarmTaskStatus.Stopped => (SwarmTaskStatus.Stopped, null),
+            TaskOutcome.Cancelled when current is SwarmTaskStatus.Assigned or SwarmTaskStatus.Running => (SwarmTaskStatus.Cancelled, result.Error),
+            TaskOutcome.Cancelled => (current ?? SwarmTaskStatus.Cancelled, null),
             _ => (SwarmTaskStatus.Failed, result.Error),
         };
 
-        var connection = transaction.Connection!;
         await InsertEventAsync(envelope, $"Result:{result.Outcome}", error, transaction);
+        if (result.Outcome == TaskOutcome.Cancelled && current is not (SwarmTaskStatus.Stopped or SwarmTaskStatus.Assigned or SwarmTaskStatus.Running))
+        {
+            return;
+        }
+
         foreach (var change in changes)
         {
             await connection.ExecuteAsync(
@@ -112,7 +123,7 @@ public sealed class WorkerEventApplier(Outbox outbox, TimeProvider timeProvider,
                 cost_usd = @cost,
                 input_tokens = COALESCE(input_tokens, 0) + COALESCE(@InputTokens, 0),
                 output_tokens = COALESCE(output_tokens, 0) + COALESCE(@OutputTokens, 0),
-                error = @error, updated_at = @now
+                error = @error, stop_pending = 0, updated_at = @now
             WHERE id = @id
             """,
             new

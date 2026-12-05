@@ -1,6 +1,7 @@
 @page "/ui/task/{Id}"
 @inherits LivePage
 @inject TaskStore Store
+@inject TaskControl Control
 
 <PageTitle>@(_task?.Title ?? "Task") · AgentSwarm</PageTitle>
 
@@ -19,6 +20,20 @@ else
         @if (_task.Status is SwarmTaskStatus.Failed or SwarmTaskStatus.Cancelled)
         {
             <text> · </text><button type="button" @onclick="RetryAsync">Start again</button>
+        }
+        @if (_task.Status is SwarmTaskStatus.Queued or SwarmTaskStatus.Assigned or SwarmTaskStatus.Running)
+        {
+            <text> · </text><button type="button" @onclick="StopAsync">Stop</button>
+        }
+        @if (_task.Status == SwarmTaskStatus.Stopped && _stopping)
+        {
+            <text> · </text><span class="muted">stopping…</span>
+        }
+        else if (_task.Status == SwarmTaskStatus.Stopped)
+        {
+            <text> · </text><button type="button" @onclick="ContinueAsync">Continue</button>
+            <text> </text><button type="button" @onclick="RequeueAsync">Back to the queue</button>
+            <text> </text><button type="button" @onclick="CancelAsync">Cancel</button>
         }
     </p>
     @if (_task.Status is SwarmTaskStatus.Failed or SwarmTaskStatus.Cancelled)
@@ -117,6 +132,7 @@ else
     private IReadOnlyList<TaskEventView> _events = [];
     private bool _loaded;
     private string _retryNote = "";
+    private bool _stopping;
 
     [Parameter]
     public string Id { get; set; } = "";
@@ -124,6 +140,7 @@ else
     protected override async Task LoadAsync(CancellationToken cancellationToken)
     {
         _task = await Store.GetAsync(Id, cancellationToken);
+        _stopping = _task is not null && await Control.IsStoppingAsync(Id, cancellationToken);
         if (_task is not null)
         {
             _repositories = await Store.GetRepositoriesAsync(Id, cancellationToken);
@@ -138,6 +155,20 @@ else
     {
         await Store.RetryAsync(Id, CancellationToken.None, _retryNote);
         _retryNote = "";
+        await LoadAsync(CancellationToken.None);
+    }
+
+    private Task StopAsync() => ControlAsync(Control.StopAsync);
+
+    private Task ContinueAsync() => ControlAsync(Control.ContinueAsync);
+
+    private Task RequeueAsync() => ControlAsync(Control.RequeueAsync);
+
+    private Task CancelAsync() => ControlAsync(Control.CancelAsync);
+
+    private async Task ControlAsync(Func<string, CancellationToken, Task<ControlOutcome>> action)
+    {
+        await action(Id, CancellationToken.None);
         await LoadAsync(CancellationToken.None);
     }
 }

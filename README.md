@@ -137,6 +137,21 @@ A task goes `Queued` → `Assigned` → `Running` → `InReview` → `Done` (or 
 of its working copy, the pushed branch and commit per repository, the model (null for the default), the session id,
 turns, tokens, cost and the recorded events. `model` is optional, as for issues.
 
+### Stopping a task
+
+A queued, assigned or running task can be stopped with the **Stop** button on its page or
+`curl -X POST http://localhost:5080/tasks/<id>/stop`, without stopping the worker service and the other tasks on it.
+The worker cancels the session and pushes nothing: what the agent committed in that run stays in the worker's working
+copy. The task is `Stopped` (shown as stopping until the worker confirms), holds no slot and waits on its worker with
+no time limit; its issue is told. A stopped task has three ways out, each a button on its page:
+
+- **Continue** (`POST /tasks/<id>/continue`) carries on in the same session on the same worker, with the working copy
+  as it was left; a task stopped before its session started is queued again.
+- **Back to the queue** (`POST /tasks/<id>/requeue`) drops the working copy and the session, unpushed commits included,
+  and plans the task anew on any worker; what earlier runs pushed stays, and an open pull request stays open.
+- **Cancel** (`POST /tasks/<id>/cancel`) drops the working copy; the task stays `Cancelled` until it is started again
+  with retry.
+
 ### Workspaces
 
 Repositories worked on together form a workspace: a root repository holding what they share (agent instructions,

@@ -127,6 +127,12 @@ stateDiagram-v2
     Running --> Queued: re-planned by hand, or unknown to its worker on reconnect
     InReview --> Queued: PR rejected with a comment
     InReview --> Done: merged
+    Queued --> Stopped: stopped by hand
+    Assigned --> Stopped: stopped by hand
+    Running --> Stopped: stopped by hand
+    Stopped --> Running: continued, same session
+    Stopped --> Queued: back to the queue
+    Stopped --> Cancelled: cancelled
     Queued --> Failed: out of attempts
     Failed --> Queued: started again by hand
     Done --> [*]
@@ -135,6 +141,12 @@ stateDiagram-v2
 ```
 
 Any state before *Done* can also move to *Cancelled* from the web UI; it is left out of the drawing.
+
+**Stopped.** A person can stop a queued, assigned or running task (a **Stop** button on its page, `POST /tasks/{id}/stop`), like the stop button of Claude's own UI; a session that runs away no longer needs the worker service stopped, which stops every task on it. The master sends `CancelTask`, the worker cancels the run (the sidecar is asked to cancel and killed after the grace period) and **pushes nothing**: commits made in this run stay in the worker's working copy. The task is *Stopped*: its working copy and session wait on the same worker with no time limit, as for a task in review, and it holds no slot. The issue is told by a comment. A task that was only queued has no working copy and is stopped on the master alone. The worker answers `CancelTask` with a cancelled result, which tells the master the run really ended; until then the page shows the task as stopping and offers nothing, so that no later command overtakes the cancellation. A stopped task has three ways out, each a button on its page and an API route:
+
+- **Continue** (`POST /tasks/{id}/continue`): the same session on the same worker carries on with the working copy as it was left (`ContinueTask` with a message saying it was stopped and should go on). A task stopped before its session started is simply queued again.
+- **Back to the queue** (`POST /tasks/{id}/requeue`): the worker drops the working copy and the session, unpushed commits included (`ReleaseTask`), and the task is planned anew on any worker. What earlier runs pushed stays: the new session starts from the task branch on the forge, and an open pull request stays open, as when a removed worker's task is re-planned.
+- **Cancel** (`POST /tasks/{id}/cancel`): the worker drops the working copy and the task stays *Cancelled* until a person starts it again (retry), deletes it, or its issue is closed.
 
 **Assignment is persistent.** A task stays assigned to its worker until it ends or a human takes it away; nothing expires on its own. A worker that drops off the network for a while picks its tasks up where it left them, instead of the swarm starting them again elsewhere.
 
@@ -251,8 +263,7 @@ The MVP is built in seven stages, each ending in something that runs end to end;
     - Sidecar runs one Agent SDK session in a git worktree; events stored in SQLite.
     - Tasks are entered by hand through a minimal API.
     - *Exit:* a hand-written task produces a branch with commits, and its events and cost are visible.
-    - *Status:* implemented; see the README for how to run it. Not yet covered: the worker ignores `CancelTask`,
-      and a failed task is not retried.
+    - *Status:* implemented; see the README for how to run it. Not yet covered: a failed task is not retried.
 2. **Forgejo and the web UI.**
     - `ITaskSource` for Forgejo issues: polling, Definition of Ready by assignment to the master's forge user, comment write-back.
     - Repository catalog in the master's configuration, the forge chosen per repository; the worker keeps a cached clone per repository, filled from the catalog's URL, fetches before a task and pushes the task branch after it.
@@ -264,7 +275,7 @@ The MVP is built in seven stages, each ending in something that runs end to end;
     - Task source and forge tests run against a real Forgejo (latest release, pinned tag) in a container; the master's logic is tested with in-memory fakes.
     - Web UI in the master: Blazor with interactive server rendering, updated live over its SignalR connection: tasks, sessions, their events and costs, workers; its one action starts a failed or cancelled task again, with an optional note for the agent. No authentication; the master listens on localhost only.
     - *Exit:* a Forgejo issue assigned to the bot becomes a pull request and the issue is told it waits for review with no manual step, and a review asking for changes is worked into the same pull request by the same session; checked end to end against a Forgejo container.
-    - *Status:* implemented; see the README for the Forgejo, bot and deploy-key setup. The web UI lives under `/ui` and refreshes each open page from the database once a second over its SignalR connection rather than pushing events. Not yet covered: the worker still ignores `CancelTask`, and a removed worker's working copies are left on its disk.
+    - *Status:* implemented; see the README for the Forgejo, bot and deploy-key setup. The web UI lives under `/ui` and refreshes each open page from the database once a second over its SignalR connection rather than pushing events. A running task can be stopped from its page and then continued, queued again or cancelled (see *Stopped* above). Not yet covered: a removed worker's working copies are left on its disk.
 3. **Workspaces.**
     - Workspaces in the catalog: root repository (on the forge), members and their paths, default members, test dependencies between members; a home workspace per repository for its own issues.
     - Working copy built from worktrees: the root plus the members the task needs, with the members their tests depend on; the prompt lists what is present and what is not.

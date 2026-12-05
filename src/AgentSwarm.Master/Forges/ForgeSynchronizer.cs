@@ -37,6 +37,7 @@ public sealed class ForgeSynchronizer(
         public const string Failed = "failed";
         public const string Done = "done";
         public const string Cancelled = "cancelled";
+        public const string Stopped = "stopped";
     }
 
     /// <summary>
@@ -462,6 +463,7 @@ public sealed class ForgeSynchronizer(
         SwarmTaskStatus.Failed => Reported.Failed,
         SwarmTaskStatus.Done => Reported.Done,
         SwarmTaskStatus.Cancelled => Reported.Cancelled,
+        SwarmTaskStatus.Stopped => Reported.Stopped,
         _ when row.Reported is Reported.Review or Reported.Rework => Reported.Rework,
         _ => Reported.InProgress,
     };
@@ -473,6 +475,8 @@ public sealed class ForgeSynchronizer(
         Reported.Failed => $"The agent could not finish this: {row.Error}",
         Reported.InProgress when row.Reported is null => $"Taken by AgentSwarm as task `{row.TaskId}`.",
         Reported.Cancelled => $"The task is cancelled. {row.Error}".Trim(),
+        Reported.Stopped => "The task was stopped by a person; its work waits on the worker until it is continued, queued again or cancelled.",
+        Reported.InProgress when row.Reported == Reported.Stopped => "The task goes on.",
         _ => null,
     };
 

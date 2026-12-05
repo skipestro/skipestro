@@ -15,6 +15,7 @@ public sealed class MasterTests : IAsyncLifetime
 {
     private TestDatabase _db = null!;
     private TaskStore _tasks = null!;
+    private TaskControl _control = null!;
     private WorkerRegistry _registry = null!;
     private Scheduler _scheduler = null!;
     private InboxProcessor _inbox = null!;
@@ -26,6 +27,7 @@ public sealed class MasterTests : IAsyncLifetime
         _db = await TestDatabase.CreateAsync([.. MasterSchema.Migrations]);
         var outbox = new Outbox("master", TimeProvider.System);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
+        _control = new TaskControl(_db.Database, outbox, TimeProvider.System);
         _registry = new WorkerRegistry(_db.Database, TimeProvider.System);
         var options = Options.Create(_options = new MasterOptions
         {
@@ -226,7 +228,206 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.Empty(await _tasks.GetEventsAsync(task.Id, Ct));
     }
 
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    [Fact]
+    public async Task Queued_task_is_stopped_on_the_master_alone_and_continued_by_queueing_it_again()
+    {
+        var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
+
+        Assert.Equal(ControlOutcome.Done, await _control.StopAsync(task.Id, Ct));
+
+        Assert.Equal(SwarmTaskStatus.Stopped, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+        Assert.Empty(await OutboxAsync());
+        Assert.False(await _control.IsStoppingAsync(task.Id, Ct));
+
+        // Stopped, it is not assigned however many workers wait.
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, 1, ["app"], AgentAuth.ApiKey), Ct);
+        Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
+
+        Assert.Equal(ControlOutcome.Done, await _control.ContinueAsync(task.Id, Ct));
+        Assert.Equal(SwarmTaskStatus.Queued, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+        Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Running_task_is_stopped_by_telling_its_worker_and_keeps_its_working_copy()
+    {
+        var task = await RunningTaskAsync();
+
+        Assert.Equal(ControlOutcome.Done, await _control.StopAsync(task.Id, Ct));
+
+        var cancel = Assert.Single(await OutboxAsync(), c => c.Envelope.Type == MessageTypes.CancelTask);
+        Assert.Equal(Subjects.WorkerCommands("w1"), cancel.Subject);
+        Assert.Equal(task.Id, cancel.Envelope.PayloadAs<CancelTask>().TaskId);
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal(SwarmTaskStatus.Stopped, view.Status);
+        Assert.Equal("w1", view.WorkerId);
+        Assert.Equal("s-1", view.SessionId);
+
+        // It holds no slot: another task is taken at once.
+        var other = await _tasks.CreateAsync("app", "Other", "", Ct);
+        Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
+        Assert.Equal(SwarmTaskStatus.Assigned, (await _tasks.GetAsync(other.Id, Ct))!.Status);
+
+        // Until the worker says the run ended, nothing more is done with the task.
+        Assert.True(await _control.IsStoppingAsync(task.Id, Ct));
+        Assert.Equal(ControlOutcome.StillStopping, await _control.ContinueAsync(task.Id, Ct));
+        Assert.Equal(ControlOutcome.StillStopping, await _control.RequeueAsync(task.Id, Ct));
+        Assert.Equal(ControlOutcome.StillStopping, await _control.CancelAsync(task.Id, Ct));
+
+        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1", 2, 0.5m, Error: "The session was cancelled."));
+
+        view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal(SwarmTaskStatus.Stopped, view.Status);
+        Assert.Null(view.Error);
+        Assert.Equal(0.5m, view.CostUsd);
+        Assert.False(await _control.IsStoppingAsync(task.Id, Ct));
+        Assert.DoesNotContain(await OutboxAsync(), c => c.Envelope.Type == MessageTypes.ReleaseTask);
+    }
+
+    [Fact]
+    public async Task Stopped_task_is_continued_in_its_own_session_on_its_worker()
+    {
+        var task = await StoppedTaskAsync();
+
+        Assert.Equal(ControlOutcome.Done, await _control.ContinueAsync(task.Id, Ct));
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal(SwarmTaskStatus.Assigned, view.Status);
+        Assert.Equal("w1", view.WorkerId);
+        var proceed = (await OutboxAsync()).Last();
+        Assert.Equal(Subjects.WorkerCommands("w1"), proceed.Subject);
+        Assert.Equal(MessageTypes.ContinueTask, proceed.Envelope.Type);
+        Assert.Equal(TaskControl.ContinueMessage, proceed.Envelope.PayloadAs<ContinueTask>().Message);
+    }
+
+    [Fact]
+    public async Task Stopped_task_goes_back_to_the_queue_with_its_working_copy_dropped_and_its_pushes_kept()
+    {
+        var task = await RunningTaskAsync();
+        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/x", "abc123")], "s-1"));
+        await ReviewReworkAsync(task.Id);
+        await _control.StopAsync(task.Id, Ct);
+        await ApplyAsync("w1", task.Id, 4, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1"));
+
+        Assert.Equal(ControlOutcome.Done, await _control.RequeueAsync(task.Id, Ct));
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal(SwarmTaskStatus.Queued, view.Status);
+        Assert.Null(view.WorkerId);
+        Assert.Null(view.SessionId);
+        Assert.Equal("abc123", Assert.Single(await _tasks.GetChangesAsync(task.Id, Ct)).CommitSha);
+        var release = (await OutboxAsync()).Last();
+        Assert.Equal((Subjects.WorkerCommands("w1"), MessageTypes.ReleaseTask), (release.Subject, release.Envelope.Type));
+
+        // Planned anew, on any worker.
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, 1, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RemoveAsync("w1", Ct);
+        Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
+        Assert.Equal("w2", (await _tasks.GetAsync(task.Id, Ct))!.WorkerId);
+    }
+
+    [Fact]
+    public async Task Stopped_task_is_cancelled_with_its_working_copy_dropped_until_a_person_starts_it_again()
+    {
+        var task = await StoppedTaskAsync();
+
+        Assert.Equal(ControlOutcome.Done, await _control.CancelAsync(task.Id, Ct));
+
+        Assert.Equal(SwarmTaskStatus.Cancelled, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+        Assert.Equal(MessageTypes.ReleaseTask, (await OutboxAsync()).Last().Envelope.Type);
+        Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
+        Assert.Equal(RetryOutcome.Queued, await _tasks.RetryAsync(task.Id, Ct));
+    }
+
+    [Fact]
+    public async Task Task_stopped_before_its_session_started_is_queued_again_by_continuing_it()
+    {
+        var task = await AssignedTaskAsync();
+        Assert.Equal(ControlOutcome.Done, await _control.StopAsync(task.Id, Ct));
+        Assert.Equal(MessageTypes.CancelTask, (await OutboxAsync()).Last().Envelope.Type);
+        await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Cancelled));
+
+        Assert.Equal(ControlOutcome.Done, await _control.ContinueAsync(task.Id, Ct));
+
+        Assert.Equal(SwarmTaskStatus.Queued, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+        Assert.Equal(MessageTypes.ReleaseTask, (await OutboxAsync()).Last().Envelope.Type);
+        Assert.DoesNotContain(await OutboxAsync(), c => c.Envelope.Type == MessageTypes.ContinueTask);
+    }
+
+    [Fact]
+    public async Task Task_stopped_while_a_review_is_worked_in_is_continued_in_its_session()
+    {
+        var task = await RunningTaskAsync();
+        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/x", "abc123")], "s-1"));
+        await ReviewReworkAsync(task.Id);
+        await ApplyAsync("w1", task.Id, 4, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.ToolUse, "Edit"));
+
+        Assert.Equal(ControlOutcome.Done, await _control.StopAsync(task.Id, Ct));
+        await ApplyAsync("w1", task.Id, 5, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1"));
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal(SwarmTaskStatus.Stopped, view.Status);
+        Assert.Equal("abc123", Assert.Single(await _tasks.GetChangesAsync(task.Id, Ct)).CommitSha);
+        Assert.Equal(ControlOutcome.Done, await _control.ContinueAsync(task.Id, Ct));
+        Assert.Equal(MessageTypes.ContinueTask, (await OutboxAsync()).Last().Envelope.Type);
+    }
+
+    [Fact]
+    public async Task Result_that_comes_in_before_the_stop_is_taken_in_and_the_late_echo_of_the_stop_is_ignored()
+    {
+        var task = await RunningTaskAsync();
+        await _control.StopAsync(task.Id, Ct);
+
+        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/x", "abc123")], "s-1"));
+        Assert.Equal(SwarmTaskStatus.InReview, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+        Assert.False(await _control.IsStoppingAsync(task.Id, Ct));
+
+        await ApplyAsync("w1", task.Id, 4, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1"));
+
+        Assert.Equal(SwarmTaskStatus.InReview, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+        Assert.DoesNotContain(await OutboxAsync(), c => c.Envelope.Type == MessageTypes.ReleaseTask);
+    }
+
+    [Fact]
+    public async Task Stop_and_the_ways_out_of_it_apply_only_in_their_states()
+    {
+        var task = await RunningTaskAsync();
+        Assert.Equal(ControlOutcome.WrongState, await _control.ContinueAsync(task.Id, Ct));
+        Assert.Equal(ControlOutcome.WrongState, await _control.RequeueAsync(task.Id, Ct));
+        Assert.Equal(ControlOutcome.WrongState, await _control.CancelAsync(task.Id, Ct));
+
+        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/x", "abc123")], "s-1"));
+        Assert.Equal(ControlOutcome.WrongState, await _control.StopAsync(task.Id, Ct));
+
+        await _control.StopAsync((await StoppedTaskAsync()).Id, Ct);
+        Assert.Equal(ControlOutcome.NotFound, await _control.StopAsync("nobody", Ct));
+    }
+
+    private async Task<TaskView> RunningTaskAsync()
+    {
+        var task = await AssignedTaskAsync();
+        await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.Started));
+        await ApplyAsync("w1", task.Id, 2, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.SessionStarted, SessionId: "s-1"));
+        return task;
+    }
+
+    private async Task<TaskView> StoppedTaskAsync()
+    {
+        var task = await RunningTaskAsync();
+        await _control.StopAsync(task.Id, Ct);
+        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1"));
+        return task;
+    }
+
+    // As the forge synchronizer does when a review asks for changes.
+    private async Task ReviewReworkAsync(string taskId)
+    {
+        await using var connection = await _db.Database.OpenAsync(Ct);
+        await connection.ExecuteAsync("UPDATE tasks SET status = @assigned WHERE id = @taskId", new { assigned = SwarmTaskStatus.Assigned, taskId });
+    }
+
+    private static CancellationToken Ct =>
+ TestContext.Current.CancellationToken;
 
     private async Task<TaskView> AssignedTaskAsync()
     {

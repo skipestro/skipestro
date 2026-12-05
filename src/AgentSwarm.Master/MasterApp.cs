@@ -62,6 +62,7 @@ public static class MasterApp
 
         builder.Services.AddSwarmMessaging(options.NodeId, options.DatabasePath, options.NatsUrl, MasterSchema.Migrations);
         builder.Services.AddSingleton<TaskStore>();
+        builder.Services.AddSingleton<TaskControl>();
         builder.Services.AddSingleton<Scheduler>();
         builder.Services.AddSingleton<WorkerEventApplier>();
         builder.Services.AddSingleton<WorkerRegistry>();
@@ -149,5 +150,23 @@ public static class MasterApp
             RetryOutcome.NotFound => Results.NotFound(),
             _ => Results.Conflict(new { error = "Only a failed or cancelled task can be started again." }),
         });
+
+        // Stops a queued, assigned or running task; a stopped task is then continued, queued again or cancelled.
+        MapControl(tasks, "stop", (control, id, ct) => control.StopAsync(id, ct));
+        MapControl(tasks, "continue", (control, id, ct) => control.ContinueAsync(id, ct));
+        MapControl(tasks, "requeue", (control, id, ct) => control.RequeueAsync(id, ct));
+        MapControl(tasks, "cancel", (control, id, ct) => control.CancelAsync(id, ct));
     }
+
+    private static void MapControl(
+        RouteGroupBuilder tasks,
+        string action,
+        Func<TaskControl, string, CancellationToken, Task<ControlOutcome>> run) =>
+        tasks.MapPost("/{id}/" + action, async (string id, TaskControl control, TaskStore store, CancellationToken ct) => await run(control, id, ct) switch
+        {
+            ControlOutcome.Done => Results.Ok(await store.GetAsync(id, ct)),
+            ControlOutcome.NotFound => Results.NotFound(),
+            ControlOutcome.StillStopping => Results.Conflict(new { error = "The worker has not confirmed the stop yet." }),
+            _ => Results.Conflict(new { error = $"The task is not in a state to {action}." }),
+        });
 }
