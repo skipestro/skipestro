@@ -86,8 +86,42 @@ public sealed class MasterTests : IAsyncLifetime
 
         var workers = (await _registry.ListAsync(Ct)).ToDictionary(w => w.Id);
 
-        Assert.Equal(new WorkerTaskView(task.Id, "First"), workers["w1"].CurrentTask);
+        var current = workers["w1"].CurrentTask!;
+        Assert.Equal((task.Id, "First", SwarmTaskStatus.Assigned), (current.Id, current.Title, current.Status));
+        Assert.NotNull(current.TakenAt);
+        Assert.Equal((TaskEvents.Assigned, "w1"), (current.LastEvent!.Kind, current.LastEvent.Summary));
+        Assert.Equal(WorkerState.Starting, workers["w1"].State);
         Assert.Null(workers["w2"].CurrentTask);
+        Assert.Equal(WorkerState.Idle, workers["w2"].State);
+    }
+
+    [Fact]
+    public async Task Worker_list_shows_the_latest_event_of_the_running_task_and_the_tasks_a_worker_holds()
+    {
+        var stopped = await StoppedTaskAsync();
+        var inReview = await _tasks.CreateAsync("app", "Reviewed", "", Ct);
+        await _scheduler.AssignQueuedAsync(Ct);
+        await ApplyAsync("w1", inReview.Id, 1, MessageTypes.TaskResult, new TaskResult(inReview.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/r", "abc")], "s-2"));
+        var running = await _tasks.CreateAsync("app", "Running", "", Ct);
+        await _scheduler.AssignQueuedAsync(Ct);
+        await ApplyAsync("w1", running.Id, 1, MessageTypes.TaskProgress, new TaskProgress(running.Id, ProgressKind.Started));
+        await ApplyAsync("w1", running.Id, 2, MessageTypes.TaskProgress, new TaskProgress(running.Id, ProgressKind.ToolUse, Summary: "Bash"));
+
+        var worker = Assert.Single(await _registry.ListAsync(Ct));
+
+        Assert.Equal(WorkerState.Busy, worker.State);
+        Assert.Equal(running.Id, worker.CurrentTask!.Id);
+        Assert.Equal((TaskEvents.ToolUse, "Bash"), (worker.CurrentTask.LastEvent!.Kind, worker.CurrentTask.LastEvent.Summary));
+        Assert.Equal((1, 1), (worker.TasksInReview, worker.TasksStopped));
+        Assert.NotEqual(stopped.Id, worker.CurrentTask.Id);
+    }
+
+    [Fact]
+    public async Task Worker_that_cannot_sign_in_to_claude_shows_as_such_while_idle()
+    {
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.None), Ct);
+
+        Assert.Equal(WorkerState.NoClaude, Assert.Single(await _registry.ListAsync(Ct)).State);
     }
 
     [Fact]

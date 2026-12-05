@@ -68,40 +68,119 @@ public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timePro
         return removed > 0;
     }
 
+    /// <summary>
+    /// The registered workers, by id, each with the task it runs, that task's latest event and the tasks it still
+    /// holds the working copies of.
+    /// </summary>
     public async Task<IReadOnlyList<WorkerView>> ListAsync(CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
-        var rows = await connection.QueryAsync<(string Id, string Repositories, string AgentAuth, string RegisteredAt, string? TaskId, string? TaskTitle)>(
+        var rows = await connection.QueryAsync<WorkerRow>(
             """
-            SELECT w.id, w.repositories, w.agent_auth, w.registered_at, t.id, t.title
+            SELECT w.id AS Id, w.repositories AS Repositories, w.agent_auth AS AgentAuth, w.registered_at AS RegisteredAt,
+                   t.id AS TaskId, t.title AS TaskTitle, t.status AS TaskStatus,
+                   (SELECT occurred_at FROM task_events
+                    WHERE task_id = t.id AND kind IN @takenUp ORDER BY id DESC LIMIT 1) AS TaskTakenAt,
+                   e.id AS EventId, e.kind AS EventKind, e.summary AS EventSummary, e.occurred_at AS EventAt,
+                   (SELECT COUNT(*) FROM tasks WHERE worker_id = w.id AND status = @inReview) AS InReview,
+                   (SELECT COUNT(*) FROM tasks WHERE worker_id = w.id AND status = @stopped) AS Stopped
             FROM workers w
             LEFT JOIN tasks t ON t.id = (SELECT id FROM tasks
                                          WHERE worker_id = w.id AND status IN @occupying
                                          ORDER BY updated_at DESC LIMIT 1)
+            LEFT JOIN task_events e ON e.id = (SELECT MAX(id) FROM task_events WHERE task_id = t.id)
             ORDER BY w.id
             """,
-            new { occupying = SwarmTaskStatus.OccupyingWorker });
+            new
+            {
+                occupying = SwarmTaskStatus.OccupyingWorker,
+                takenUp = TakenUp,
+                inReview = SwarmTaskStatus.InReview,
+                stopped = SwarmTaskStatus.Stopped,
+            });
         return rows
             .Select(r => new WorkerView(
                 r.Id,
                 JsonSerializer.Deserialize<List<string>>(r.Repositories) ?? [],
                 Enum.TryParse<AgentAuth>(r.AgentAuth, out var auth) ? auth : AgentAuth.None,
-                DateTimeOffset.Parse(r.RegisteredAt, System.Globalization.CultureInfo.InvariantCulture),
-                r.TaskId is null ? null : new WorkerTaskView(r.TaskId, r.TaskTitle ?? "")))
+                Parse(r.RegisteredAt),
+                r.TaskId is null
+                    ? null
+                    : new WorkerTaskView(
+                        r.TaskId,
+                        r.TaskTitle ?? "",
+                        r.TaskStatus ?? "",
+                        r.TaskTakenAt is null ? null : Parse(r.TaskTakenAt),
+                        r.EventId is null ? null : new TaskEventView(r.EventId.Value, r.EventKind ?? "", r.EventSummary, Parse(r.EventAt!))),
+                (int)r.InReview,
+                (int)r.Stopped))
             .ToList();
     }
+
+    /// <summary>Events after which a worker has the task: the scheduler gave it, or sent it back to its session.</summary>
+    private static readonly string[] TakenUp = [TaskEvents.Assigned, TaskEvents.Continued, TaskEvents.ReviewRequested];
+
+    private static DateTimeOffset Parse(string time) => DateTimeOffset.Parse(time, System.Globalization.CultureInfo.InvariantCulture);
+
+    private sealed class WorkerRow
+    {
+        public string Id { get; init; } = "";
+        public string Repositories { get; init; } = "";
+        public string AgentAuth { get; init; } = "";
+        public string RegisteredAt { get; init; } = "";
+        public string? TaskId { get; init; }
+        public string? TaskTitle { get; init; }
+        public string? TaskStatus { get; init; }
+        public string? TaskTakenAt { get; init; }
+        public long? EventId { get; init; }
+        public string? EventKind { get; init; }
+        public string? EventSummary { get; init; }
+        public string? EventAt { get; init; }
+        public long InReview { get; init; }
+        public long Stopped { get; init; }
+    }
+}
+
+/// <summary>What a worker is doing, as the dashboard shows it.</summary>
+public enum WorkerState
+{
+    /// <summary>No task, and ready for one.</summary>
+    Idle,
+
+    /// <summary>Given a task whose session has not started yet.</summary>
+    Starting,
+
+    /// <summary>Running a task.</summary>
+    Busy,
+
+    /// <summary>No task and no way to sign in to Claude, so it gets none.</summary>
+    NoClaude,
 }
 
 /// <summary>
 /// A registered worker with the task it runs, if any; one whose agent has no way to sign in to Claude is
-/// given no tasks.
+/// given no tasks. Its tasks in review or stopped are not running but keep their working copies, and their
+/// sessions, on it.
 /// </summary>
 public sealed record WorkerView(
     string Id,
     IReadOnlyList<string> Repositories,
     AgentAuth AgentAuth,
     DateTimeOffset RegisteredAt,
-    WorkerTaskView? CurrentTask);
+    WorkerTaskView? CurrentTask,
+    int TasksInReview,
+    int TasksStopped)
+{
+    public WorkerState State => CurrentTask?.Status switch
+    {
+        SwarmTaskStatus.Running => WorkerState.Busy,
+        SwarmTaskStatus.Assigned => WorkerState.Starting,
+        _ when AgentAuth == AgentAuth.None => WorkerState.NoClaude,
+        _ => WorkerState.Idle,
+    };
+}
 
-/// <summary>The task a worker is given or runs.</summary>
-public sealed record WorkerTaskView(string Id, string Title);
+/// <summary>
+/// The task a worker is given or runs: when the worker got it (for this run), and its latest event.
+/// </summary>
+public sealed record WorkerTaskView(string Id, string Title, string Status, DateTimeOffset? TakenAt, TaskEventView? LastEvent);

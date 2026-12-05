@@ -1,6 +1,7 @@
 using System.Globalization;
 using AgentSwarm.Contracts;
 using AgentSwarm.Master.Tasks;
+using AgentSwarm.Master.Workers;
 using Microsoft.FluentUI.AspNetCore.Components;
 
 namespace AgentSwarm.Master.Components;
@@ -50,6 +51,21 @@ internal static class Format
         Contracts.AgentAuth.SubscriptionToken => "subscription token",
         Contracts.AgentAuth.SubscriptionLogin => "subscription login",
         _ => "none: gets no tasks",
+    };
+
+    /// <summary>A worker's state as words.</summary>
+    public static string WorkerStateText(WorkerState state) => state switch
+    {
+        WorkerState.NoClaude => "No Claude",
+        _ => state.ToString(),
+    };
+
+    /// <summary>The badge colour of a worker's state.</summary>
+    public static BadgeColor WorkerStateColor(WorkerState state) => state switch
+    {
+        WorkerState.Busy or WorkerState.Starting => BadgeColor.Brand,
+        WorkerState.NoClaude => BadgeColor.Warning,
+        _ => BadgeColor.Informative,
     };
 
     /// <summary>An event's kind as words: <c>ReviewRequested</c> → <c>Review requested</c>, <c>Result:Failed</c> → <c>Result: Failed</c>.</summary>

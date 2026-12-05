@@ -1,0 +1,40 @@
+@page "/ui"
+@inherits LivePage
+@inject WorkerRegistry Registry
+
+<PageTitle>Dashboard · AgentSwarm</PageTitle>
+
+<h1>Dashboard</h1>
+
+@if (_workers is null)
+{
+    <FluentProgressBar />
+}
+else if (_workers.Count == 0)
+{
+    <p class="muted">No worker has registered.</p>
+}
+else
+{
+    @if (_workers.Count(w => w.AgentAuth == AgentAuth.None) is var unsigned and > 0)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Warning" AllowDismiss="false" Class="page-message">
+            @(unsigned == 1 ? "One worker gets" : $"{unsigned} workers get") no tasks: it has no way to sign in to Claude.
+            Install it again with an API key or a subscription token.
+        </FluentMessageBar>
+    }
+
+    <div class="worker-cards">
+        @foreach (var worker in _workers)
+        {
+            <WorkerCard @key="worker.Id" Worker="worker" />
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<WorkerView>? _workers;
+
+    protected override async Task LoadAsync(CancellationToken cancellationToken) =>
+        _workers = await Registry.ListAsync(cancellationToken);
+}

@@ -1,0 +1,57 @@
+@inject TimeProvider Clock
+
+@* A worker on the dashboard: what it does now, and what it reported last. *@
+<FluentCard Class="worker-card">
+    <header class="worker-head">
+        <FluentIcon Value="@(new Icons.Regular.Size20.Server())" />
+        <strong class="worker-name">@Worker.Id</strong>
+        <FluentBadge Color="@Format.WorkerStateColor(Worker.State)" Appearance="BadgeAppearance.Tint" Shape="BadgeShape.Rounded">@Format.WorkerStateText(Worker.State)</FluentBadge>
+    </header>
+
+    @if (Worker.CurrentTask is { } task)
+    {
+        <div class="worker-task">
+            <a href="ui/task/@task.Id" class="task-link">@task.Title</a>
+            @if (task.TakenAt is { } taken)
+            {
+                <span class="muted" title="@Format.Time(taken)">· for @Format.Duration(Clock.GetUtcNow() - taken)</span>
+            }
+        </div>
+        @if (task.LastEvent is { } last)
+        {
+            <div class="worker-event">
+                <span class="muted" title="@Format.Time(last.OccurredAt)">@Format.Ago(last.OccurredAt, Clock.GetUtcNow())</span>
+                <strong>@Format.EventKind(last.Kind)</strong>
+                @if (!string.IsNullOrEmpty(last.Summary))
+                {
+                    <div class="worker-event-text" title="@last.Summary">@last.Summary</div>
+                }
+            </div>
+        }
+    }
+    else
+    {
+        <p class="muted worker-task">No task.</p>
+    }
+
+    <footer class="worker-facts muted">
+        <span>@string.Join(", ", Worker.Repositories)</span>
+        <span>Claude: @Format.AgentAuth(Worker.AgentAuth)</span>
+        @if (Worker.TasksInReview + Worker.TasksStopped > 0)
+        {
+            <span>Holds @Holds()</span>
+        }
+        <span title="@Format.Time(Worker.RegisteredAt)">Registered @Format.Ago(Worker.RegisteredAt, Clock.GetUtcNow())</span>
+    </footer>
+</FluentCard>
+
+@code {
+    [Parameter, EditorRequired]
+    public WorkerView Worker { get; set; } = null!;
+
+    private string Holds() => string.Join(", ", new[]
+    {
+        Worker.TasksInReview > 0 ? $"{Worker.TasksInReview} in review" : null,
+        Worker.TasksStopped > 0 ? $"{Worker.TasksStopped} stopped" : null,
+    }.OfType<string>());
+}

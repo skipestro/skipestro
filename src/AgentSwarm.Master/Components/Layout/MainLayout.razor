@@ -11,9 +11,9 @@
     <FluentLayoutItem Area="LayoutArea.Navigation">
         <FluentNav Id="main-menu" Width="200px" UseIcons="true">
             <FluentNavItem Href="ui" Match="NavLinkMatch.All"
+                           IconRest="@(new Icons.Regular.Size20.Board())" IconActive="@(new Icons.Filled.Size20.Board())">Dashboard</FluentNavItem>
+            <FluentNavItem Href="ui/tasks" Match="NavLinkMatch.Prefix"
                            IconRest="@(new Icons.Regular.Size20.TaskListLtr())" IconActive="@(new Icons.Filled.Size20.TaskListLtr())">Tasks</FluentNavItem>
-            <FluentNavItem Href="ui/workers" Match="NavLinkMatch.Prefix"
-                           IconRest="@(new Icons.Regular.Size20.Server())" IconActive="@(new Icons.Filled.Size20.Server())">Workers</FluentNavItem>
         </FluentNav>
     </FluentLayoutItem>
     <FluentLayoutItem Area="LayoutArea.Content">

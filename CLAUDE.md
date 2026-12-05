@@ -103,7 +103,9 @@ record what is done. `ForgejoAdapter` is the only
 (`Microsoft.FluentUI.AspNetCore.Components`, MIT, listed in `THIRD-PARTY-NOTICES.md`), pages under `/ui` (`/`
 redirects there) so they never shadow an API route. `MainLayout` is a `FluentLayout`: a header with the swarm's
 counts (`SwarmSummary`) and the theme switch, a `FluentNav` menu, the page. Pages and live parts derive from
-`LivePage`, which reloads their data once a second after the first interactive render. The task list filters by
+`LivePage`, which reloads their data once a second after the first interactive render. The dashboard (`/ui`)
+shows a `WorkerCard` per worker from `WorkerRegistry.ListAsync` (its `WorkerState`, current task, that task's
+latest event, the tasks it holds in review or stopped). The task list (`/ui/tasks`) filters by
 `TaskFilter` (kept in `?filter=`); the task page offers the stop, continue, requeue, cancel and retry actions of
 `TaskControl` and `TaskStore`, and shows the task's events by run (`EventRuns`, the run kept in `?run=`, the latest
 followed when none is chosen). Styling uses the theme's tokens in `wwwroot/app.css`, so both themes apply.
