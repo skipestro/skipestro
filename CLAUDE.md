@@ -121,7 +121,10 @@ lists the tasks that wait for a person and the workers offline past `Master:Work
 (`TaskAttention`) and shows a `WorkerCard` per worker from `WorkerRegistry.ListAsync` (online or not, its `WorkerState`, current task, that task's
 latest event, the tasks it holds in review or stopped). The task list (`/ui/tasks`) filters by
 `TaskFilter` (kept in `?filter=`); the task page offers the stop, continue, requeue, cancel and retry actions of
-`TaskControl` and `TaskStore`, and shows the task's events by run (`EventRuns`, the run kept in `?run=`, the latest
+`TaskControl` and `TaskStore`, shows a task awaiting answers its open questions (`QuestionForm`: a radio group for a
+question with one answer, checkboxes for one with several, the recommended options chosen at first; what the person
+chose is kept in the component across the page's reloads until it is sent) and every round of them under Decisions
+(`DecisionList`), and shows the task's events by run (`EventRuns`, the run kept in `?run=`, the latest
 followed when none is chosen). The usage page (`/ui/usage`) shows `UsageReport`'s summary of `message_usage` for a
 `UsagePeriod` (`?period=`) by hour or day (`?by=`): SQL sums per UTC hour and model, the hours land in the master's
 time zone, and `UsageChart` makes the stacked bars of tokens by kind with the cost as a line; its period and

@@ -2,6 +2,7 @@
 @inherits LivePage
 @inject TaskStore Store
 @inject TaskControl Control
+@inject TaskQuestions Questions
 @inject IDialogService Dialogs
 @inject NavigationManager Navigation
 @inject TimeProvider Clock
@@ -48,6 +49,10 @@ else
                 <FluentButton IconStart="@(new Icons.Regular.Size20.ArrowUndo())" OnClick="RequeueAsync">Back to the queue</FluentButton>
                 <FluentButton IconStart="@(new Icons.Regular.Size20.Dismiss())" OnClick="CancelAsync">Cancel</FluentButton>
                 break;
+            case SwarmTaskStatus.AwaitingAnswer:
+                <FluentButton IconStart="@(new Icons.Regular.Size20.ArrowUndo())" OnClick="RequeueAsync">Back to the queue</FluentButton>
+                <FluentButton IconStart="@(new Icons.Regular.Size20.Dismiss())" OnClick="CancelAsync">Cancel</FluentButton>
+                break;
             case SwarmTaskStatus.Failed or SwarmTaskStatus.Cancelled:
                 <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size20.ArrowClockwise())" OnClick="OpenRetryAsync">Start again</FluentButton>
                 break;
@@ -59,6 +64,11 @@ else
         <FluentMessageBar Intent="MessageBarIntent.Error" Layout="MessageBarLayout.MultiLine" AllowDismiss="false" Class="task-error">@_task.Error</FluentMessageBar>
     }
 
+    @if (_task.Status == SwarmTaskStatus.AwaitingAnswer && _questions.Any(q => q.IsOpen))
+    {
+        <QuestionForm TaskId="@Id" Open="@_questions.Where(q => q.IsOpen).ToList()" Answered="@(() => LoadAsync(CancellationToken.None))" />
+    }
+
     <div class="task-body">
         <section class="task-main">
             <FluentTabs @bind-ActiveTabId="_tab" Appearance="TabsAppearance.Transparent">
@@ -67,6 +77,9 @@ else
                 </FluentTab>
                 <FluentTab Id="changes" Header="@($"Changes ({_changes.Count})")">
                     <ChangeList Changes="_changes" />
+                </FluentTab>
+                <FluentTab Id="decisions" Header="@($"Decisions ({_questions.Count})")">
+                    <DecisionList Questions="_questions" />
                 </FluentTab>
             </FluentTabs>
         </section>
@@ -125,6 +138,7 @@ else
     private IReadOnlyList<TaskRepositoryView> _repositories = [];
     private IReadOnlyList<TaskChangeView> _changes = [];
     private IReadOnlyList<TaskEventView> _events = [];
+    private IReadOnlyList<QuestionView> _questions = [];
     private bool _loaded;
     private bool _stopping;
     private string? _tab = "activity";
@@ -147,6 +161,7 @@ else
             _repositories = await Store.GetRepositoriesAsync(Id, cancellationToken);
             _changes = await Store.GetChangesAsync(Id, cancellationToken);
             _events = await Store.GetEventsAsync(Id, cancellationToken);
+            _questions = await Questions.ListAsync(Id, cancellationToken);
         }
 
         _loaded = true;

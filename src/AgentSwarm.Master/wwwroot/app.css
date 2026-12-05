@@ -54,6 +54,26 @@ h1 { font-size: var(--fontSizeBase600); font-weight: var(--fontWeightSemibold); 
 .task-head h1 { margin-bottom: 0.5rem; }
 .task-actions { display: flex; align-items: center; gap: 0.5rem; min-height: 2rem; margin-bottom: 1rem; }
 .task-error { margin-bottom: 1rem; white-space: pre-wrap; }
+.question-form { margin-bottom: 1.5rem; max-width: 60rem; }
+.question-form h2 { margin: 0; font-size: var(--fontSizeBase500); }
+.question { border: none; padding: 0; margin: 1rem 0 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.question-text { font-weight: var(--fontWeightSemibold); padding: 0; }
+.question-context { margin: 0; }
+.question-options { display: flex; flex-direction: column; gap: 0.25rem; }
+.question-option { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+/* The radio group spaces its radios for a form of their own; the options here sit as closely as the checkboxes. */
+.question-option > .my-3-o { margin-block: 0; }
+.question legend { font-size: var(--fontSizeBase400); }
+.option-description { font-size: var(--fontSizeBase200); }
+.question-error { margin-top: 1rem; }
+.question-actions { display: flex; gap: 0.5rem; margin-top: 1rem; }
+.decision-round h3 { font-size: var(--fontSizeBase300); margin: 1rem 0 0.25rem; }
+.decision-round h3 .muted { font-weight: normal; margin-left: 0.5rem; }
+.decisions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+.decision-answer { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
+.decision-choice::before { content: "→ "; color: var(--colorNeutralForeground3); }
+.decision-choice .muted { margin-left: 0.25rem; }
+.decision-note { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fontSizeBase200); }
 .task-body { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1.5rem; align-items: start; }
 .task-main { min-width: 0; }
 .task-facts dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1rem; margin: 0.5rem 0; }

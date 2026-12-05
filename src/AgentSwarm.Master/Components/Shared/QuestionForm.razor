@@ -1,0 +1,145 @@
+@* The agent's open questions, with the recommended options chosen until a person chooses others, sent all at once. *@
+@inject TaskQuestions Questions
+
+<FluentCard Class="question-form">
+    <h2>The agent asks</h2>
+    <p class="muted">The task waits until these are answered. The recommended options are chosen; change what you decide otherwise.</p>
+
+    @foreach (var question in Open)
+    {
+        var draft = _drafts[Key(question)];
+        <fieldset class="question">
+            <legend class="question-text">@question.Question</legend>
+            @if (question.Context is not null)
+            {
+                <p class="question-context muted">@question.Context</p>
+            }
+
+            @if (question.MultiSelect)
+            {
+                <div class="question-options" role="group" aria-label="@question.Question">
+                    @foreach (var option in question.Options)
+                    {
+                        <div class="question-option">
+                            <FluentCheckbox Value="@draft.Chosen.Contains(option.Id)"
+                                            ValueChanged="@(on => Toggle(draft, option.Id, on))"
+                                            Label="@option.Label" />
+                            <OptionNote Option="option" />
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <FluentRadioGroup TValue="string" Value="@draft.Single" ValueChanged="@(id => draft.Single = id)"
+                                  Orientation="Orientation.Vertical" AriaLabel="@question.Question">
+                    @foreach (var option in question.Options)
+                    {
+                        <div class="question-option">
+                            <FluentRadio TValue="string" Value="@option.Id" Label="@option.Label" />
+                            <OptionNote Option="option" />
+                        </div>
+                    }
+                </FluentRadioGroup>
+            }
+
+            <FluentTextInput @bind-Value="draft.Note" Placeholder="A note for the agent (optional)" Width="100%" AriaLabel="Note for the agent" />
+        </fieldset>
+    }
+
+    @if (_error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" AllowDismiss="false" Class="question-error">@_error</FluentMessageBar>
+    }
+
+    <div class="question-actions">
+        <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size20.Send())" Disabled="_sending" OnClick="SendAsync">Send answers</FluentButton>
+    </div>
+</FluentCard>
+
+@code {
+    // What the person has chosen so far, by question; kept across the page's reloads until the answers are sent.
+    private readonly Dictionary<string, Draft> _drafts = new(StringComparer.Ordinal);
+    private string? _error;
+    private bool _sending;
+
+    [Parameter, EditorRequired]
+    public string TaskId { get; set; } = "";
+
+    /// <summary>The open questions of the task's latest round.</summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<QuestionView> Open { get; set; } = [];
+
+    /// <summary>Called once the answers went out.</summary>
+    [Parameter]
+    public EventCallback Answered { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        foreach (var question in Open)
+        {
+            if (!_drafts.ContainsKey(Key(question)))
+            {
+                var recommended = question.Options.Where(o => o.Recommended).Select(o => o.Id).ToList();
+                _drafts[Key(question)] = new Draft
+                {
+                    Single = question.MultiSelect ? null : recommended.FirstOrDefault(),
+                    Chosen = question.MultiSelect ? recommended.ToHashSet(StringComparer.Ordinal) : new(StringComparer.Ordinal),
+                };
+            }
+        }
+    }
+
+    private static string Key(QuestionView question) => $"{question.Round}/{question.Id}";
+
+    private static void Toggle(Draft draft, string optionId, bool on)
+    {
+        if (on)
+        {
+            draft.Chosen.Add(optionId);
+        }
+        else
+        {
+            draft.Chosen.Remove(optionId);
+        }
+    }
+
+    private async Task SendAsync()
+    {
+        _sending = true;
+        try
+        {
+            var answers = Open
+                .Select(q => (Question: q, Draft: _drafts[Key(q)]))
+                .Select(x => new QuestionAnswer(
+                    x.Question.Id,
+                    x.Question.MultiSelect ? x.Question.Options.Select(o => o.Id).Where(x.Draft.Chosen.Contains).ToList() : x.Draft.Single is { } single ? [single] : [],
+                    x.Draft.Note))
+                .ToList();
+            var result = await Questions.AnswerAsync(TaskId, answers, CancellationToken.None);
+            _error = result.Outcome switch
+            {
+                AnswerOutcome.Sent => null,
+                AnswerOutcome.Invalid => result.Error,
+                _ => "The task no longer waits for these answers.",
+            };
+            if (result.Outcome == AnswerOutcome.Sent)
+            {
+                _drafts.Clear();
+            }
+
+            await Answered.InvokeAsync();
+        }
+        finally
+        {
+            _sending = false;
+        }
+    }
+
+    private sealed class Draft
+    {
+        public string? Single { get; set; }
+        public HashSet<string> Chosen { get; init; } = new(StringComparer.Ordinal);
+        public string? Note { get; set; }
+    }
+}

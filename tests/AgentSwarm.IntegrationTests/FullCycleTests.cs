@@ -311,7 +311,10 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             Assert.Empty(waiting.Changes);
             Assert.Throws<InvalidOperationException>(() => _repo.Git("rev-parse", "--verify", branch));
             var page = await client.GetStringAsync(new Uri($"/ui/task/{created.Id}", UriKind.Relative), ct);
+            Assert.Contains("The agent asks", page, StringComparison.Ordinal);
             Assert.Contains("Which format should the notes use?", page, StringComparison.Ordinal);
+            Assert.Contains("Rendered by the forge.", page, StringComparison.Ordinal);
+            Assert.Contains("Send answers", page, StringComparison.Ordinal);
 
             // Answers that do not fit are refused; the task keeps waiting.
             var refused = await client.PostAsJsonAsync($"/tasks/{created.Id}/answers", new AnswerTaskRequest([new("format", ["md", "txt"]), new("extras", [])]), ct);
@@ -333,6 +336,9 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             Assert.Equal(["txt"], done.Questions.Single(q => q.Id == "format").Chosen);
             Assert.Contains(done.Events, e => e.Kind == TaskEvents.Answered);
             Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/tasks/{created.Id}/answers", new AnswerTaskRequest([]), ct)).StatusCode);
+            page = await client.GetStringAsync(new Uri($"/ui/task/{created.Id}", UriKind.Relative), ct);
+            Assert.DoesNotContain("Send answers", page, StringComparison.Ordinal);
+            Assert.Contains("Decisions (2)", page, StringComparison.Ordinal);
         }
         finally
         {
