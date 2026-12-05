@@ -115,5 +115,11 @@ internal static class MasterSchema
             """
             ALTER TABLE workers ADD COLUMN agent_auth TEXT NOT NULL DEFAULT 'None';
             """),
+        new(
+            17,
+            "the model a task runs on",
+            """
+            ALTER TABLE tasks ADD COLUMN model TEXT;
+            """),
     ];
 }

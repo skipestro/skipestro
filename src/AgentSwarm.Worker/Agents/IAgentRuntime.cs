@@ -1,7 +1,7 @@
 namespace AgentSwarm.Worker.Agents;
 
 /// <summary>What the agent should do and where.</summary>
-public sealed record AgentRunRequest(string Prompt, string WorkingDirectory, string? ResumeSessionId = null);
+public sealed record AgentRunRequest(string Prompt, string WorkingDirectory, string? ResumeSessionId = null, string? Model = null);
 
 /// <summary>
 /// One line from the sidecar. <see cref="Type"/> is session_started, message, tool_use,

@@ -1,5 +1,6 @@
 // Stands in for the Python sidecar in tests: speaks the same JSON-lines protocol without
 // calling the Claude API. The mode comes from the FAKE_SIDECAR_MODE environment variable:
+// Its first message names the model it was started on, if any.
 //   success (default) - appends the prompt to fake-agent.txt in every git working tree in the
 //                       working directory (itself and those nested in it, as in a workspace) or, if
 //                       there is none, in the working directory; commits it and reports a result
@@ -20,6 +21,7 @@ var start = JsonNode.Parse(Console.ReadLine() ?? "{}")!;
 var cwd = (string?)start["cwd"] ?? ".";
 var prompt = (string?)start["prompt"] ?? "";
 var resumed = start["resume_session_id"] is not null;
+var model = (string?)start["model"];
 var mode = Environment.GetEnvironmentVariable("FAKE_SIDECAR_MODE") ?? "success";
 
 void Emit(object value) => Console.WriteLine(JsonSerializer.Serialize(value));
@@ -48,7 +50,7 @@ switch (mode)
         return 0;
 
     default:
-        Emit(new { type = "message", text = "Working on it." });
+        Emit(new { type = "message", text = model is null ? "Working on it." : $"Working on it as {model}." });
         Emit(new { type = "tool_use", name = "Write" });
         var repositories = WorkingTrees(cwd).ToList();
         foreach (var folder in repositories.DefaultIfEmpty(cwd))

@@ -19,6 +19,7 @@ public sealed record TaskView(
     string? Error,
     string? IssueUrl,
     string? Workspace,
+    string? Model,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
@@ -44,13 +45,17 @@ public enum RetryOutcome
 /// <summary>Reads and creates tasks in the master's database.</summary>
 public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider)
 {
-    /// <summary>Queues a task on <paramref name="repository"/>; without a target it is worked on alone.</summary>
+    /// <summary>
+    /// Queues a task on <paramref name="repository"/>; without a target it is worked on alone, and
+    /// without a model on the master's default.
+    /// </summary>
     public async Task<TaskView> CreateAsync(
         string repository,
         string title,
         string description,
         CancellationToken cancellationToken,
-        TaskTarget? target = null)
+        TaskTarget? target = null,
+        string? model = null)
     {
         target ??= TaskTarget.Alone(repository);
         var now = timeProvider.GetUtcNow().ToString("O");
@@ -59,10 +64,10 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
-            INSERT INTO tasks (id, repository, workspace, title, description, status, created_at, updated_at)
-            VALUES (@id, @repository, @workspace, @title, @description, @status, @now, @now)
+            INSERT INTO tasks (id, repository, workspace, title, description, status, model, created_at, updated_at)
+            VALUES (@id, @repository, @workspace, @title, @description, @status, @model, @now, @now)
             """,
-            new { id, repository, workspace = target.Workspace, title, description, status = SwarmTaskStatus.Queued, now },
+            new { id, repository, workspace = target.Workspace, title, description, status = SwarmTaskStatus.Queued, model, now },
             transaction);
         await AddRepositoriesAsync(transaction, id, target);
         await transaction.CommitAsync(cancellationToken);
@@ -166,7 +171,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         SELECT id AS Id, repository AS Repository, title AS Title, description AS Description,
                status AS Status, worker_id AS WorkerId, session_id AS SessionId,
                turns AS Turns, cost_usd AS CostUsd, input_tokens AS InputTokens,
-               output_tokens AS OutputTokens, error AS Error, issue_url AS IssueUrl, workspace AS Workspace, created_at AS CreatedAt, updated_at AS UpdatedAt
+               output_tokens AS OutputTokens, error AS Error, issue_url AS IssueUrl, workspace AS Workspace, model AS Model, created_at AS CreatedAt, updated_at AS UpdatedAt
         FROM tasks
         """;
 
@@ -186,6 +191,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         public string? Error { get; init; }
         public string? IssueUrl { get; init; }
         public string? Workspace { get; init; }
+        public string? Model { get; init; }
         public string CreatedAt { get; init; } = "";
         public string UpdatedAt { get; init; } = "";
 
@@ -204,6 +210,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
             Error,
             IssueUrl,
             Workspace,
+            Model,
             DateTimeOffset.Parse(CreatedAt, System.Globalization.CultureInfo.InvariantCulture),
             DateTimeOffset.Parse(UpdatedAt, System.Globalization.CultureInfo.InvariantCulture));
     }

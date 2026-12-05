@@ -46,6 +46,7 @@ else
                 }
             </dd>
         }
+        <dt>Model</dt><dd>@(_task.Model ?? "default")</dd>
         <dt>Worker</dt><dd>@(_task.WorkerId ?? "–")</dd>
         <dt>Session</dt><dd><code>@(_task.SessionId ?? "–")</code></dd>
         <dt>Turns</dt><dd>@Format.Count(_task.Turns)</dd>

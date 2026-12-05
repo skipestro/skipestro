@@ -186,7 +186,7 @@ public sealed class TaskExecutor(
         CancellationToken cancellationToken)
     {
         var sessionId = resumeSessionId;
-        await foreach (var agentEvent in runtime.RunAsync(new AgentRunRequest(prompt, workingDirectory, resumeSessionId), cancellationToken))
+        await foreach (var agentEvent in runtime.RunAsync(new AgentRunRequest(prompt, workingDirectory, resumeSessionId, task.Model), cancellationToken))
         {
             if (agentEvent.IsFinal)
             {
@@ -348,7 +348,7 @@ public sealed class TaskExecutor(
     private const string SelectTasks =
         """
         SELECT task_id AS TaskId, repositories AS Repositories, title AS Title, description AS Description,
-               session_id AS SessionId, next_message AS NextMessage
+               session_id AS SessionId, next_message AS NextMessage, model AS Model
         FROM local_tasks
         """;
 
@@ -394,6 +394,9 @@ internal sealed class LocalTask
 
     /// <summary>The message a continued session resumes with, instead of the task's prompt.</summary>
     public string? NextMessage { get; init; }
+
+    /// <summary>The model the master chose for the task; without one the sidecar's setting applies.</summary>
+    public string? Model { get; init; }
 }
 
 /// <summary>Token and cost counters summed over the sessions of one run.</summary>
@@ -430,6 +433,7 @@ internal sealed class LocalTaskRow
     public string Description { get; init; } = "";
     public string? SessionId { get; init; }
     public string? NextMessage { get; init; }
+    public string? Model { get; init; }
 
     public LocalTask ToTask() => new()
     {
@@ -439,5 +443,6 @@ internal sealed class LocalTaskRow
         Description = Description,
         SessionId = SessionId,
         NextMessage = NextMessage,
+        Model = Model,
     };
 }

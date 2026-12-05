@@ -13,13 +13,15 @@ namespace AgentSwarm.Master;
 /// <summary>
 /// Request body of POST /tasks. A task on a repository of a workspace runs in that workspace, with
 /// the members named here (or its defaults) and, per repository, a base branch other than the catalog's.
+/// Without a model it runs on the master's default.
 /// </summary>
 public sealed record CreateTaskRequest(
     string Repository,
     string Title,
     string Description,
     IReadOnlyList<string>? Members = null,
-    IReadOnlyDictionary<string, string>? BaseBranches = null);
+    IReadOnlyDictionary<string, string>? BaseBranches = null,
+    string? Model = null);
 
 /// <summary>A task with its working copy, its pushed changes and its events, as GET /tasks/{id} returns it.</summary>
 public sealed record TaskDetails(
@@ -121,7 +123,8 @@ public static class MasterApp
                 return Results.ValidationProblem(errors);
             }
 
-            var task = await store.CreateAsync(request.Repository.Trim(), request.Title.Trim(), request.Description ?? "", ct, target);
+            var model = string.IsNullOrWhiteSpace(request.Model) ? null : request.Model.Trim();
+            var task = await store.CreateAsync(request.Repository.Trim(), request.Title.Trim(), request.Description ?? "", ct, target, model);
             return Results.Created($"/tasks/{task.Id}", task);
         });
 

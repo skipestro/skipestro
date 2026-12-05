@@ -55,6 +55,12 @@ internal static class WorkerSchema
                 PRIMARY KEY (repository, hook)
             );
             """),
+        new(
+            13,
+            "the model a task runs on",
+            """
+            ALTER TABLE local_tasks ADD COLUMN model TEXT;
+            """),
     ];
 }
 

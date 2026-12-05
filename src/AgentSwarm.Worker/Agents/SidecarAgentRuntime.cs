@@ -39,7 +39,7 @@ public sealed class SidecarAgentRuntime(IOptions<SidecarOptions> options, ILogge
                 settings.PermissionMode,
                 settings.MaxTurns,
                 settings.MaxBudgetUsd,
-                settings.Model,
+                request.Model ?? settings.Model,
                 request.ResumeSessionId),
             Json));
         await process.StandardInput.FlushAsync(CancellationToken.None);

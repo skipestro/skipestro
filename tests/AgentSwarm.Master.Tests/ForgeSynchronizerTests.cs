@@ -271,6 +271,18 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         Assert.False(issue.Closed);
     }
 
+    [Fact]
+    public async Task Model_label_picks_the_model_the_task_is_assigned_with()
+    {
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "", ["model:haiku", "bug"]));
+
+        await _sync.ImportIssuesAsync(Ct);
+        await _scheduler.AssignQueuedAsync(Ct);
+
+        Assert.Equal("haiku", Assert.Single(await _tasks.ListAsync(Ct)).Model);
+        Assert.Equal("haiku", Assert.Single(await CommandsAsync(MessageTypes.AssignTask)).Envelope.PayloadAs<AssignTask>().Model);
+    }
+
     private async Task<TaskView> WorkspaceTaskInReviewAsync()
     {
         _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "", ["repo:api"]));

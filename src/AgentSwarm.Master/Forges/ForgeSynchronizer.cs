@@ -328,8 +328,8 @@ public sealed class ForgeSynchronizer(
         {
             created = await connection.ExecuteAsync(
                 """
-                INSERT INTO tasks (id, repository, workspace, title, description, status, issue_number, issue_url, created_at, updated_at)
-                VALUES (@id, @repository, @workspace, @Title, @description, @queued, @Number, @Url, @now, @now)
+                INSERT INTO tasks (id, repository, workspace, title, description, status, model, issue_number, issue_url, created_at, updated_at)
+                VALUES (@id, @repository, @workspace, @Title, @description, @queued, @model, @Number, @Url, @now, @now)
                 ON CONFLICT (repository, issue_number) WHERE issue_number IS NOT NULL DO NOTHING
                 """,
                 new
@@ -340,6 +340,7 @@ public sealed class ForgeSynchronizer(
                     issue.Title,
                     description = $"{issue.Body.Trim()}\n\nIssue: {issue.Url}".Trim(),
                     queued = SwarmTaskStatus.Queued,
+                    model = ModelOf(issue),
                     issue.Number,
                     issue.Url,
                     now,
@@ -357,6 +358,26 @@ public sealed class ForgeSynchronizer(
         {
             logger.LogInformation("Imported issue {Url} as a task.", issue.Url);
         }
+    }
+
+    /// <summary>
+    /// The model an issue asks for through a model label, or null for the default. Of several, the
+    /// first by name wins.
+    /// </summary>
+    private string? ModelOf(SourceIssue issue)
+    {
+        var prefix = options.Value.ModelLabelPrefix;
+        var models = (issue.Labels ?? [])
+            .Where(l => prefix.Length > 0 && l.StartsWith(prefix, StringComparison.Ordinal) && l.Length > prefix.Length)
+            .Select(l => l[prefix.Length..].Trim())
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        if (models.Count > 1)
+        {
+            logger.LogWarning("Issue {Url} names several models; it runs on {Model}.", issue.Url, models[0]);
+        }
+
+        return models.FirstOrDefault();
     }
 
     /// <summary>

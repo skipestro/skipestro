@@ -33,13 +33,17 @@ public sealed record RegisterReply(bool Accepted, string? Reason = null);
 /// </summary>
 public sealed record TaskRepository(string Name, string RemoteUrl, string BaseBranch, string Path = "");
 
-/// <summary>Master to worker: run a task.</summary>
+/// <summary>
+/// Master to worker: run a task, on <paramref name="Model"/> if the master chose one (an alias such as
+/// <c>haiku</c> or a full model id), else on the model the worker's sidecar settings name.
+/// </summary>
 public sealed record AssignTask(
     string TaskId,
     IReadOnlyList<TaskRepository> Repositories,
     string Title,
     string Description,
-    string? ResumeSessionId = null);
+    string? ResumeSessionId = null,
+    string? Model = null);
 
 /// <summary>
 /// Master to worker: resume the finished session of a task with one more message, e.g. the

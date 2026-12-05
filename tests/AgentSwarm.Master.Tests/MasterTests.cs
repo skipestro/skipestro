@@ -19,6 +19,7 @@ public sealed class MasterTests : IAsyncLifetime
     private Scheduler _scheduler = null!;
     private InboxProcessor _inbox = null!;
     private WorkerEventApplier _events = null!;
+    private MasterOptions _options = null!;
 
     public async ValueTask InitializeAsync()
     {
@@ -26,7 +27,7 @@ public sealed class MasterTests : IAsyncLifetime
         var outbox = new Outbox("master", TimeProvider.System);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         _registry = new WorkerRegistry(_db.Database, TimeProvider.System);
-        var options = Options.Create(new MasterOptions
+        var options = Options.Create(_options = new MasterOptions
         {
             Repositories =
             {
@@ -107,6 +108,22 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
         Assert.Equal("w1", (await _tasks.GetAsync(task.Id, Ct))!.WorkerId);
         Assert.Equal(AgentAuth.SubscriptionToken, Assert.Single(await _registry.ListAsync(Ct)).AgentAuth);
+    }
+
+    [Fact]
+    public async Task Task_runs_on_its_own_model_else_on_the_default()
+    {
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, 2, ["app"], AgentAuth.ApiKey), Ct);
+        var own = await _tasks.CreateAsync("app", "Own", "", Ct, model: "opus");
+        var plain = await _tasks.CreateAsync("app", "Plain", "", Ct);
+        _options.DefaultModel = "haiku";
+
+        await _scheduler.AssignQueuedAsync(Ct);
+
+        var models = (await OutboxAsync()).Select(c => c.Envelope.PayloadAs<AssignTask>()).ToDictionary(a => a.TaskId, a => a.Model);
+        Assert.Equal("opus", models[own.Id]);
+        Assert.Equal("haiku", models[plain.Id]);
+        Assert.Null((await _tasks.GetAsync(plain.Id, Ct))!.Model);
     }
 
     [Fact]

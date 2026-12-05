@@ -26,6 +26,22 @@ public sealed class SidecarAgentRuntimeTests : IDisposable
     }
 
     [Fact]
+    public async Task Model_of_the_request_wins_over_the_settings()
+    {
+        var options = FakeSidecar.Options();
+        options.Model = "sonnet";
+        var runtime = new SidecarAgentRuntime(Options.Create(options), NullLogger<SidecarAgentRuntime>.Instance);
+        var texts = new List<string?>();
+
+        await foreach (var agentEvent in runtime.RunAsync(new AgentRunRequest("Fix the bug", _workDir, Model: "haiku"), TestContext.Current.CancellationToken))
+        {
+            texts.Add(agentEvent.Text);
+        }
+
+        Assert.Contains("Working on it as haiku.", texts);
+    }
+
+    [Fact]
     public async Task Error_event_ends_the_run()
     {
         var events = await RunAsync("error", TestContext.Current.CancellationToken);

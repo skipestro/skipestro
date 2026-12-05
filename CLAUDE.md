@@ -70,7 +70,7 @@ the outbox. Tasks left `Running` by a shutdown are reset to `Pending` at start.
 
 **Forge flow** (`Forges/`). `ForgeSyncService` runs `ForgeSynchronizer` in rounds: import open issues assigned to the
 master's forge user (the owner of its token) as tasks, once per issue (`repo:<member>` labels pick a workspace
-task's members), open a pull request (`IForge`) per pushed change of
+task's members, a `model:<name>` label the model it runs on, else `Master:DefaultModel`, carried by `AssignTask`), open a pull request (`IForge`) per pushed change of
 a task in review into the task's base branch and keep each description linking the issue (`Closes #N` in the
 issue's repository) and the sibling pull requests, check pull requests (all merged → `Done` + `ReleaseTask`, and the
 issue is closed; one closed unmerged → `Cancelled` + `ReleaseTask`, with what was merged in `tasks.error`; new

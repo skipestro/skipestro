@@ -54,9 +54,10 @@ public sealed class TaskExecutorTests : IDisposable
         var runtime = new ScriptedRuntime(Run.LeavingChanges(), Run.Committing());
         await InsertTaskAsync(db, "t1");
 
-        await Executor(db, runtime).RunAsync(Task("t1"), Ct);
+        await Executor(db, runtime).RunAsync(Task("t1", model: "haiku"), Ct);
 
         Assert.Equal(2, runtime.Requests.Count);
+        Assert.All(runtime.Requests, r => Assert.Equal("haiku", r.Model));
         Assert.Equal("s-1", runtime.Requests[1].ResumeSessionId);
         Assert.Equal(TaskExecutor.CommitRequest(["app"]), runtime.Requests[1].Prompt);
         var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
@@ -295,7 +296,7 @@ public sealed class TaskExecutorTests : IDisposable
             NullLogger<TaskExecutor>.Instance);
     }
 
-    private LocalTask Task(string id, string repository = "app", string? sessionId = null, string? nextMessage = null) =>
+    private LocalTask Task(string id, string repository = "app", string? sessionId = null, string? nextMessage = null, string? model = null) =>
         new()
         {
             TaskId = id,
@@ -304,6 +305,7 @@ public sealed class TaskExecutorTests : IDisposable
             Description = "",
             SessionId = sessionId,
             NextMessage = nextMessage,
+            Model = model,
         };
 
     private static async Task InsertTaskAsync(TestDatabase db, string id)

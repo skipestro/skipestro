@@ -61,7 +61,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             using var client = master.GetTestClient();
             var response = await client.PostAsJsonAsync(
                 "/tasks",
-                new CreateTaskRequest("app", "Add a file", "Write fake-agent.txt."),
+                new CreateTaskRequest("app", "Add a file", "Write fake-agent.txt.", Model: "haiku"),
                 ct);
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
             var created = (await response.Content.ReadFromJsonAsync<TaskView>(ct))!;
@@ -82,6 +82,8 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             Assert.Contains(details.Events, e => e.Kind == "Started");
             Assert.Contains(details.Events, e => e.Kind == "ToolUse");
             Assert.Contains(details.Events, e => e.Kind == "Result:Succeeded");
+            Assert.Equal("haiku", task.Model);
+            Assert.Contains("Working on it as haiku.", details.Events.Select(e => e.Summary));
 
             // The web UI renders the task on the server before its interactive connection takes over.
             var list = await client.GetStringAsync(new Uri("/ui", UriKind.Relative), TestContext.Current.CancellationToken);

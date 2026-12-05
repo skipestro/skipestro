@@ -30,6 +30,18 @@ public sealed class MasterOptions
     /// </summary>
     public string MemberLabelPrefix { get; set; } = "repo:";
 
+    /// <summary>
+    /// Prefix of the issue label that picks the model a task runs on: <c>model:haiku</c> on an issue
+    /// runs its task on Haiku.
+    /// </summary>
+    public string ModelLabelPrefix { get; set; } = "model:";
+
+    /// <summary>
+    /// The model of a task that names none, as Claude Code takes it: an alias such as <c>sonnet</c> or a
+    /// full model id. Without one, the worker's sidecar settings decide, and without those Claude Code.
+    /// </summary>
+    public string? DefaultModel { get; set; }
+
     /// <summary>How often the forge work runs: opening pull requests, updating issues.</summary>
     public TimeSpan ForgeSyncInterval { get; set; } = TimeSpan.FromSeconds(5);
 

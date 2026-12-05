@@ -40,11 +40,11 @@ public sealed class WorkerCommandApplier(TimeProvider timeProvider, ILogger<Work
         // one that is still pending or running keeps going.
         var stored = await transaction.Connection!.ExecuteAsync(
             """
-            INSERT INTO local_tasks (task_id, repositories, title, description, status, session_id, created_at, updated_at)
-            VALUES (@TaskId, @repositories, @Title, @Description, @pending, @ResumeSessionId, @now, @now)
+            INSERT INTO local_tasks (task_id, repositories, title, description, status, session_id, model, created_at, updated_at)
+            VALUES (@TaskId, @repositories, @Title, @Description, @pending, @ResumeSessionId, @Model, @now, @now)
             ON CONFLICT (task_id) DO UPDATE SET
                 repositories = excluded.repositories, title = excluded.title, description = excluded.description,
-                status = excluded.status, session_id = excluded.session_id, next_message = NULL,
+                status = excluded.status, session_id = excluded.session_id, model = excluded.model, next_message = NULL,
                 updated_at = excluded.updated_at
             WHERE local_tasks.status = @finished
             """,
@@ -55,6 +55,7 @@ public sealed class WorkerCommandApplier(TimeProvider timeProvider, ILogger<Work
                 assign.Title,
                 assign.Description,
                 assign.ResumeSessionId,
+                assign.Model,
                 pending = LocalTaskStatus.Pending,
                 finished = LocalTaskStatus.Finished,
                 now = Now(),

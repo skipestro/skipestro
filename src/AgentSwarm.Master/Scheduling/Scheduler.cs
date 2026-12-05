@@ -42,7 +42,7 @@ public sealed class Scheduler(
         var queued = await connection.QueryAsync<QueuedRow>(
             """
             SELECT id AS Id, repository AS Repository, workspace AS Workspace, title AS Title,
-                   description AS Description, pending_message AS PendingMessage
+                   description AS Description, pending_message AS PendingMessage, model AS Model
             FROM tasks WHERE status = @queued ORDER BY created_at
             """,
             new { queued = SwarmTaskStatus.Queued },
@@ -96,7 +96,7 @@ public sealed class Scheduler(
                 Subjects.WorkerCommands(worker.Id),
                 MessageTypes.AssignTask,
                 task.Id,
-                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories)));
+                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories), Model: task.Model ?? DefaultModel));
 
             worker.FreeSlots--;
             assigned++;
@@ -110,6 +110,8 @@ public sealed class Scheduler(
 
         return assigned;
     }
+
+    private string? DefaultModel => string.IsNullOrWhiteSpace(options.Value.DefaultModel) ? null : options.Value.DefaultModel.Trim();
 
     /// <summary>
     /// The task's description, followed for a workspace task by what its working copy holds, and for
@@ -185,6 +187,8 @@ public sealed class Scheduler(
 
         /// <summary>Review feedback for a task whose earlier worker is gone, to put in the new session's prompt.</summary>
         public string? PendingMessage { get; init; }
+
+        public string? Model { get; init; }
     }
 
     private sealed class RepositoryRow
