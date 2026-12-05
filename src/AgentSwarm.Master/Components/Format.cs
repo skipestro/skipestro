@@ -52,6 +52,17 @@ internal static class Format
         _ => "none: gets no tasks",
     };
 
+    /// <summary>An event's kind as words: <c>ReviewRequested</c> → <c>Review requested</c>, <c>Result:Failed</c> → <c>Result: Failed</c>.</summary>
+    public static string EventKind(string kind) => kind switch
+    {
+        _ when TaskEvents.IsResult(kind) => "Result: " + kind[TaskEvents.ResultPrefix.Length..],
+        "AgentMessage" => "Agent",
+        "ToolUse" => "Tools",
+        "SessionStarted" => "Session started",
+        TaskEvents.ReviewRequested => "Review requested",
+        _ => kind,
+    };
+
     /// <summary>A task status as words: <c>InReview</c> → <c>In review</c>.</summary>
     public static string StatusText(string status) => status == SwarmTaskStatus.InReview ? "In review" : status;
 

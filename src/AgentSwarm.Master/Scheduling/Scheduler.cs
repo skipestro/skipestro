@@ -110,6 +110,7 @@ public sealed class Scheduler(
                 MessageTypes.AssignTask,
                 task.Id,
                 new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories), Model: task.Model ?? ModelFor(SpansWorkspace(task, repositories))));
+            await TaskEvents.AddAsync(transaction, task.Id, TaskEvents.Assigned, worker.Id, timeProvider.GetUtcNow());
 
             worker.Idle = false;
             assigned++;

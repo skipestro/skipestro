@@ -1,0 +1,108 @@
+@* A task's events by run: the latest run unless another is chosen, or all of them. *@
+@if (_runs.Count == 0)
+{
+    <p class="muted">None yet.</p>
+}
+else
+{
+    <FluentTabs ActiveTabId="@ShownKey" ActiveTabIdChanged="ChooseAsync" Appearance="TabsAppearance.Subtle" Size="TabsSize.Small" Overflow="true" Class="run-tabs">
+        @foreach (var run in _runs.AsEnumerable().Reverse())
+        {
+            <FluentTab Id="@Key(run)" Header="@($"Run {run.Number}")" />
+        }
+        <FluentTab Id="@AllRuns" Header="All" />
+    </FluentTabs>
+
+    @if (Shown is { } pinned && pinned.Number != _runs[^1].Number)
+    {
+        <p class="run-latest">
+            <span class="muted">Run @_runs[^1].Number is the latest (@_runs[^1].State).</span>
+            <FluentLink OnClick="@(() => ChooseAsync(null))">Show it</FluentLink>
+        </p>
+    }
+
+    @foreach (var run in Shown is { } one ? [one] : _runs.AsEnumerable().Reverse())
+    {
+        <section class="run" @key="run.Number">
+            <header class="run-head">
+                <strong>Run @run.Number</strong>
+                <FluentBadge Color="@RunColor(run)" Appearance="BadgeAppearance.Tint">@run.State</FluentBadge>
+                <span class="muted">@run.Reason</span>
+                @if (run.StartedAt is { } started)
+                {
+                    <span class="muted">· started @Format.Time(started)</span>
+                    <span class="muted">· @Format.Duration((run.EndedAt ?? Now) - started)</span>
+                }
+                @if (run.Sessions.Count > 0)
+                {
+                    <span class="muted">· session @string.Join(", ", run.Sessions.Select(ShortId))</span>
+                }
+            </header>
+            <ol class="events">
+                @foreach (var item in EventGroups.Group(run.Events).Reverse())
+                {
+                    <li @key="item.Id" class="@EventClass(item.Kind)">
+                        <span class="muted event-time">@Format.Time(item.OccurredAt)</span>
+                        <strong>@Format.EventKind(item.Kind)</strong>
+                        @if (item.Kind == TaskEvents.ToolUse || item.Kind == TaskEvents.SessionStarted || item.Kind == TaskEvents.Assigned)
+                        {
+                            <span class="event-inline">@item.Summary</span>
+                        }
+                        else if (!string.IsNullOrEmpty(item.Summary))
+                        {
+                            <div class="event-text">@item.Summary</div>
+                        }
+                    </li>
+                }
+            </ol>
+        </section>
+    }
+}
+
+@code {
+    /// <summary>The key of the choice that shows every run.</summary>
+    public const string AllRuns = "all";
+
+    private IReadOnlyList<TaskRun> _runs = [];
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<TaskEventView> Events { get; set; } = [];
+
+    /// <summary>The run chosen (its number, or <see cref="AllRuns"/>); none follows the latest run.</summary>
+    [Parameter]
+    public string? Selected { get; set; }
+
+    [Parameter]
+    public EventCallback<string?> SelectedChanged { get; set; }
+
+    [Parameter]
+    public DateTimeOffset Now { get; set; }
+
+    protected override void OnParametersSet() => _runs = EventRuns.Split(Events);
+
+    /// <summary>The run shown alone, or null when all are shown.</summary>
+    private TaskRun? Shown => Selected == AllRuns
+        ? null
+        : _runs.FirstOrDefault(r => Key(r) == Selected) ?? _runs[^1];
+
+    private string ShownKey => Shown is { } run ? Key(run) : AllRuns;
+
+    private static string Key(TaskRun run) => run.Number.ToString(CultureInfo.InvariantCulture);
+
+    // The latest run is shown by having none chosen, so that a run that starts later is followed.
+    private Task ChooseAsync(string? key) =>
+        SelectedChanged.InvokeAsync(key is null || key == Key(_runs[^1]) ? null : key);
+
+    private static string ShortId(string id) => id.Length > 8 ? id[..8] + "…" : id;
+
+    private static BadgeColor RunColor(TaskRun run) => run.State switch
+    {
+        "Succeeded" => BadgeColor.Success,
+        "Failed" => BadgeColor.Danger,
+        "Cancelled" => BadgeColor.Warning,
+        "Running" => BadgeColor.Brand,
+        _ => BadgeColor.Subtle,
+    };
+
+    private static string EventClass(string kind) => TaskEvents.IsMasters(kind) ? "event-master" : "";
+}

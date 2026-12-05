@@ -46,6 +46,7 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
             {
                 var onWorker = task.WorkerId is not null;
                 await SetAsync(tx, id, SwarmTaskStatus.Stopped, stopPending: onWorker);
+                await RecordAsync(tx, id, TaskEvents.Stopped, null);
                 if (onWorker)
                 {
                     await SendAsync(tx, task.WorkerId!, MessageTypes.CancelTask, id, new CancelTask(id));
@@ -67,17 +68,28 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
                 {
                     await SetAsync(tx, id, SwarmTaskStatus.Assigned);
                     await SendAsync(tx, task.WorkerId, MessageTypes.ContinueTask, id, new ContinueTask(id, ContinueMessage));
+                    await RecordAsync(tx, id, TaskEvents.Continued, $"In its session on {task.WorkerId}.");
                 }
                 else
                 {
                     await QueueAsync(tx, task);
+                    await RecordAsync(tx, id, TaskEvents.Continued, "Queued again: no session had started.");
                 }
             },
             cancellationToken);
 
     /// <summary>Drops the working copy and the session of a stopped task and queues it to be planned anew.</summary>
     public Task<ControlOutcome> RequeueAsync(string id, CancellationToken cancellationToken) =>
-        ControlAsync(id, [SwarmTaskStatus.Stopped], requireConfirmed: true, QueueAsync, cancellationToken);
+        ControlAsync(
+            id,
+            [SwarmTaskStatus.Stopped],
+            requireConfirmed: true,
+            async (tx, task) =>
+            {
+                await QueueAsync(tx, task);
+                await RecordAsync(tx, id, TaskEvents.Requeued, null);
+            },
+            cancellationToken);
 
     /// <summary>Drops the working copy of a stopped task and cancels it; only a person starts it again.</summary>
     public Task<ControlOutcome> CancelAsync(string id, CancellationToken cancellationToken) =>
@@ -89,6 +101,7 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
             {
                 await SetAsync(tx, id, SwarmTaskStatus.Cancelled);
                 await ReleaseAsync(tx, task);
+                await RecordAsync(tx, id, TaskEvents.Cancelled, "Cancelled by a person.");
             },
             cancellationToken);
 
@@ -124,6 +137,9 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
             "UPDATE tasks SET status = @status, error = NULL, stop_pending = @stopPending, updated_at = @now WHERE id = @id",
             new { status, stopPending = stopPending ? 1 : 0, now = Now(), id },
             tx);
+
+    private Task RecordAsync(IDbTransaction tx, string id, string kind, string? summary) =>
+        TaskEvents.AddAsync(tx, id, kind, summary, timeProvider.GetUtcNow());
 
     private Task<Envelope> SendAsync<T>(IDbTransaction tx, string workerId, string type, string taskId, T payload) =>
         outbox.EnqueueAsync(tx, Subjects.WorkerCommands(workerId), type, taskId, payload);

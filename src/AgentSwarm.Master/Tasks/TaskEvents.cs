@@ -1,0 +1,79 @@
+using System.Data;
+using AgentSwarm.Contracts;
+using Dapper;
+
+namespace AgentSwarm.Master.Tasks;
+
+/// <summary>
+/// A task's event log: what its worker reported and what the master did with it, in the order it was
+/// written, each in the transaction of the change it records.
+/// </summary>
+public static class TaskEvents
+{
+    /// <summary>Longest summary stored per event; agent messages and reviews can be long.</summary>
+    public const int MaxSummaryLength = 2000;
+
+    // Reported by the worker: its progress kinds, and its result as "Result:<outcome>".
+    public static readonly string Started = nameof(ProgressKind.Started);
+    public static readonly string SessionStarted = nameof(ProgressKind.SessionStarted);
+    public static readonly string ToolUse = nameof(ProgressKind.ToolUse);
+    public const string ResultPrefix = "Result:";
+
+    // Done by the master.
+    /// <summary>The scheduler gave the task to a worker; the summary names it.</summary>
+    public const string Assigned = "Assigned";
+
+    /// <summary>A person stopped the task.</summary>
+    public const string Stopped = "Stopped";
+
+    /// <summary>A person carried a stopped task on; the summary says where.</summary>
+    public const string Continued = "Continued";
+
+    /// <summary>A person queued a stopped task again, to start afresh.</summary>
+    public const string Requeued = "Requeued";
+
+    /// <summary>A person started a failed or cancelled task again; the summary is their note, if any.</summary>
+    public const string Retried = "Retried";
+
+    /// <summary>Reviews asked for changes and the task went back to work; the summary is what the session is told.</summary>
+    public const string ReviewRequested = "ReviewRequested";
+
+    /// <summary>All pull requests of the task were merged.</summary>
+    public const string Done = "Done";
+
+    /// <summary>The task was cancelled by a person or by a pull request closed unmerged; the summary says why.</summary>
+    public const string Cancelled = "Cancelled";
+
+    /// <summary>Kinds that begin a new run of the task once the one before it has started.</summary>
+    public static readonly IReadOnlySet<string> RunOpeners = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Assigned, Continued, Requeued, Retried, ReviewRequested, Started,
+    };
+
+    public static bool IsResult(string kind) => kind.StartsWith(ResultPrefix, StringComparison.Ordinal);
+
+    /// <summary>True for an event the master wrote, not one its worker reported.</summary>
+    public static bool IsMasters(string kind) =>
+        kind is Assigned or Stopped or Continued or Requeued or Retried or ReviewRequested or Done or Cancelled;
+
+    /// <summary>Records something the master did with a task.</summary>
+    public static Task AddAsync(IDbTransaction transaction, string taskId, string kind, string? summary, DateTimeOffset at) =>
+        InsertAsync(transaction, taskId, Guid.NewGuid().ToString(), kind, summary, at);
+
+    /// <summary>Records an event, with the id of the message that brought it.</summary>
+    internal static Task InsertAsync(IDbTransaction transaction, string taskId, string messageId, string kind, string? summary, DateTimeOffset at) =>
+        transaction.Connection!.ExecuteAsync(
+            """
+            INSERT INTO task_events (task_id, message_id, kind, summary, occurred_at)
+            VALUES (@taskId, @messageId, @kind, @summary, @occurredAt)
+            """,
+            new
+            {
+                taskId,
+                messageId,
+                kind,
+                summary = summary is { Length: > MaxSummaryLength } ? summary[..MaxSummaryLength] : summary,
+                occurredAt = at.ToString("O"),
+            },
+            transaction);
+}

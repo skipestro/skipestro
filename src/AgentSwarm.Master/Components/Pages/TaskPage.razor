@@ -3,6 +3,8 @@
 @inject TaskStore Store
 @inject TaskControl Control
 @inject IDialogService Dialogs
+@inject NavigationManager Navigation
+@inject TimeProvider Clock
 
 <PageTitle>@(_task?.Title ?? "Task") · AgentSwarm</PageTitle>
 
@@ -61,7 +63,7 @@ else
         <section class="task-main">
             <FluentTabs @bind-ActiveTabId="_tab" Appearance="TabsAppearance.Transparent">
                 <FluentTab Id="activity" Header="Activity">
-                    <EventLog Events="_events" />
+                    <RunLog Events="_events" Selected="@Run" SelectedChanged="ChooseRun" Now="@Clock.GetUtcNow()" />
                 </FluentTab>
                 <FluentTab Id="changes" Header="@($"Changes ({_changes.Count})")">
                     <ChangeList Changes="_changes" />
@@ -132,6 +134,10 @@ else
     [Parameter]
     public string Id { get; set; } = "";
 
+    /// <summary>The run whose events are shown, kept in the address; none shows the latest.</summary>
+    [SupplyParameterFromQuery(Name = "run")]
+    public string? Run { get; set; }
+
     protected override async Task LoadAsync(CancellationToken cancellationToken)
     {
         _task = await Store.GetAsync(Id, cancellationToken);
@@ -145,6 +151,9 @@ else
 
         _loaded = true;
     }
+
+    private void ChooseRun(string? run) =>
+        Navigation.NavigateTo(Navigation.GetUriWithQueryParameter("run", run), replace: true);
 
     private async Task OpenRetryAsync()
     {

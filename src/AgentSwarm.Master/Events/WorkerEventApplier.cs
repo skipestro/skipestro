@@ -14,9 +14,6 @@ namespace AgentSwarm.Master.Events;
 /// </summary>
 public sealed class WorkerEventApplier(Outbox outbox, TimeProvider timeProvider, ILogger<WorkerEventApplier> logger)
 {
-    /// <summary>Longest summary stored per event; agent messages can be long.</summary>
-    public const int MaxSummaryLength = 2000;
-
     public async Task HandleAsync(Envelope envelope, IDbTransaction transaction, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(envelope);
@@ -95,7 +92,7 @@ public sealed class WorkerEventApplier(Outbox outbox, TimeProvider timeProvider,
             _ => (SwarmTaskStatus.Failed, result.Error),
         };
 
-        await InsertEventAsync(envelope, $"Result:{result.Outcome}", error, transaction);
+        await InsertEventAsync(envelope, TaskEvents.ResultPrefix + result.Outcome, error, transaction);
         if (result.Outcome == TaskOutcome.Cancelled && current is not (SwarmTaskStatus.Stopped or SwarmTaskStatus.Assigned or SwarmTaskStatus.Running))
         {
             return;
@@ -157,21 +154,8 @@ public sealed class WorkerEventApplier(Outbox outbox, TimeProvider timeProvider,
         return stored is null && cost is null ? null : total.ToString(CultureInfo.InvariantCulture);
     }
 
-    private static Task<int> InsertEventAsync(Envelope envelope, string kind, string? summary, IDbTransaction transaction) =>
-        transaction.Connection!.ExecuteAsync(
-            """
-            INSERT INTO task_events (task_id, message_id, kind, summary, occurred_at)
-            VALUES (@taskId, @messageId, @kind, @summary, @occurredAt)
-            """,
-            new
-            {
-                taskId = envelope.CorrelationId,
-                messageId = envelope.MessageId.ToString(),
-                kind,
-                summary = summary is { Length: > MaxSummaryLength } ? summary[..MaxSummaryLength] : summary,
-                occurredAt = envelope.CreatedAt.ToString("O"),
-            },
-            transaction);
+    private static Task InsertEventAsync(Envelope envelope, string kind, string? summary, IDbTransaction transaction) =>
+        TaskEvents.InsertAsync(transaction, envelope.CorrelationId, envelope.MessageId.ToString(), kind, summary, envelope.CreatedAt);
 
     private string Now() => timeProvider.GetUtcNow().ToString("O");
 }

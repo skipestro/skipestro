@@ -127,6 +127,8 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         var message = command.Envelope.PayloadAs<ContinueTask>().Message;
         Assert.Contains("Rename it.", message, StringComparison.Ordinal);
         Assert.Contains("a.txt:3: Too long.", message, StringComparison.Ordinal);
+        var recorded = Assert.Single(await _tasks.GetEventsAsync(task.Id, Ct), e => e.Kind == TaskEvents.ReviewRequested);
+        Assert.Equal(message, recorded.Summary);
     }
 
     [Fact]
@@ -197,6 +199,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
 
         Assert.Equal(SwarmTaskStatus.Done, (await _tasks.GetAsync(task.Id, Ct))!.Status);
         Assert.Equal(task.Id, Assert.Single(await CommandsAsync(MessageTypes.ReleaseTask)).Envelope.PayloadAs<ReleaseTask>().TaskId);
+        Assert.Equal(TaskEvents.Done, (await _tasks.GetEventsAsync(task.Id, Ct))[^1].Kind);
         Assert.True(_forge.Issues[0].Closed);
         Assert.Single(await _tasks.ListAsync(Ct));
     }

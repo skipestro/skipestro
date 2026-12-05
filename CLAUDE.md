@@ -59,7 +59,9 @@ transaction.
 `CatalogValidator` stops the master from starting with a catalog whose workspaces point at nothing. `WorkerEventApplier`
 applies `TaskProgress` / `TaskResult` (ignoring events from a worker that does not own the task) and moves the task
 to `Running`, then `InReview` / `Failed` / `Cancelled`; a failed or cancelled result also sends `ReleaseTask`, so
-the worker drops that working copy and a retry starts afresh.
+the worker drops that working copy and a retry starts afresh. What the worker reports and every step the master
+takes with a task (assignment, stop, continue, requeue, cancel, retry, review sent back, merge) go into
+`task_events` through `TaskEvents`, in the transaction of the change they record.
 `TaskControl` (`POST /tasks/{id}/stop|continue|requeue|cancel`, buttons on the task page) stops a queued, assigned or
 running task: it becomes `Stopped` at once and `CancelTask` goes to its worker, whose cancelled result (`stop_pending`
 until it arrives) says the run ended; the worker pushes nothing and keeps the working copy. Only then are Continue
@@ -103,7 +105,8 @@ redirects there) so they never shadow an API route. `MainLayout` is a `FluentLay
 counts (`SwarmSummary`) and the theme switch, a `FluentNav` menu, the page. Pages and live parts derive from
 `LivePage`, which reloads their data once a second after the first interactive render. The task list filters by
 `TaskFilter` (kept in `?filter=`); the task page offers the stop, continue, requeue, cancel and retry actions of
-`TaskControl` and `TaskStore`. Styling uses the theme's tokens in `wwwroot/app.css`, so both themes apply.
+`TaskControl` and `TaskStore`, and shows the task's events by run (`EventRuns`, the run kept in `?run=`, the latest
+followed when none is chosen). Styling uses the theme's tokens in `wwwroot/app.css`, so both themes apply.
 `MasterApp` pins `ApplicationName` to the master assembly so that `MapStaticAssets` finds its manifest when a test
 host builds the app.
 

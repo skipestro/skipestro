@@ -164,7 +164,33 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.Equal([new TaskChangeView("app", "agent/x", "abc123")], await _tasks.GetChangesAsync(task.Id, Ct));
         Assert.Equal("s-1", view.SessionId);
         Assert.Equal(0.75m, view.CostUsd);
-        Assert.Equal(3, (await _tasks.GetEventsAsync(task.Id, Ct)).Count);
+        Assert.Equal(
+            [("Assigned", "w1"), ("Started", null), ("SessionStarted", "s-1"), ("Result:Succeeded", null)],
+            (await _tasks.GetEventsAsync(task.Id, Ct)).Select(e => (e.Kind, e.Summary)));
+    }
+
+    [Fact]
+    public async Task Master_records_what_it_does_with_a_task_among_its_events()
+    {
+        var task = await RunningTaskAsync();
+        await _control.StopAsync(task.Id, Ct);
+        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1"));
+        await _control.ContinueAsync(task.Id, Ct);
+        await ApplyAsync("w1", task.Id, 4, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Failed, [], "s-1", Error: "Broke."));
+        await _tasks.RetryAsync(task.Id, Ct, " Try the other way. ");
+
+        Assert.Equal(
+            [
+                ("Assigned", "w1"),
+                ("Started", null),
+                ("SessionStarted", "s-1"),
+                ("Stopped", null),
+                ("Result:Cancelled", null),
+                ("Continued", "In its session on w1."),
+                ("Result:Failed", "Broke."),
+                ("Retried", "Try the other way."),
+            ],
+            (await _tasks.GetEventsAsync(task.Id, Ct)).Select(e => (e.Kind, e.Summary)));
     }
 
     [Fact]
@@ -240,7 +266,7 @@ public sealed class MasterTests : IAsyncLifetime
         await ApplyAsync("intruder", task.Id, 1, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded));
 
         Assert.Equal(SwarmTaskStatus.Assigned, (await _tasks.GetAsync(task.Id, Ct))!.Status);
-        Assert.Empty(await _tasks.GetEventsAsync(task.Id, Ct));
+        Assert.Equal(["Assigned"], (await _tasks.GetEventsAsync(task.Id, Ct)).Select(e => e.Kind));
     }
 
     [Fact]

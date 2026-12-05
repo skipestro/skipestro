@@ -69,8 +69,9 @@ worker pushes the task branch, and only it: a history the agent rewrote, such as
 replaces the pushed one with `--force-with-lease`, so a task branch someone else moved is never overwritten.
 
 Open `http://localhost:5080/` for the web UI: the task list, filtered to open, in review, finished or all tasks,
-each task's details with its pull requests, cost and events (a run of tool calls shows as one line, such as
-`Bash ×3, Read`), and the registered workers with the task each one runs. It updates live, follows the system's
+each task's details with its pull requests, cost and events split by run, the latest shown first (a run of tool
+calls shows as one line, such as `Bash ×3, Read`, and the master's own steps, a review sent back or a retry with its
+note, show among them), and the registered workers with the task each one runs. It updates live, follows the system's
 light or dark theme until switched, and a task's page has its actions: stop a running task, then continue it, queue
 it again or cancel it, and start a failed or cancelled one again; like the API it listens on localhost only and has
 no sign-in.

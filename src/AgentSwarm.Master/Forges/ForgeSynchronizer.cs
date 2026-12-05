@@ -415,6 +415,12 @@ public sealed class ForgeSynchronizer(
                     "UPDATE tasks SET status = @status, error = @reason, updated_at = @now WHERE id = @TaskId",
                     new { status, reason, now = Now(), task.TaskId },
                     tx);
+                await TaskEvents.AddAsync(
+                    tx,
+                    task.TaskId,
+                    status == SwarmTaskStatus.Done ? TaskEvents.Done : TaskEvents.Cancelled,
+                    reason ?? (status == SwarmTaskStatus.Done ? "All pull requests were merged." : null),
+                    timeProvider.GetUtcNow());
                 if (task.WorkerId is not null)
                 {
                     await outbox.EnqueueAsync(tx, Subjects.WorkerCommands(task.WorkerId), MessageTypes.ReleaseTask, task.TaskId, new ReleaseTask(task.TaskId));
@@ -435,6 +441,7 @@ public sealed class ForgeSynchronizer(
         await InTransactionAsync(
             async tx =>
             {
+                await TaskEvents.AddAsync(tx, task.TaskId, TaskEvents.ReviewRequested, message, timeProvider.GetUtcNow());
                 if (task.WorkerId is null)
                 {
                     await tx.Connection!.ExecuteAsync(
