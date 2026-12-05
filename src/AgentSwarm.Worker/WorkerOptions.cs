@@ -80,9 +80,14 @@ public sealed class SidecarOptions
 
     public string? PermissionMode { get; set; } = "acceptEdits";
 
-    public int? MaxTurns { get; set; } = 50;
+    /// <summary>
+    /// Turns a session may take. Like <see cref="MaxBudgetUsd"/> it is a ceiling against a session that
+    /// runs away, not a budget for the task: set high enough that a real feature fits under it.
+    /// </summary>
+    public int? MaxTurns { get; set; } = 500;
 
-    public decimal? MaxBudgetUsd { get; set; } = 5m;
+    /// <summary>What a session may cost, as Claude Code reckons it; on a subscription the reckoning only.</summary>
+    public decimal? MaxBudgetUsd { get; set; } = 100m;
 
     public string? Model { get; set; }
 
