@@ -13,6 +13,31 @@ internal static class Format
 
     public static string Count(long? value) => value is null ? "–" : value.Value.ToString("N0", CultureInfo.InvariantCulture);
 
+    /// <summary>A token count rounded to thousands or millions with one decimal at most: <c>950</c>, <c>12.3K</c>, <c>2.3M</c>, <c>2M</c>.</summary>
+    public static string Tokens(long? value)
+    {
+        if (value is null)
+        {
+            return "–";
+        }
+
+        var n = value.Value;
+        var abs = Math.Abs((decimal)n);
+        if (abs < 1_000)
+        {
+            return n.ToString("N0", CultureInfo.InvariantCulture);
+        }
+
+        var (scaled, suffix) = abs < 1_000_000 ? (n / 1_000m, "K") : (n / 1_000_000m, "M");
+        scaled = Math.Round(scaled, 1, MidpointRounding.AwayFromZero);
+        if (suffix == "K" && Math.Abs(scaled) >= 1_000)
+        {
+            (scaled, suffix) = (scaled / 1_000m, "M");
+        }
+
+        return scaled.ToString("0.#", CultureInfo.InvariantCulture) + suffix;
+    }
+
     public static string Time(DateTimeOffset time) => time.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 
     /// <summary>How long ago a moment was, roughly: <c>just now</c>, <c>5 min ago</c>, <c>3 h ago</c>, <c>2 d ago</c>.</summary>

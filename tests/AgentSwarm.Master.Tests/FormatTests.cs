@@ -8,6 +8,21 @@ public sealed class FormatTests
     private static readonly DateTimeOffset Now = new(2026, 12, 5, 12, 0, 0, TimeSpan.Zero);
 
     [Theory]
+    [InlineData(0, "0")]
+    [InlineData(999, "999")]
+    [InlineData(1_000, "1K")]
+    [InlineData(12_345, "12.3K")]
+    [InlineData(999_949, "999.9K")]
+    [InlineData(999_999, "1M")]
+    [InlineData(1_000_000, "1M")]
+    [InlineData(2_000_000, "2M")]
+    [InlineData(2_345_678, "2.3M")]
+    public void Tokens_are_rounded_to_thousands_and_millions(long count, string expected) =>
+        Assert.Equal(expected, Format.Tokens(count));
+
+    [Fact]
+    public void Tokens_of_nothing_is_a_dash() => Assert.Equal("–", Format.Tokens(null));
+    [Theory]
     [InlineData(20, "just now")]
     [InlineData(5 * 60, "5 min ago")]
     [InlineData(3 * 3600 + 59, "3 h ago")]
