@@ -163,6 +163,24 @@ no time limit; its issue is told. A stopped task has three ways out, each a butt
 - **Cancel** (`POST /tasks/<id>/cancel`) drops the working copy; the task stays `Cancelled` until it is started again
   with retry.
 
+### Questions from the agent
+
+When a choice is not the agent's to make, it asks a person through its `ask_person` tool: up to four questions at
+once, each with its options and the one it recommends, then it ends its turn. The worker pushes nothing and keeps the
+working copy and the session; the task is `AwaitingAnswer`, holds no slot, waits with no time limit, is listed on the
+dashboard and its issue is told the questions. The task's page takes the answers (one option, or any number for a
+question that allows several, and an optional note), as does the API:
+
+```shell
+curl -X POST http://localhost:5080/tasks/<id>/answers -H "Content-Type: application/json" \
+  -d "{\"answers\":[{\"questionId\":\"format\",\"chosen\":[\"md\"],\"note\":\"Keep it short.\"}]}"
+```
+
+Every open question needs an answer. The answers continue the same session on the same worker; if that worker has left
+the swarm, the task is queued for a new session with the answers in its prompt. A task nobody wants to answer can be
+sent **back to the queue** or **cancelled** instead, as a stopped one. `GET /tasks/<id>` lists every question with its
+answer.
+
 ### Workspaces
 
 Repositories worked on together form a workspace: a root repository holding what they share (agent instructions,

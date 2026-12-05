@@ -29,12 +29,19 @@ public sealed record CreateTaskRequest(
 /// <summary>Optional request body of POST /tasks/{id}/retry: a note the agent gets with the task.</summary>
 public sealed record RetryTaskRequest(string? Message = null);
 
-/// <summary>A task with its working copy, its pushed changes and its events, as GET /tasks/{id} returns it.</summary>
+/// <summary>The body of POST /tasks/{id}/answers: an answer to each open question of the task.</summary>
+public sealed record AnswerTaskRequest(IReadOnlyList<QuestionAnswer>? Answers);
+
+/// <summary>
+/// A task with its working copy, its pushed changes, its events and the questions its agent asked, as GET /tasks/{id}
+/// returns it.
+/// </summary>
 public sealed record TaskDetails(
     TaskView Task,
     IReadOnlyList<TaskRepositoryView> Repositories,
     IReadOnlyList<TaskChangeView> Changes,
-    IReadOnlyList<TaskEventView> Events);
+    IReadOnlyList<TaskEventView> Events,
+    IReadOnlyList<QuestionView> Questions);
 
 /// <summary>Builds the master's web application: the HTTP API and the web UI.</summary>
 public static class MasterApp
@@ -65,6 +72,7 @@ public static class MasterApp
         builder.Services.AddSwarmMessaging(options.NodeId, options.DatabasePath, options.NatsUrl, MasterSchema.Migrations);
         builder.Services.AddSingleton<TaskStore>();
         builder.Services.AddSingleton<TaskControl>();
+        builder.Services.AddSingleton<TaskQuestions>();
         builder.Services.AddSingleton<TaskAttention>();
         builder.Services.AddSingleton<Scheduler>();
         builder.Services.AddSingleton<WorkerEventApplier>();
@@ -144,10 +152,25 @@ public static class MasterApp
 
         tasks.MapGet("/", (TaskStore store, CancellationToken ct) => store.ListAsync(ct));
 
-        tasks.MapGet("/{id}", async (string id, TaskStore store, CancellationToken ct) =>
+        tasks.MapGet("/{id}", async (string id, TaskStore store, TaskQuestions questions, CancellationToken ct) =>
             await store.GetAsync(id, ct) is { } task
-                ? Results.Ok(new TaskDetails(task, await store.GetRepositoriesAsync(id, ct), await store.GetChangesAsync(id, ct), await store.GetEventsAsync(id, ct)))
+                ? Results.Ok(new TaskDetails(
+                    task,
+                    await store.GetRepositoriesAsync(id, ct),
+                    await store.GetChangesAsync(id, ct),
+                    await store.GetEventsAsync(id, ct),
+                    await questions.ListAsync(id, ct)))
                 : Results.NotFound());
+
+        // Answers the open questions of a task waiting for answers, which carries it on.
+        tasks.MapPost("/{id}/answers", async (string id, AnswerTaskRequest request, TaskQuestions questions, TaskStore store, CancellationToken ct) =>
+            await questions.AnswerAsync(id, request.Answers ?? [], ct) switch
+            {
+                { Outcome: AnswerOutcome.Sent } => Results.Ok(await store.GetAsync(id, ct)),
+                { Outcome: AnswerOutcome.NotFound } => Results.NotFound(),
+                { Outcome: AnswerOutcome.Invalid, Error: var error } => Results.ValidationProblem(new Dictionary<string, string[]> { ["answers"] = [error!] }),
+                _ => Results.Conflict(new { error = "The task waits for no answers." }),
+            });
 
         // Starts a failed or cancelled task again, optionally with a note for the agent.
         tasks.MapPost("/{id}/retry", async (string id, RetryTaskRequest? request, TaskStore store, CancellationToken ct) => await store.RetryAsync(id, ct, request?.Message) switch

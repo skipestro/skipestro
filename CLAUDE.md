@@ -60,13 +60,18 @@ the forge user the master acts as, `IForge.GetCommitAuthorAsync`, as the author 
 transaction.
 `CatalogValidator` stops the master from starting with a catalog whose workspaces point at nothing. `WorkerEventApplier`
 applies `TaskProgress` / `TaskResult` (ignoring events from a worker that does not own the task) and moves the task
-to `Running`, then `InReview` / `Failed` / `Cancelled`; a `TaskUsage` (one model response's tokens, from any worker,
+to `Running`, then `InReview` / `Failed` / `Cancelled`, or `AwaitingAnswer` with the agent's questions stored as a new
+round in `task_questions`; a `TaskUsage` (one model response's tokens, from any worker,
 since tokens spent stay spent) goes into `message_usage`, keyed by task and message id and keeping the larger count
 of each kind, with its cost in millionths of a dollar reckoned by `UsagePricing` from `Master:Pricing` (per model id,
 else the longest id it starts with; none, no cost), and a task's tokens and cost are summed from there; a failed or cancelled result also sends `ReleaseTask`, so
 the worker drops that working copy and a retry starts afresh. What the worker reports and every step the master
 takes with a task (assignment, stop, continue, requeue, cancel, retry, review sent back, merge) go into
 `task_events` through `TaskEvents`, in the transaction of the change they record.
+`TaskQuestions` (`POST /tasks/{id}/answers`, the task page's form) takes an answer to every open question and sends
+the answers as `ContinueTask` to the session that asked (`Assigned`), or queues the task with them in
+`pending_message` if its worker was removed; a task awaiting answers leaves its worker free, waits with no time limit
+and may be requeued or cancelled instead.
 `TaskControl` (`POST /tasks/{id}/stop|continue|requeue|cancel`, buttons on the task page) stops a queued, assigned or
 running task: it becomes `Stopped` at once and `CancelTask` goes to its worker, whose cancelled result (`stop_pending`
 until it arrives) says the run ended; the worker pushes nothing and keeps the working copy. Only then are Continue
@@ -97,7 +102,8 @@ a task in review into the task's base branch and keep each description linking t
 issue's repository) and the sibling pull requests, check pull requests (all merged → `Done` + `ReleaseTask`, and the
 issue is closed; one closed unmerged → `Cancelled` + `ReleaseTask`, with what was merged in `tasks.error`; new
 changes-requested reviews → `ContinueTask` to the same worker's session, grouped by repository, or back to the queue
-with the reviews in the prompt if the worker was removed), and tell each issue of its task's state by comments.
+with the reviews in the prompt if the worker was removed), and tell each issue of its task's state by comments,
+the questions of each round among them (`issue_reported` = `questions:<round>`).
 The state lives in SQLite only, no labels carry it; a failed or cancelled task is queued again by
 `TaskStore.RetryAsync` (`POST /tasks/{id}/retry`, a button in the web UI), never from the issue; a note given
 with it goes into `tasks.pending_message`, which the scheduler appends to the next session's prompt as it stands

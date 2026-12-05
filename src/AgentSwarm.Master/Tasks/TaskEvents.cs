@@ -38,6 +38,9 @@ public static class TaskEvents
     /// <summary>Reviews asked for changes and the task went back to work; the summary is what the session is told.</summary>
     public const string ReviewRequested = "ReviewRequested";
 
+    /// <summary>A person answered the agent's questions; the summary is what the session is told.</summary>
+    public const string Answered = "Answered";
+
     /// <summary>All pull requests of the task were merged.</summary>
     public const string Done = "Done";
 
@@ -47,14 +50,14 @@ public static class TaskEvents
     /// <summary>Kinds that begin a new run of the task once the one before it has started.</summary>
     public static readonly IReadOnlySet<string> RunOpeners = new HashSet<string>(StringComparer.Ordinal)
     {
-        Assigned, Continued, Requeued, Retried, ReviewRequested, Started,
+        Assigned, Continued, Requeued, Retried, ReviewRequested, Answered, Started,
     };
 
     public static bool IsResult(string kind) => kind.StartsWith(ResultPrefix, StringComparison.Ordinal);
 
     /// <summary>True for an event the master wrote, not one its worker reported.</summary>
     public static bool IsMasters(string kind) =>
-        kind is Assigned or Stopped or Continued or Requeued or Retried or ReviewRequested or Done or Cancelled;
+        kind is Assigned or Stopped or Continued or Requeued or Retried or ReviewRequested or Answered or Done or Cancelled;
 
     /// <summary>Records something the master did with a task.</summary>
     public static Task AddAsync(IDbTransaction transaction, string taskId, string kind, string? summary, DateTimeOffset at) =>

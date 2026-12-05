@@ -170,5 +170,25 @@ internal static class MasterSchema
             ALTER TABLE tasks DROP COLUMN input_tokens;
             ALTER TABLE tasks DROP COLUMN output_tokens;
             """),
+        new(
+            22,
+            "questions the agent asks a person",
+            """
+            CREATE TABLE task_questions (
+                task_id      TEXT NOT NULL REFERENCES tasks (id),
+                round        INTEGER NOT NULL,
+                position     INTEGER NOT NULL,
+                question_id  TEXT NOT NULL,
+                question     TEXT NOT NULL,
+                context      TEXT,
+                multi_select INTEGER NOT NULL,
+                options      TEXT NOT NULL,
+                asked_at     TEXT NOT NULL,
+                chosen       TEXT,
+                note         TEXT,
+                answered_at  TEXT,
+                PRIMARY KEY (task_id, round, question_id)
+            );
+            """),
     ];
 }

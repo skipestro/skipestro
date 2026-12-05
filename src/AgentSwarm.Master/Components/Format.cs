@@ -71,6 +71,7 @@ internal static class Format
     /// <summary>An event's kind as words: <c>ReviewRequested</c> → <c>Review requested</c>, <c>Result:Failed</c> → <c>Result: Failed</c>.</summary>
     public static string EventKind(string kind) => kind switch
     {
+        TaskEvents.ResultPrefix + nameof(TaskOutcome.AwaitingAnswers) => "Result: Asks a person",
         _ when TaskEvents.IsResult(kind) => "Result: " + kind[TaskEvents.ResultPrefix.Length..],
         "AgentMessage" => "Agent",
         "ToolUse" => "Tools",
@@ -80,13 +81,18 @@ internal static class Format
     };
 
     /// <summary>A task status as words: <c>InReview</c> → <c>In review</c>.</summary>
-    public static string StatusText(string status) => status == SwarmTaskStatus.InReview ? "In review" : status;
+    public static string StatusText(string status) => status switch
+    {
+        SwarmTaskStatus.InReview => "In review",
+        SwarmTaskStatus.AwaitingAnswer => "Awaiting answer",
+        _ => status,
+    };
 
     /// <summary>The badge colour of a task status, by what it asks of a person.</summary>
     public static BadgeColor StatusColor(string status) => status switch
     {
         SwarmTaskStatus.Assigned or SwarmTaskStatus.Running => BadgeColor.Brand,
-        SwarmTaskStatus.Stopped => BadgeColor.Warning,
+        SwarmTaskStatus.Stopped or SwarmTaskStatus.AwaitingAnswer => BadgeColor.Warning,
         SwarmTaskStatus.InReview => BadgeColor.Informative,
         SwarmTaskStatus.Done => BadgeColor.Success,
         SwarmTaskStatus.Failed => BadgeColor.Danger,

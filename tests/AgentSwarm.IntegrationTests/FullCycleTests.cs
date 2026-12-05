@@ -268,6 +268,79 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
         }
     }
 
+    [Fact]
+    public async Task Agent_asks_a_person_and_its_session_finishes_the_task_with_the_answers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        await using var master = MasterApp.Build([], builder =>
+        {
+            builder.WebHost.UseTestServer();
+            Use(builder.Configuration, new()
+            {
+                ["Master:NatsUrl"] = _nats.Url,
+                ["Master:DatabasePath"] = Path.Combine(_repo.Root, "master.db"),
+                ["Master:SchedulerInterval"] = "00:00:00.200",
+                ["Master:Repositories:app:Url"] = _repo.RepositoryPath,
+                ["Master:Repositories:app:BaseBranch"] = _repo.DefaultBranch,
+            });
+        });
+        await master.StartAsync(ct);
+
+        var workerSettings = FakeSidecar.Configuration();
+        workerSettings["Sidecar:Environment:FAKE_SIDECAR_MODE"] = "questions";
+        workerSettings["Worker:Id"] = "worker-1";
+        workerSettings["Worker:NatsUrl"] = _nats.Url;
+        workerSettings["Worker:DatabasePath"] = Path.Combine(_repo.Root, "worker.db");
+        workerSettings["Worker:WorkspaceRoot"] = _repo.WorkspaceRoot;
+        workerSettings["Worker:Repositories:app:SshKeyPath"] = "";
+        using var worker = WorkerApp.Build([], builder => Use(builder.Configuration, workerSettings));
+        await worker.StartAsync(ct);
+
+        try
+        {
+            using var client = master.GetTestClient();
+            var response = await client.PostAsJsonAsync("/tasks", new CreateTaskRequest("app", "Write notes", "Pick a format."), ct);
+            var created = (await response.Content.ReadFromJsonAsync<TaskView>(ct))!;
+            var branch = $"agent/{created.Id}";
+
+            var waiting = await WaitForStatusAsync(client, created.Id, SwarmTaskStatus.AwaitingAnswer, ct);
+
+            Assert.Equal(["format", "extras"], waiting.Questions.Select(q => q.Id));
+            Assert.All(waiting.Questions, q => Assert.True(q.IsOpen));
+            Assert.Empty(waiting.Changes);
+            Assert.Throws<InvalidOperationException>(() => _repo.Git("rev-parse", "--verify", branch));
+            var page = await client.GetStringAsync(new Uri($"/ui/task/{created.Id}", UriKind.Relative), ct);
+            Assert.Contains("Which format should the notes use?", page, StringComparison.Ordinal);
+
+            // Answers that do not fit are refused; the task keeps waiting.
+            var refused = await client.PostAsJsonAsync($"/tasks/{created.Id}/answers", new AnswerTaskRequest([new("format", ["md", "txt"]), new("extras", [])]), ct);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+
+            var answered = await client.PostAsJsonAsync(
+                $"/tasks/{created.Id}/answers",
+                new AnswerTaskRequest([new("format", ["txt"]), new("extras", ["faq"], "Short ones.")]),
+                ct);
+            Assert.Equal(HttpStatusCode.OK, answered.StatusCode);
+
+            var done = await WaitForStatusAsync(client, created.Id, SwarmTaskStatus.InReview, ct);
+
+            Assert.Equal("fake-session", done.Task.SessionId);
+            var notes = _repo.Git("show", $"{branch}:fake-agent.txt");
+            Assert.Contains("Pick a format.", notes, StringComparison.Ordinal);
+            Assert.Contains("Answer: Plain text", notes, StringComparison.Ordinal);
+            Assert.Contains("Note: Short ones.", notes, StringComparison.Ordinal);
+            Assert.Equal(["txt"], done.Questions.Single(q => q.Id == "format").Chosen);
+            Assert.Contains(done.Events, e => e.Kind == TaskEvents.Answered);
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/tasks/{created.Id}/answers", new AnswerTaskRequest([]), ct)).StatusCode);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+            await master.StopAsync(CancellationToken.None);
+        }
+    }
+
     /// <summary>How the master's API writes its JSON: web defaults, enums by name.</summary>
     private static readonly JsonSerializerOptions ApiJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 

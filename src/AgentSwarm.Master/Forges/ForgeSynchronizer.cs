@@ -38,6 +38,9 @@ public sealed class ForgeSynchronizer(
         public const string Done = "done";
         public const string Cancelled = "cancelled";
         public const string Stopped = "stopped";
+
+        /// <summary>The agent asks a person; followed by the round of its questions, so that each round is told.</summary>
+        public const string QuestionsPrefix = "questions:";
     }
 
     /// <summary>
@@ -70,7 +73,12 @@ public sealed class ForgeSynchronizer(
                        t.issue_reported AS Reported, t.error AS Error,
                        (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id) AS Changes,
                        (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id AND c.pr_number IS NULL) AS ChangesWithoutPullRequest,
-                       (SELECT GROUP_CONCAT(c.pr_url, ' ') FROM task_changes c WHERE c.task_id = t.id) AS PullRequestUrls
+                       (SELECT GROUP_CONCAT(c.pr_url, ' ') FROM task_changes c WHERE c.task_id = t.id) AS PullRequestUrls,
+                       (SELECT MAX(q.round) FROM task_questions q WHERE q.task_id = t.id) AS QuestionRound,
+                       (SELECT GROUP_CONCAT('- ' || question, char(10)) FROM (
+                            SELECT q.question FROM task_questions q
+                            WHERE q.task_id = t.id AND q.round = (SELECT MAX(round) FROM task_questions WHERE task_id = t.id)
+                            ORDER BY q.position)) AS Questions
                 FROM tasks t
                 WHERE t.issue_number IS NOT NULL
                 """)).ToList();
@@ -471,6 +479,7 @@ public sealed class ForgeSynchronizer(
         SwarmTaskStatus.Done => Reported.Done,
         SwarmTaskStatus.Cancelled => Reported.Cancelled,
         SwarmTaskStatus.Stopped => Reported.Stopped,
+        SwarmTaskStatus.AwaitingAnswer => Reported.QuestionsPrefix + row.QuestionRound,
         _ when row.Reported is Reported.Review or Reported.Rework => Reported.Rework,
         _ => Reported.InProgress,
     };
@@ -484,6 +493,9 @@ public sealed class ForgeSynchronizer(
         Reported.Cancelled => $"The task is cancelled. {row.Error}".Trim(),
         Reported.Stopped => "The task was stopped by a person; its work waits on the worker until it is continued, queued again or cancelled.",
         Reported.InProgress when row.Reported == Reported.Stopped => "The task goes on.",
+        _ when wanted.StartsWith(Reported.QuestionsPrefix, StringComparison.Ordinal) =>
+            $"The agent asks a person before it goes on:\n\n{row.Questions}\n\nAnswer on the page of task `{row.TaskId}` in AgentSwarm; the task waits until then.",
+        Reported.InProgress when row.Reported?.StartsWith(Reported.QuestionsPrefix, StringComparison.Ordinal) == true => "Answered; the task goes on.",
         _ => null,
     };
 
@@ -509,6 +521,8 @@ public sealed class ForgeSynchronizer(
         public long Changes { get; init; }
         public long ChangesWithoutPullRequest { get; init; }
         public string? PullRequestUrls { get; init; }
+        public long? QuestionRound { get; init; }
+        public string? Questions { get; init; }
     }
 
     /// <summary>A pushed branch of a task in review, with its pull request once there is one.</summary>

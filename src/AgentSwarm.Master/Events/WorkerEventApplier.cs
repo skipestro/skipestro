@@ -10,7 +10,8 @@ namespace AgentSwarm.Master.Events;
 /// <summary>
 /// Applies events from workers to the master's task state. Runs inside the inbox transaction. A task
 /// that failed or was cancelled on its worker gets its working copy released there, so that nothing of
-/// it lingers on the machine and a retry starts from a clean one.
+/// it lingers on the machine and a retry starts from a clean one. A task whose agent asked a person
+/// questions waits for the answers, which are recorded as a new round of its questions.
 /// </summary>
 public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, TimeProvider timeProvider, ILogger<WorkerEventApplier> logger)
 {
@@ -87,8 +88,11 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
         var connection = transaction.Connection!;
         var current = await connection.ExecuteScalarAsync<string>("SELECT status FROM tasks WHERE id = @id", new { id = envelope.CorrelationId }, transaction);
         var changes = result.Changes ?? [];
+        var questions = result.Questions ?? [];
         var (status, error) = result.Outcome switch
         {
+            TaskOutcome.AwaitingAnswers when questions.Count > 0 => (SwarmTaskStatus.AwaitingAnswer, null),
+            TaskOutcome.AwaitingAnswers => (SwarmTaskStatus.Failed, "The agent waited for answers without asking anything."),
             TaskOutcome.Succeeded when changes.Count == 0 => (SwarmTaskStatus.Failed, "The agent finished without changing anything."),
             TaskOutcome.Succeeded => (SwarmTaskStatus.InReview, result.Error),
 
@@ -100,7 +104,7 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
             _ => (SwarmTaskStatus.Failed, result.Error),
         };
 
-        await InsertEventAsync(envelope, TaskEvents.ResultPrefix + result.Outcome, error, transaction);
+        await InsertEventAsync(envelope, TaskEvents.ResultPrefix + result.Outcome, status == SwarmTaskStatus.AwaitingAnswer ? Asked(questions) : error, transaction);
         if (result.Outcome == TaskOutcome.Cancelled && current is not (SwarmTaskStatus.Stopped or SwarmTaskStatus.Assigned or SwarmTaskStatus.Running))
         {
             return;
@@ -138,6 +142,11 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
                 id = envelope.CorrelationId,
             },
             transaction);
+
+        if (status == SwarmTaskStatus.AwaitingAnswer)
+        {
+            await TaskQuestions.AddAsync(transaction, envelope.CorrelationId, questions, envelope.CreatedAt);
+        }
 
         if (status is SwarmTaskStatus.Failed or SwarmTaskStatus.Cancelled)
         {
@@ -178,6 +187,9 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
                 cost = pricing.CostMicroUsd(usage),
             },
             transaction);
+
+    private static string Asked(IReadOnlyList<AgentQuestion> questions) =>
+        string.Join("\n", questions.Select(q => "- " + q.Question));
 
     private static Task InsertEventAsync(Envelope envelope, string kind, string? summary, IDbTransaction transaction) =>
         TaskEvents.InsertAsync(transaction, envelope.CorrelationId, envelope.MessageId.ToString(), kind, summary, envelope.CreatedAt);

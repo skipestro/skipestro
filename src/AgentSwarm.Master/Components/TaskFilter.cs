@@ -9,7 +9,10 @@ internal sealed record TaskFilter(string Key, string Title, IReadOnlyList<string
     public static readonly TaskFilter Open = new(
         "open",
         "Open",
-        [SwarmTaskStatus.Queued, SwarmTaskStatus.Assigned, SwarmTaskStatus.Running, SwarmTaskStatus.Stopped, SwarmTaskStatus.InReview]);
+        [
+            SwarmTaskStatus.Queued, SwarmTaskStatus.Assigned, SwarmTaskStatus.Running, SwarmTaskStatus.Stopped,
+            SwarmTaskStatus.AwaitingAnswer, SwarmTaskStatus.InReview,
+        ]);
 
     public static readonly TaskFilter Review = new("review", "In review", [SwarmTaskStatus.InReview]);
 

@@ -67,7 +67,7 @@ Arrows to NATS point the way the connection is opened: both the master and the w
 | Node agent | Worker | Holds the NATS connection, accepts tasks, reports progress, keeps the local outbox and inbox |
 | Workspace manager | Worker | A cached clone per repository; a task's working copy as a set of worktrees, one branch per task in each; push of the changed branches; cleanup after the task ends |
 | Sidecar supervisor | Worker | Starts, watches and restarts sidecar processes; one sidecar per running session |
-| Agent sidecar | Worker | Python process with the Claude Agent SDK; runs a session, exposes the `ask_master` tool and the permission callback |
+| Agent sidecar | Worker | Python process with the Claude Agent SDK; runs a session, exposes the `ask_person` tool (the permission callback later) |
 
 **Transport.** NATS JetStream, through the official .NET client (NATS.Net). Workers connect over TLS, each with its own NKey and permissions limited to its own subjects. JetStream provides persistence while a peer is offline, acknowledgements, redelivery and publish-side deduplication, so the project does not implement its own reliable delivery. An SSH tunnel is no longer required; it stays an option where the NATS port cannot be exposed. Details are under Messaging.
 
@@ -108,7 +108,7 @@ Five seams keep the MVP's choices replaceable; each has one implementation in th
 
 **Who does what with git.** The worker keeps one bare clone per repository as a cache, shared by every workspace and task, and fetches before each task. The task's working copy is a set of worktrees from those caches: the root's at `<tasks>/<task-id>`, each member's in its folder inside it, all on branch `agent/<task-id>` from their base branches. Tasks in different workspaces that touch the same repository therefore get separate worktrees, not separate clones; base branches are never checked out themselves, so git's one-branch-one-worktree rule does not get in the way. After every run the worker pushes the branches that moved from their base; it keeps every worktree until the task ends, since a review may need changes in a repository the first run left alone. A task ends for the worker when the master releases it: once its pull requests are merged or one is closed, and as soon as a run leaves it failed or cancelled, so that a task started again gets a fresh working copy. The worker keeps a member's folder out of its root's view through the root's `info/exclude`, so a root that does not ignore it stays clean. The master opens a pull request per pushed branch through `IForge`. Because the branches are on the remotes, a working copy can be rebuilt on any worker.
 
-**Commits are the agent's.** The agent commits by the rules of each repository (its own conventions and commit hooks, read from the repository's agent instructions). If a successful session leaves uncommitted changes, the worker resumes it once with a message naming the dirty folders of the working copy (`./` for the root, a member's path for a member), asking for the commits and telling the agent to stay inside the working copy; if changes remain after that, the task fails with that reason. The worker never commits on the agent's behalf, so no commit in a foreign style reaches the history. Each session runs on Claude Code's own system prompt with AgentSwarm's rules appended: nobody answers questions, the agent stays inside its working copy, and it commits but never pushes or opens pull requests. It cannot reach the remote either, so it does not fetch: the worker fetched every repository just before the run, and the agent rebases onto those `origin/*` branches. It reads the repository's own instructions (CLAUDE.md, project settings) and none of the settings of the account the worker runs as. It does choose the author: the forge user the master acts as, which the master sends with each repository of a task, with the worker's id added to the name (`AgentSwarm bot [worker-1]`); the email stays the account's, so the forge links the commits to it.
+**Commits are the agent's.** The agent commits by the rules of each repository (its own conventions and commit hooks, read from the repository's agent instructions). If a successful session leaves uncommitted changes, the worker resumes it once with a message naming the dirty folders of the working copy (`./` for the root, a member's path for a member), asking for the commits and telling the agent to stay inside the working copy; if changes remain after that, the task fails with that reason. The worker never commits on the agent's behalf, so no commit in a foreign style reaches the history. Each session runs on Claude Code's own system prompt with AgentSwarm's rules appended: nobody watches the session but a choice that is not the agent's goes to a person (see *Questions*), the agent stays inside its working copy, and it commits but never pushes or opens pull requests. It cannot reach the remote either, so it does not fetch: the worker fetched every repository just before the run, and the agent rebases onto those `origin/*` branches. It reads the repository's own instructions (CLAUDE.md, project settings) and none of the settings of the account the worker runs as. It does choose the author: the forge user the master acts as, which the master sends with each repository of a task, with the worker's id added to the name (`AgentSwarm bot [worker-1]`); the email stays the account's, so the forge links the commits to it.
 
 **IAgentRuntime** — `Start(task, workspace)`, `Resume(sessionId, message)`, `Cancel(sessionId)`, a stream of events (progress, question, permission request, the tokens of each model response, result).
 
@@ -122,8 +122,10 @@ stateDiagram-v2
     Queued --> Assigned: assigned to a worker
     Assigned --> Running: session starts
     Running --> InReview: PR opened
-    Running --> WaitingForAnswer: blocking question
-    WaitingForAnswer --> Queued: answer arrives
+    Running --> AwaitingAnswer: agent asks a person
+    AwaitingAnswer --> Assigned: answers sent, same session
+    AwaitingAnswer --> Queued: answered after its worker left, or back to the queue
+    AwaitingAnswer --> Cancelled: cancelled
     Running --> Queued: re-planned by hand, or unknown to its worker on reconnect
     InReview --> Queued: PR rejected with a comment
     InReview --> Done: merged
@@ -137,7 +139,7 @@ stateDiagram-v2
     Failed --> Queued: started again by hand
     Done --> [*]
     Failed --> [*]
-    note right of WaitingForAnswer: worker left free, session id saved
+    note right of AwaitingAnswer: worker left free, session id saved
 ```
 
 Any state before *Done* can also move to *Cancelled* from the web UI; it is left out of the drawing.
@@ -163,7 +165,7 @@ Any state before *Done* can also move to *Cancelled* from the web UI; it is left
 - **Re-planning keeps the work.** The new worker starts from the pushed `agent/<task-id>` branches where they exist, from the base branches otherwise. The old worker, if its cancel has not reached it yet, cannot overwrite that work: it pushes a rewritten task branch only with a lease on where it last saw that branch, so its push is refused.
 - **Attempts.** An attempt is counted when a session fails, not when a worker goes missing; after the maximum (3 to start with) the task goes to *Failed* for a human to look at.
 
-**Waiting for an answer.** When the agent asks a blocking question, its turn ends, the sidecar reports the session id, and the task moves to *WaitingForAnswer* and leaves its worker free. The answer re-queues it with a resume flag.
+**Awaiting an answer.** When the agent asks a person, its turn ends and the worker reports the questions with the session id, pushing nothing. The task moves to *AwaitingAnswer* and leaves its worker free; it waits with no time limit, as a stopped task does. The answers go to the same worker as `ContinueTask` and resume the session; if that worker has left the swarm, the task is queued for a new session with the answers in its prompt. A person may instead send the task back to the queue or cancel it.
 
 **Resume affinity.** The Agent SDK keeps a session's transcript in files on the machine that ran it, and the workspace is there too. A resumed task therefore goes back to the same worker, and its worktree is kept until the task ends, since the transcript is filed under the working directory. If a human removes that worker from the swarm, its tasks are re-planned to another worker and start a new session from the pushed branches, with the task's earlier runs and the review comments in the prompt. The task branches are pushed after every run from stage 2 on, so only the transcript ties a session to its worker; shipping the transcript is deferred.
 
@@ -210,11 +212,10 @@ Registration and heartbeats need no persistence and use core NATS: `Register` is
 | Worker → Master | `Heartbeat` | Core publish | Liveness, shown as the worker's online state |
 | Master → Worker | `AssignTask` | `COMMANDS` | Task, assignment number, resume flag and session id |
 | Master → Worker | `CancelTask` | `COMMANDS` | Stop a session and release the workspace |
-| Master → Worker | `Answer` | `COMMANDS` | The answer, its source (human or precedent); whether it is needed at all is an open question, see below |
+| Master → Worker | `ContinueTask` | `COMMANDS` | The next message of a finished session: a review's comments, or a person's answers to the agent's questions |
 | Worker → Master | `TaskProgress` | `EVENTS` | Status, short summary |
 | Worker → Master | `TaskUsage` | `EVENTS` | Tokens of one model response by kind (input, cache write, cache read, output) and its model, sent as the response comes; the master prices it from its own price table |
-| Worker → Master | `Question` | `EVENTS` | A question or permission request from the agent, with context |
-| Worker → Master | `TaskResult` | `EVENTS` | Outcome, branch, PR link, turns |
+| Worker → Master | `TaskResult` | `EVENTS` | Outcome, branch, PR link, turns; with *awaiting answers*, the agent's questions |
 
 **Versioning.** `Register` carries the protocol version; the master refuses a worker outside the supported range, so workers and master can be upgraded separately.
 
@@ -224,10 +225,10 @@ Registration and heartbeats need no persistence and use core NATS: `Register` is
 
 Every question is answered by a human in the MVP; the master only shows similar past decisions next to it, and answers on its own later, once the suggestions prove accurate.
 
-**How an agent asks.** The sidecar gives the agent an in-process tool `ask_master(question, kind, options?, assumption?)`. Permission requests from the SDK's permission callback go the same way, as kind *permission*.
+**How an agent asks.** The sidecar gives the agent an in-process MCP tool, `ask_person`, in place of Claude Code's own `AskUserQuestion`, which has no one to answer it in an unattended session. One call asks up to four questions, each with two to five options, the one the agent recommends (any number, for a question that takes several options) and why the choice matters. The tool tells the agent to end its turn, and the questions ride on the session's result; the session is suspended (see the lifecycle above). The agent's rules ask it to leave to a person only a choice that changes the outcome and that neither the task, the code nor the repository's conventions settle, and to decide minor ones itself, saying so in its final message.
 
-- **Blocking** — the agent cannot go on. Its turn ends and the session is suspended (see the lifecycle above).
-- **Non-blocking** — the agent goes on with the stated assumption; the master records it for later review.
+- **Answers.** The task's page shows the open questions with the recommended options chosen; a person may choose others and add a note, and sends all the answers at once. Each round of questions and its answers stay on the page as the task's decisions, and the issue is told each round by a comment that points to the page.
+- **Not yet:** non-blocking questions (the agent goes on with a stated assumption that is recorded for review), permission requests from the SDK's permission callback, answers on the issue, and decision records with precedent search (stage 7).
 
 **What a decision record holds.** Question as asked, the agent's context (task id, project, repository, component, relevant files), the answer, the rationale, who decided (person or precedent), when, the scope it applies to, and an optional expiry or a *revoked* flag.
 
@@ -296,10 +297,11 @@ The MVP is built in seven stages, each ending in something that runs end to end;
     - *Status:* implemented; see the README for both installers and for writing hooks. Checked on a developer machine: the worker registers with the master, runs a repository's hook under its service account and starts the agent; a session with a real API key and a push over SSH to a forge are not yet checked under the service. A hook cannot use winget, which does not work in a service; it installs through tools that do (`dotnet-install.ps1`, `uv`, `npm`) or from downloads.
 5. **Questions and suspend/resume.**
     - Before the stage starts: settle the role of `Answer` (open question below).
-    - `ask_master` tool and permission requests routed to the master.
-    - *WaitingForAnswer* frees the worker; the answer resumes the session on the same worker.
+    - `ask_person` tool and permission requests routed to the master.
+    - *AwaitingAnswer* frees the worker; the answer resumes the session on the same worker.
     - Questions answered in the web UI; every answer stored as a decision record.
     - *Exit:* an agent asks, its worker is freed, a human answers hours later, and the session finishes the task.
+    - *Status:* begun. The agent asks through `ask_person` and the answers continue its session through `ContinueTask`, so no `Answer` message is needed; questions and answers are kept per task, by round, and shown on the task's page. Not yet covered: permission requests, non-blocking questions and decision records.
 6. **Several workers, reliably.**
     - Spike on Temporal first; continue with NATS unless it clearly wins.
     - TLS and per-worker NKeys for NATS; heartbeats and online state; persistent assignment with assignment numbers; reconciliation on reconnect; offline and mismatch notifications; re-planning by hand in the web UI; retries of failed sessions.
@@ -338,7 +340,7 @@ The MVP is built in seven stages, each ending in something that runs end to end;
 - [ ] Which YouTrack statuses and fields map to *Ready*, *In progress by agent*, *In review*, *Done*? To be settled when the YouTrack source is built.
 - [ ] Budget defaults per task: tokens, cost, wall-clock time.
 - [ ] Secrets a task's environment needs (e.g. a workspace's own `fetch-secrets` step): none for tasks; fetched into the working copy by its setup, accepting that the agent can read them until tasks are isolated; or placed once on the worker machine, outside the working copies?
-- [ ] Is a separate `Answer` command needed? By the lifecycle, an answer re-queues the task and the session resumes through `AssignTask` with the resume flag, so `Answer` may only matter for permission requests answered while the session is still alive. To be settled before stage 5; it does not affect stages 1 to 4.
+- [ ] Is a separate `Answer` command needed? The answers to the agent's questions continue its session through `ContinueTask`, so `Answer` may only matter for permission requests answered while the session is still alive. To be settled with permission requests.
 - [ ] Temporal or NATS JetStream as the backbone from stage 6 on? Decided by the spike.
 - [ ] How does the master estimate a task's conflict risk and whether it is a breaking change: from the issue text by a model, from labels, from the files the previous tasks touched? To be settled before conflict-aware planning.
 - [ ] With Temporal, which channel carries the agent's progress stream? Workflow history is limited (about 2 MB per payload, about 50k events or 50 MB per workflow) and an activity heartbeat keeps only its last value, so `TaskProgress` needs a second channel. If that channel is NATS anyway, much of Temporal's advantage is gone; the spike answers this first.

@@ -16,7 +16,7 @@ public sealed record LostWorker(string WorkerId, DateTimeOffset? LastSeenAt, IRe
 public sealed record HeldTask(string Id, string Title, string Status);
 
 /// <summary>
-/// Finds what goes nowhere until a person acts: stopped tasks, recently failed ones, queued ones that no online
+/// Finds what goes nowhere until a person acts: stopped tasks, tasks whose agent asks a person, recently failed ones, queued ones that no online
 /// worker able to sign in to Claude can take, because none serves all of their repositories, and workers offline
 /// for long with tasks that wait for them.
 /// </summary>
@@ -40,7 +40,7 @@ public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOption
             """,
             new
             {
-                waiting = new[] { SwarmTaskStatus.Stopped, SwarmTaskStatus.Queued },
+                waiting = new[] { SwarmTaskStatus.Stopped, SwarmTaskStatus.AwaitingAnswer, SwarmTaskStatus.Queued },
                 failed = SwarmTaskStatus.Failed,
                 since,
             });
@@ -67,6 +67,7 @@ public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOption
             {
                 SwarmTaskStatus.Stopped when task.StopPending => "Stopping: waits for its worker to end the run.",
                 SwarmTaskStatus.Stopped => "Stopped: continue it, queue it again or cancel it.",
+                SwarmTaskStatus.AwaitingAnswer => "The agent asks a person: answer its questions on the task's page.",
                 SwarmTaskStatus.Failed => string.IsNullOrWhiteSpace(task.Error) ? "Failed." : task.Error,
                 _ => NoWorkerFor(repositories[task.Id].ToList(), workers),
             };
@@ -110,7 +111,7 @@ public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOption
     /// <summary>States in which a task waits for its worker: given or running there, or kept there for later.</summary>
     private static readonly string[] Held =
     [
-        SwarmTaskStatus.Assigned, SwarmTaskStatus.Running, SwarmTaskStatus.Stopped, SwarmTaskStatus.InReview,
+        SwarmTaskStatus.Assigned, SwarmTaskStatus.Running, SwarmTaskStatus.Stopped, SwarmTaskStatus.AwaitingAnswer, SwarmTaskStatus.InReview,
     ];
 
     /// <summary>Why no worker can take a queued task with these repositories, or null if one can.</summary>
