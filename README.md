@@ -147,7 +147,9 @@ curl -X POST http://localhost:5080/tasks -H "Content-Type: application/json" \
 ```
 
 The sidecar's limits (allowed tools, permission mode, turns, budget, model) are under `Sidecar` in the worker's
-`appsettings.json`.
+`appsettings.json`. The agent runs without anyone to approve a request, so whatever is not allowed there is refused:
+by default it may edit files and run any command in Bash or PowerShell, which it needs to commit, build and test.
+What keeps it in bounds is the account it runs as, without administrator rights on an installed worker.
 
 ### Repository hooks
 
