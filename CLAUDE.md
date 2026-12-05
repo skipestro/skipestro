@@ -152,7 +152,10 @@ version, new sources or not.
 
 **Sidecar protocol.** One JSON line on stdin starts the session (snake_case options); stdout carries JSON-line events
 (`session_started`, `message`, `tool_use`, `usage` with one model response's tokens by kind, sent once per change of
-them since the messages of a response repeat its usage, then one final `result` / `error` / `cancelled`); a `cancel` line or stdin
+them since the messages of a response repeat its usage, then one final `result` / `error` / `cancelled`). A response's
+messages carry its usage from before the model finished, so their output tokens fall short: the session streams partial
+messages (`include_partial_messages`) and `ResponseStreams` sends the final counts from each response's `message_delta`,
+the main agent's and each subagent's apart by `parent_tool_use_id`. A `cancel` line or stdin
 EOF stops it; logs go to stderr. The session gets an in-process MCP tool, `mcp__agentswarm__ask_person` (`questions.py`), in
 place of Claude Code's own `AskUserQuestion`: it checks the agent's questions (1–4, each with 2–5 options, exactly one
 recommended unless `multi_select`) and tells it to end its turn, and the `result` carries them as `questions`. `SidecarAgentRuntime` turns an exit without a final event into an error. The session

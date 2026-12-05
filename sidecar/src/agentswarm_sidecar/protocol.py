@@ -2,7 +2,7 @@
 
 The worker writes a ``start`` request first and may later write ``cancel``. The
 sidecar writes events: ``session_started``, ``message``, ``tool_use`` and ``usage``
-(the tokens of one model response), then exactly one of ``result``, ``error`` or
+(the tokens of one model response, sent again as they grow), then exactly one of ``result``, ``error`` or
 ``cancelled``, and exits. A ``result`` lists the ``questions`` the agent asked a person, if any.
 """
 
@@ -14,6 +14,7 @@ from typing import Any
 from claude_agent_sdk import (
     AssistantMessage,
     ResultMessage,
+    StreamEvent,
     SystemMessage,
     TextBlock,
     ToolUseBlock,
@@ -64,8 +65,47 @@ class StartRequest:
         )
 
 
-def translate(message: Any) -> list[Event]:
-    """Turns one SDK message into the events the worker cares about."""
+class ResponseStreams:
+    """Follows the stream events of the model's responses for their final token counts.
+
+    The messages of a response carry its usage as it stood when each of its content blocks was
+    complete, before the model finished: their output tokens fall short. The final counts come
+    in the response's ``message_delta`` only, a stream event the SDK sends with
+    ``include_partial_messages``. A response's id, model and input come in its ``message_start``;
+    the main agent's responses and each subagent's stream apart, told by ``parent_tool_use_id``."""
+
+    def __init__(self) -> None:
+        self._open: dict[str | None, Event] = {}
+
+    def usage_of(self, message: StreamEvent) -> Event | None:
+        event = message.event
+        stream = message.parent_tool_use_id
+        if event.get("type") == "message_start":
+            response = event.get("message") or {}
+            if response.get("id"):
+                self._open[stream] = {
+                    "message_id": response["id"],
+                    "model": response.get("model"),
+                    "usage": dict(response.get("usage") or {}),
+                }
+            return None
+
+        if event.get("type") != "message_delta" or stream not in self._open:
+            return None
+
+        response = self._open.pop(stream)
+        # The delta's counts are the response's totals; a kind it leaves out stands as it started.
+        usage = response["usage"] | {k: v for k, v in (event.get("usage") or {}).items() if v is not None}
+        return usage_event(response["message_id"], response["model"], usage)
+
+
+def translate(message: Any, streams: ResponseStreams | None = None) -> list[Event]:
+    """Turns one SDK message into the events the worker cares about. Stream events count only for
+    the final usage of each response, and only with ``streams`` to follow them."""
+    if isinstance(message, StreamEvent):
+        usage = streams.usage_of(message) if streams else None
+        return [usage] if usage else []
+
     if isinstance(message, SystemMessage):
         if message.subtype == "init" and message.data.get("session_id"):
             return [{"type": "session_started", "session_id": message.data["session_id"]}]
@@ -98,16 +138,22 @@ def translate(message: Any) -> list[Event]:
 
 
 def usage_of(message: AssistantMessage) -> Event | None:
-    """The tokens of the model response a message belongs to. One response can arrive as several
-    messages with the same id, so the master keys usage by it; a message without an id
-    cannot be told apart from its siblings and is left out."""
+    """The tokens of the model response a message belongs to, as they stood when the message
+    was complete (``ResponseStreams`` gives the final ones). One response can arrive as several
+    messages with the same id, so the master keys usage by it and keeps the larger count of
+    each kind; a message without an id cannot be told apart from its siblings and is left out."""
     usage = message.usage
     if not usage or not message.message_id:
         return None
+    return usage_event(message.message_id, message.model, usage)
+
+
+def usage_event(message_id: str, model: str | None, usage: dict[str, Any]) -> Event:
+    """A ``usage`` event from the API's usage of a response."""
     return {
         "type": "usage",
-        "message_id": message.message_id,
-        "model": message.model,
+        "message_id": message_id,
+        "model": model,
         "input_tokens": int(usage.get("input_tokens") or 0),
         "cache_creation_tokens": int(usage.get("cache_creation_input_tokens") or 0),
         "cache_read_tokens": int(usage.get("cache_read_input_tokens") or 0),

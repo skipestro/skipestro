@@ -4,12 +4,13 @@ import pytest
 from claude_agent_sdk import (
     AssistantMessage,
     ResultMessage,
+    StreamEvent,
     SystemMessage,
     TextBlock,
     ToolUseBlock,
 )
 
-from agentswarm_sidecar.protocol import ProtocolError, StartRequest, translate
+from agentswarm_sidecar.protocol import ProtocolError, ResponseStreams, StartRequest, translate
 from agentswarm_sidecar.runner import build_options, run_session
 
 START = {"type": "start", "prompt": "Add a README", "cwd": "/work/t1"}
@@ -160,6 +161,77 @@ def test_usage_repeated_by_the_messages_of_one_response_is_reported_once():
     usage = [(e["message_id"], e["output_tokens"]) for e in run(fake_query) if e["type"] == "usage"]
 
     assert usage == [("msg-1", 40), ("msg-1", 90), ("msg-2", 40)]
+
+
+def stream(event, parent=None):
+    return StreamEvent(uuid="u", session_id="s-1", event=event, parent_tool_use_id=parent)
+
+
+def message_start(message_id, output_tokens=1):
+    return {
+        "type": "message_start",
+        "message": {
+            "id": message_id,
+            "model": "claude-haiku-5-5",
+            "usage": {**USAGE, "output_tokens": output_tokens},
+        },
+    }
+
+
+def message_delta(output_tokens):
+    return {"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": output_tokens}}
+
+
+def test_session_asks_for_stream_events():
+    assert build_options(StartRequest.parse(START)).include_partial_messages is True
+
+
+def test_a_responses_final_tokens_come_from_its_message_delta():
+    streams = ResponseStreams()
+
+    assert translate(stream(message_start("msg-1")), streams) == []
+    assert translate(stream({"type": "content_block_delta", "delta": {"text": "Hi"}}), streams) == []
+    assert translate(stream(message_delta(264)), streams) == [
+        {
+            "type": "usage",
+            "message_id": "msg-1",
+            "model": "claude-haiku-5-5",
+            "input_tokens": 100,
+            "cache_creation_tokens": 20,
+            "cache_read_tokens": 5,
+            "output_tokens": 264,
+        }
+    ]
+    assert translate(stream({"type": "message_stop"}), streams) == []
+
+
+def test_stream_events_without_streams_to_follow_report_nothing():
+    assert translate(stream(message_start("msg-1"))) == []
+    assert translate(stream(message_delta(264))) == []
+
+
+def test_a_subagents_responses_are_not_mixed_with_the_main_agents():
+    streams = ResponseStreams()
+    translate(stream(message_start("main-1")), streams)
+    translate(stream(message_start("sub-1"), parent="tool-7"), streams)
+
+    [sub] = translate(stream(message_delta(30), parent="tool-7"), streams)
+    [main] = translate(stream(message_delta(500)), streams)
+
+    assert (sub["message_id"], sub["output_tokens"]) == ("sub-1", 30)
+    assert (main["message_id"], main["output_tokens"]) == ("main-1", 500)
+
+
+def test_session_reports_a_responses_final_tokens_after_its_partial_ones():
+    async def fake_query(prompt, options):
+        yield stream(message_start("msg-1"))
+        yield assistant("Writing the file", usage={**USAGE, "output_tokens": 16})
+        yield stream(message_delta(386))
+        yield result_message()
+
+    usage = [(e["message_id"], e["output_tokens"]) for e in run(fake_query) if e["type"] == "usage"]
+
+    assert usage == [("msg-1", 16), ("msg-1", 386)]
 
 
 def run(query_fn):

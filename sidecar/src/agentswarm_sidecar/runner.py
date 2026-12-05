@@ -7,7 +7,7 @@ from typing import Any
 
 from claude_agent_sdk import ClaudeAgentOptions, query
 
-from .protocol import Event, StartRequest, translate
+from .protocol import Event, ResponseStreams, StartRequest, translate
 from .questions import SERVER, QUALIFIED_NAME, Questions, ask_person_server
 
 QueryFn = Callable[..., AsyncIterator[Any]]
@@ -34,6 +34,8 @@ def build_options(request: StartRequest, questions: Questions | None = None) -> 
         system_prompt=system_prompt,  # type: ignore[arg-type]
         setting_sources=["project"],
         resume=request.resume_session_id,
+        # For the final token counts of each response; see ResponseStreams.
+        include_partial_messages=True,
     )
 
 
@@ -44,10 +46,11 @@ async def run_session(
     carries the questions the agent asked a person, if it asked any."""
     got_result = False
     last_usage: Event | None = None
+    streams = ResponseStreams()
     questions = questions or Questions()
     try:
         async for message in query_fn(prompt=request.prompt, options=build_options(request, questions)):
-            for event in translate(message):
+            for event in translate(message, streams):
                 if event["type"] == "usage":
                     # The messages of one response repeat its usage; one copy is enough.
                     if event == last_usage:
