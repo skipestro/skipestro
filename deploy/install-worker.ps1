@@ -148,13 +148,15 @@ if ($null -eq $uv) {
 Stop-NodeService $service
 
 # The programs. The sidecar's Python and environment live in its folder, where the service can read them;
-# copies rather than links into this administrator's uv cache, which the service cannot read.
+# copies rather than links into this administrator's uv cache, which the service cannot read. The sidecar is
+# installed into its environment as a built copy, which uv keeps as long as the version it was built with is
+# unchanged, new sources or not: it is rebuilt on every run.
 Copy-Program $workerBuild $workerProgram
 Copy-Program $sidecarBuild $sidecarProgram -Keep @('.venv', 'python')
 $env:UV_PYTHON_INSTALL_DIR = Join-Path $sidecarProgram 'python'
 $env:UV_PYTHON_PREFERENCE = 'only-managed'
 $env:UV_LINK_MODE = 'copy'
-& $uv sync --project $sidecarProgram --frozen --no-dev --no-editable --quiet
+& $uv sync --project $sidecarProgram --frozen --no-dev --no-editable --reinstall-package agentswarm-sidecar --quiet
 if ($LASTEXITCODE -ne 0) {
     throw "uv could not prepare the sidecar's environment (exit code $LASTEXITCODE)."
 }
