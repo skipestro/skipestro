@@ -70,7 +70,9 @@ inside the root's worktree and are listed in the root cache's `info/exclude`), r
 `Worker:HookTimeout`, skipped while its blob id matches `provisioned_hooks`; a failure fails the task before the
 session), streams `IAgentRuntime` events as progress, gives the session one more turn if it left changes uncommitted, pushes the
 branches that moved past their base (never forced) and reports the result with the pushed changes — all via
-the outbox. Tasks left `Running` by a shutdown are reset to `Pending` at start.
+the outbox. Tasks left `Running` by a shutdown are reset to `Pending` at start. A released working copy that
+cannot be removed yet (a process of the ended session still holds it) stays `Releasing` and is tried again after
+`TaskExecutor.ReleaseRetryDelay`; no failure of an executor round stops the worker.
 
 **Forge flow** (`Forges/`). `ForgeSyncService` runs `ForgeSynchronizer` in rounds: import open issues assigned to the
 master's forge user (the owner of its token) as tasks, once per issue (`repo:<member>` labels pick a workspace

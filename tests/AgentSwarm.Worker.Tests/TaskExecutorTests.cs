@@ -255,6 +255,34 @@ public sealed class TaskExecutorTests : IDisposable
         Assert.Single(runtime.Requests);
     }
 
+    [Fact]
+    public async Task Working_copy_that_cannot_be_removed_yet_is_released_on_a_later_attempt()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var clock = new ManualClock();
+        var executor = Executor(db, new ScriptedRuntime(Run.Committing()), clock);
+        await InsertTaskAsync(db, "t1");
+        await executor.RunAsync(Task("t1"), Ct);
+        await SetStatusAsync(db, "t1", LocalTaskStatus.Releasing);
+        var folder = Path.Combine(_remote.WorkspaceRoot, "tasks", "t1");
+
+        // A process of the ended session still holds a file in the working copy.
+        using (File.Open(Path.Combine(folder, "held.txt"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+        {
+            await executor.ReleaseFinishedAsync(Ct);
+        }
+
+        Assert.Equal(LocalTaskStatus.Releasing, await StatusAsync(db, "t1"));
+        await executor.ReleaseFinishedAsync(Ct);
+        Assert.Equal(LocalTaskStatus.Releasing, await StatusAsync(db, "t1"));
+
+        clock.Now += TaskExecutor.ReleaseRetryDelay;
+        await executor.ReleaseFinishedAsync(Ct);
+
+        Assert.Equal("", await StatusAsync(db, "t1"));
+        Assert.False(Directory.Exists(folder));
+    }
+
     [Theory]
     [InlineData(300, "5 minutes")]
     [InlineData(60, "1 minute")]
@@ -273,7 +301,10 @@ public sealed class TaskExecutorTests : IDisposable
         _remote.CommitFile(branch, ".agentswarm/hooks/provision-worker.ps1", string.Join(Environment.NewLine, lines));
     }
 
-    private TaskExecutor Executor(TestDatabase db, IAgentRuntime runtime, params string[] repositories)
+    private TaskExecutor Executor(TestDatabase db, IAgentRuntime runtime, params string[] repositories) =>
+        Executor(db, runtime, TimeProvider.System, repositories);
+
+    private TaskExecutor Executor(TestDatabase db, IAgentRuntime runtime, TimeProvider clock, params string[] repositories)
     {
         var options = Options.Create(new WorkerOptions
         {
@@ -293,8 +324,15 @@ public sealed class TaskExecutorTests : IDisposable
             new RepositoryHooks(db.Database, workspaces, options, TimeProvider.System, NullLogger<RepositoryHooks>.Instance),
             runtime,
             options,
-            TimeProvider.System,
+            clock,
             NullLogger<TaskExecutor>.Instance);
+    }
+
+    private sealed class ManualClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
+
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private LocalTask Task(string id, string repository = "app", string? sessionId = null, string? nextMessage = null, string? model = null) =>
@@ -325,6 +363,12 @@ public sealed class TaskExecutorTests : IDisposable
         await using var connection = await db.Database.OpenAsync();
         var bodies = await connection.QueryAsync<byte[]>("SELECT body FROM outbox ORDER BY rowid");
         return bodies.Select(b => ProtocolJson.Deserialize<Envelope>(b)).ToList();
+    }
+
+    private static async Task SetStatusAsync(TestDatabase db, string id, string status)
+    {
+        await using var connection = await db.Database.OpenAsync();
+        await connection.ExecuteAsync("UPDATE local_tasks SET status = @status WHERE task_id = @id", new { id, status });
     }
 
     private static async Task<string> StatusAsync(TestDatabase db, string id)

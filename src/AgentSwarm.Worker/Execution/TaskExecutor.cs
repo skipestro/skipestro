@@ -30,6 +30,12 @@ public sealed class TaskExecutor(
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
 
+    /// <summary>How long a working copy that could not be removed waits before the next attempt.</summary>
+    internal static readonly TimeSpan ReleaseRetryDelay = TimeSpan.FromSeconds(30);
+
+    // Working copies that could not be removed yet, by task, with the time of the next attempt.
+    private readonly Dictionary<string, DateTimeOffset> _releaseRetries = new(StringComparer.Ordinal);
+
     /// <summary>Longest agent text forwarded in one progress event.</summary>
     public const int MaxSummaryLength = 2000;
 
@@ -47,15 +53,24 @@ public sealed class TaskExecutor(
                     running.Remove(done);
                 }
 
-                await ReleaseFinishedAsync(stoppingToken);
-
-                var free = options.Value.Slots - running.Count;
-                if (free > 0)
+                // A round that fails is tried again on the next poll: stopping here would stop the
+                // whole worker, its running tasks with it.
+                try
                 {
-                    foreach (var task in await NextPendingAsync(running.Keys, free, stoppingToken))
+                    await ReleaseFinishedAsync(stoppingToken);
+
+                    var free = options.Value.Slots - running.Count;
+                    if (free > 0)
                     {
-                        running[task.TaskId] = RunGuardedAsync(task, stoppingToken);
+                        foreach (var task in await NextPendingAsync(running.Keys, free, stoppingToken))
+                        {
+                            running[task.TaskId] = RunGuardedAsync(task, stoppingToken);
+                        }
                     }
+                }
+                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                {
+                    logger.LogError(ex, "A round of the task executor failed; trying again.");
                 }
 
                 await Task.Delay(PollInterval, timeProvider, stoppingToken);
@@ -258,7 +273,12 @@ public sealed class TaskExecutor(
             ? member.Path.Replace('\\', '/').TrimEnd('/') + "/"
             : "./";
 
-    private async Task ReleaseFinishedAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Removes the working copies of the tasks the master released. One that cannot be removed yet, such
+    /// as a folder a process of the ended session still holds, stays Releasing and is tried again later.
+    /// Exposed for tests.
+    /// </summary>
+    internal async Task ReleaseFinishedAsync(CancellationToken cancellationToken)
     {
         List<LocalTask> releasing;
         await using (var connection = await database.OpenAsync(cancellationToken))
@@ -268,9 +288,26 @@ public sealed class TaskExecutor(
                 new { releasing = LocalTaskStatus.Releasing })).Select(r => r.ToTask()).ToList();
         }
 
+        var now = timeProvider.GetUtcNow();
         foreach (var task in releasing)
         {
-            await workspaces.ReleaseAsync(task.Repositories, task.TaskId, cancellationToken);
+            if (_releaseRetries.TryGetValue(task.TaskId, out var retryAt) && now < retryAt)
+            {
+                continue;
+            }
+
+            try
+            {
+                await workspaces.ReleaseAsync(task.Repositories, task.TaskId, cancellationToken);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                _releaseRetries[task.TaskId] = now + ReleaseRetryDelay;
+                logger.LogWarning(ex, "Could not release the working copy of task {TaskId}; trying again in {Delay}.", task.TaskId, ReleaseRetryDelay);
+                continue;
+            }
+
+            _releaseRetries.Remove(task.TaskId);
             await using var connection = await database.OpenAsync(cancellationToken);
             await connection.ExecuteAsync(
                 "DELETE FROM local_tasks WHERE task_id = @taskId AND status = @releasing",
