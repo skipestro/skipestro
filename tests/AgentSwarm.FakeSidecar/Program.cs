@@ -7,6 +7,8 @@
 //                       there is none, in the working directory; commits it and reports a result
 //   lazy              - like success, but commits only when its session is resumed
 //   stubborn          - like success, but never commits
+//   questions         - writes the prompt like success, leaves it uncommitted and asks a person two
+//                       questions; resumed, it works like success with the answers as its prompt
 //   error             - reports an error event
 //   crash             - exits with code 3 without a final event
 //   hang              - waits until it receives a cancel request, then reports cancelled
@@ -51,6 +53,51 @@ switch (mode)
 
         return 0;
 
+    case "questions" when !resumed:
+        foreach (var folder in WorkingTrees(cwd).DefaultIfEmpty(cwd))
+        {
+            File.AppendAllText(Path.Combine(folder, "fake-agent.txt"), prompt + "\n");
+        }
+
+        Emit(new { type = "tool_use", name = "mcp__agentswarm__ask_person" });
+        Emit(new
+        {
+            type = "result",
+            session_id = "fake-session",
+            is_error = false,
+            subtype = "success",
+            num_turns = 1,
+            text = "Waiting for a decision.",
+            questions = new object[]
+            {
+                new
+                {
+                    id = "format",
+                    question = "Which format should the notes use?",
+                    context = "They are read on the forge.",
+                    multi_select = false,
+                    options = new object[]
+                    {
+                        new { id = "md", label = "Markdown", description = "Rendered by the forge.", recommended = true },
+                        new { id = "txt", label = "Plain text", recommended = false },
+                    },
+                },
+                new
+                {
+                    id = "extras",
+                    question = "What else should they cover?",
+                    multi_select = true,
+                    options = new object[]
+                    {
+                        new { id = "usage", label = "Usage", recommended = true },
+                        new { id = "faq", label = "FAQ", recommended = false },
+                        new { id = "history", label = "History", recommended = true },
+                    },
+                },
+            },
+        });
+        return 0;
+
     default:
         Emit(new { type = "message", text = model is null ? "Working on it." : $"Working on it as {model}." });
         if (Environment.GetEnvironmentVariable("FAKE_SIDECAR_RULES_FILE") is { Length: > 0 } rulesFile)
@@ -81,7 +128,7 @@ switch (mode)
 
         var commits = mode switch
         {
-            "lazy" => resumed,
+            "lazy" or "questions" => resumed,
             "stubborn" => false,
             _ => true,
         };

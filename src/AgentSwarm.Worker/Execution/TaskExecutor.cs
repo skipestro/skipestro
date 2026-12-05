@@ -15,7 +15,8 @@ namespace AgentSwarm.Worker.Execution;
 /// <summary>
 /// Runs pending tasks one at a time, oldest first: prepares the working copy, runs the
 /// repositories' provisioning hooks, runs the agent, pushes what it committed and reports progress
-/// and the result through the outbox.
+/// and the result through the outbox. A session that asked a person questions pushes nothing: the
+/// result carries the questions, and the answers continue it.
 /// A task interrupted by a shutdown is run again on the next start; a finished task keeps its
 /// working copy for a follow-up until the master releases it.
 /// </summary>
@@ -168,16 +169,23 @@ public sealed class TaskExecutor(
             sessionId = run.SessionId;
             turns.Add(run.Final);
             var (outcome, error) = OutcomeOf(run.Final);
+            var questions = run.Final?.Questions;
 
             if (outcome == TaskOutcome.Succeeded && !stop.IsCancellationRequested)
             {
-                (outcome, error, sessionId) = await EnsureCommittedAsync(task, prepared, workingDirectory, sessionId, turns, cancellationToken, shutdown);
+                (outcome, error, sessionId, questions) = await EnsureCommittedAsync(task, prepared, workingDirectory, sessionId, turns, cancellationToken, shutdown);
             }
 
             // Once stopped, nothing is pushed, whatever the session made of the cancellation.
             if (stop.IsCancellationRequested)
             {
                 (outcome, error) = (TaskOutcome.Cancelled, StoppedMessage);
+            }
+
+            // A session waiting for answers pushes nothing yet: its work goes on once they come.
+            if (outcome != TaskOutcome.AwaitingAnswers)
+            {
+                questions = null;
             }
 
             var changes = new List<RepositoryChange>();
@@ -194,7 +202,7 @@ public sealed class TaskExecutor(
 
             await FinishAsync(
                 task,
-                new TaskResult(task.TaskId, outcome, changes, sessionId, turns.Value, error),
+                new TaskResult(task.TaskId, outcome, changes, sessionId, turns.Value, error, questions),
                 cancellationToken);
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
@@ -229,9 +237,10 @@ public sealed class TaskExecutor(
 
     /// <summary>
     /// The agent commits its own work. If it left changes uncommitted, its session gets one more
-    /// turn asking for the commits; whatever is still uncommitted after that fails the task.
+    /// turn asking for the commits; whatever is still uncommitted after that fails the task, unless
+    /// that turn asked a person something, whose answers its work waits for.
     /// </summary>
-    private async Task<(TaskOutcome Outcome, string? Error, string? SessionId)> EnsureCommittedAsync(
+    private async Task<(TaskOutcome Outcome, string? Error, string? SessionId, IReadOnlyList<AgentQuestion>? Questions)> EnsureCommittedAsync(
         LocalTask task,
         IReadOnlyList<Workspace> prepared,
         string workingDirectory,
@@ -243,12 +252,12 @@ public sealed class TaskExecutor(
         var dirty = await DirtyAsync(prepared, cancellationToken);
         if (dirty.Count == 0)
         {
-            return (TaskOutcome.Succeeded, null, sessionId);
+            return (TaskOutcome.Succeeded, null, sessionId, null);
         }
 
         if (sessionId is null)
         {
-            return (TaskOutcome.Failed, $"Uncommitted changes left in: {string.Join(", ", dirty)}.", sessionId);
+            return (TaskOutcome.Failed, $"Uncommitted changes left in: {string.Join(", ", dirty)}.", sessionId, null);
         }
 
         logger.LogInformation("Task {TaskId} left uncommitted changes in {Repositories}; asking the agent to commit.", task.TaskId, dirty);
@@ -257,13 +266,13 @@ public sealed class TaskExecutor(
         var (outcome, error) = OutcomeOf(run.Final);
         if (outcome != TaskOutcome.Succeeded)
         {
-            return (outcome, error, run.SessionId);
+            return (outcome, error, run.SessionId, run.Final?.Questions);
         }
 
         dirty = await DirtyAsync(prepared, cancellationToken);
         return dirty.Count == 0
-            ? (TaskOutcome.Succeeded, null, run.SessionId)
-            : (TaskOutcome.Failed, $"Uncommitted changes left in: {string.Join(", ", dirty)}.", run.SessionId);
+            ? (TaskOutcome.Succeeded, null, run.SessionId, null)
+            : (TaskOutcome.Failed, $"Uncommitted changes left in: {string.Join(", ", dirty)}.", run.SessionId, null);
     }
 
     private async Task<(AgentEvent? Final, string? SessionId)> RunSessionAsync(
@@ -322,6 +331,7 @@ public sealed class TaskExecutor(
 
     private static (TaskOutcome Outcome, string? Error) OutcomeOf(AgentEvent? final) => final switch
     {
+        { Type: AgentEvent.Result, IsError: not true, Questions.Count: > 0 } => (TaskOutcome.AwaitingAnswers, null),
         { Type: AgentEvent.Result, IsError: not true } => (TaskOutcome.Succeeded, null),
         { Type: AgentEvent.Cancelled } => (TaskOutcome.Cancelled, ErrorOf(final)),
         _ => (TaskOutcome.Failed, ErrorOf(final)),

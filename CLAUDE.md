@@ -80,7 +80,9 @@ the given author with the worker id added to its name, set in the cache's config
 inside the root's worktree and are listed in the root cache's `info/exclude`), runs each repository's
 `provision-worker` hook (`RepositoryHooks`: read from the base branch in the cache, run by `pwsh` one at a time with
 `Worker:HookTimeout`, skipped while its blob id matches `provisioned_hooks`; a failure fails the task before the
-session), streams `IAgentRuntime` events as progress and each model response's tokens as `TaskUsage` at once, gives the session one more turn if it left changes uncommitted, pushes the
+session), streams `IAgentRuntime` events as progress and each model response's tokens as `TaskUsage` at once, reports a session
+that asked a person questions as `AwaitingAnswers` with them (pushing nothing, keeping the working copy and session
+for the `ContinueTask` with the answers), gives the session one more turn if it left changes uncommitted, pushes the
 branches that moved past their base (a rewritten one with `--force-with-lease` against the cache's
 remote-tracking ref, so only a branch nobody else moved is replaced) and reports the result with the pushed changes — all via
 the outbox. Tasks left `Running` by a shutdown are reset to `Pending` at start. A released working copy that
@@ -135,11 +137,13 @@ administrator rights, so they are checked by hand on this machine, not by the te
 **Sidecar protocol.** One JSON line on stdin starts the session (snake_case options); stdout carries JSON-line events
 (`session_started`, `message`, `tool_use`, `usage` with one model response's tokens by kind, sent once per change of
 them since the messages of a response repeat its usage, then one final `result` / `error` / `cancelled`); a `cancel` line or stdin
-EOF stops it; logs go to stderr. `SidecarAgentRuntime` turns an exit without a final event into an error. The session
+EOF stops it; logs go to stderr. The session gets an in-process MCP tool, `mcp__agentswarm__ask_person` (`questions.py`), in
+place of Claude Code's own `AskUserQuestion`: it checks the agent's questions (1–4, each with 2–5 options, exactly one
+recommended unless `multi_select`) and tells it to end its turn, and the `result` carries them as `questions`. `SidecarAgentRuntime` turns an exit without a final event into an error. The session
 runs on Claude Code's own system prompt with `AgentRules.SystemPrompt` appended (unattended, stay in the working copy,
 commit but never push, no fetch: `origin/*` is as fresh as the run's start) and loads project settings only (`setting_sources=["project"]`), so the repository's CLAUDE.md
 counts and the settings of the account the worker runs as do not.
-`tests/AgentSwarm.FakeSidecar` implements the same protocol (`FAKE_SIDECAR_MODE`: success, error, crash, hang) and is
+`tests/AgentSwarm.FakeSidecar` implements the same protocol (`FAKE_SIDECAR_MODE`: success, questions, error, crash, hang) and is
 what worker and integration tests run.
 
 **Schemas.** Each node has its own SQLite file with embedded migrations: `MessagingSchema` (version 1) plus

@@ -103,6 +103,37 @@ public sealed class TaskExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task Questions_to_a_person_are_reported_without_a_push_or_a_turn_asking_for_commits()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var question = new AgentQuestion("format", "Which format?", [new QuestionOption("md", "Markdown", Recommended: true), new QuestionOption("txt", "Plain text")]);
+        var asking = new AgentEvent(AgentEvent.Result, SessionId: "s-1", IsError: false, NumTurns: 2, Questions: [question]);
+        var runtime = new ScriptedRuntime(new Run([asking], Commit: false), Run.Committing());
+        var executor = Executor(db, runtime);
+        await InsertTaskAsync(db, "t1");
+
+        await executor.RunAsync(Task("t1"), Ct);
+
+        Assert.Single(runtime.Requests);
+        var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
+        Assert.Equal(TaskOutcome.AwaitingAnswers, result.Outcome);
+        Assert.Equal("s-1", result.SessionId);
+        Assert.Empty(result.Changes!);
+        Assert.Equal("format", Assert.Single(result.Questions!).Id);
+        Assert.Empty(_remote.Git("branch", "--list", "agent/t1"));
+        Assert.Equal(LocalTaskStatus.Finished, await StatusAsync(db, "t1"));
+
+        // The answers continue the same session, whose work is pushed then.
+        await executor.RunAsync(Task("t1", sessionId: "s-1", nextMessage: "format: Markdown"), Ct);
+
+        Assert.Equal("s-1", runtime.Requests[1].ResumeSessionId);
+        var answered = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
+        Assert.Equal(TaskOutcome.Succeeded, answered.Outcome);
+        Assert.Null(answered.Questions);
+        Assert.Single(answered.Changes!);
+    }
+
+    [Fact]
     public async Task Agent_error_is_reported_as_a_failure_without_a_push()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);

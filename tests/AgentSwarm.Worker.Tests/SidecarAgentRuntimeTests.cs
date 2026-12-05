@@ -1,3 +1,4 @@
+using AgentSwarm.Contracts;
 using AgentSwarm.Tests.Shared;
 using AgentSwarm.Worker.Agents;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -65,6 +66,21 @@ public sealed class SidecarAgentRuntimeTests : IDisposable
 
         Assert.Equal(AgentEvent.Error, events[^1].Type);
         Assert.Equal("fake failure", events[^1].Message);
+    }
+
+    [Fact]
+    public async Task Result_carries_the_questions_the_agent_asked()
+    {
+        var events = await RunAsync("questions", TestContext.Current.CancellationToken);
+
+        var questions = events[^1].Questions!;
+        Assert.Equal(["format", "extras"], questions.Select(q => q.Id));
+        var format = questions[0];
+        Assert.False(format.MultiSelect);
+        Assert.Equal("They are read on the forge.", format.Context);
+        Assert.Equal(new QuestionOption("md", "Markdown", "Rendered by the forge.", Recommended: true), format.Options[0]);
+        Assert.True(questions[1].MultiSelect);
+        Assert.Equal(["usage", "history"], questions[1].Options.Where(o => o.Recommended).Select(o => o.Id));
     }
 
     [Fact]

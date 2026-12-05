@@ -8,20 +8,25 @@ from typing import Any
 from claude_agent_sdk import ClaudeAgentOptions, query
 
 from .protocol import Event, StartRequest, translate
+from .questions import SERVER, QUALIFIED_NAME, Questions, ask_person_server
 
 QueryFn = Callable[..., AsyncIterator[Any]]
 Emit = Callable[[Event], None]
 
 
-def build_options(request: StartRequest) -> ClaudeAgentOptions:
+def build_options(request: StartRequest, questions: Questions | None = None) -> ClaudeAgentOptions:
     """Claude Code's own system prompt with the worker's rules appended, and the repository's
-    project settings and CLAUDE.md, but none of the settings of the account the worker runs as."""
+    project settings and CLAUDE.md, but none of the settings of the account the worker runs as.
+    The agent asks a person through ``ask_person``, which records into ``questions``; Claude Code's
+    own AskUserQuestion has nobody to answer it here."""
     system_prompt: dict[str, str] = {"type": "preset", "preset": "claude_code"}
     if request.system_prompt_append:
         system_prompt["append"] = request.system_prompt_append
     return ClaudeAgentOptions(
         cwd=request.cwd,
-        allowed_tools=list(request.allowed_tools),
+        allowed_tools=[*request.allowed_tools, QUALIFIED_NAME],
+        disallowed_tools=["AskUserQuestion"],
+        mcp_servers={SERVER: ask_person_server(questions or Questions())},
         permission_mode=request.permission_mode,  # type: ignore[arg-type]
         max_turns=request.max_turns,
         max_budget_usd=request.max_budget_usd,
@@ -32,19 +37,26 @@ def build_options(request: StartRequest) -> ClaudeAgentOptions:
     )
 
 
-async def run_session(request: StartRequest, emit: Emit, query_fn: QueryFn = query) -> None:
-    """Streams the session's events to ``emit``; ends with ``result`` or ``error``."""
+async def run_session(
+    request: StartRequest, emit: Emit, query_fn: QueryFn = query, questions: Questions | None = None
+) -> None:
+    """Streams the session's events to ``emit``; ends with ``result`` or ``error``. A result
+    carries the questions the agent asked a person, if it asked any."""
     got_result = False
     last_usage: Event | None = None
+    questions = questions or Questions()
     try:
-        async for message in query_fn(prompt=request.prompt, options=build_options(request)):
+        async for message in query_fn(prompt=request.prompt, options=build_options(request, questions)):
             for event in translate(message):
                 if event["type"] == "usage":
                     # The messages of one response repeat its usage; one copy is enough.
                     if event == last_usage:
                         continue
                     last_usage = event
-                got_result = got_result or event["type"] == "result"
+                if event["type"] == "result":
+                    got_result = True
+                    if questions.asked:
+                        event["questions"] = questions.asked
                 emit(event)
     except Exception as exc:  # noqa: BLE001 - every failure is reported to the worker
         emit({"type": "error", "message": f"{type(exc).__name__}: {exc}"})

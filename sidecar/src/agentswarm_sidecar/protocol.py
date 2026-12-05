@@ -3,7 +3,7 @@
 The worker writes a ``start`` request first and may later write ``cancel``. The
 sidecar writes events: ``session_started``, ``message``, ``tool_use`` and ``usage``
 (the tokens of one model response), then exactly one of ``result``, ``error`` or
-``cancelled``, and exits.
+``cancelled``, and exits. A ``result`` lists the ``questions`` the agent asked a person, if any.
 """
 
 from __future__ import annotations

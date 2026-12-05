@@ -67,7 +67,7 @@ def test_options_carry_the_request():
     options = build_options(request)
 
     assert options.cwd == "/work/t1"
-    assert options.allowed_tools == ["Read", "Edit"]
+    assert options.allowed_tools == ["Read", "Edit", "mcp__agentswarm__ask_person"]
     assert options.max_turns == 7
     assert options.resume == "s-0"
 

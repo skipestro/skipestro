@@ -1,3 +1,5 @@
+using AgentSwarm.Contracts;
+
 namespace AgentSwarm.Worker.Agents;
 
 /// <summary>What the agent should do and where.</summary>
@@ -6,7 +8,8 @@ public sealed record AgentRunRequest(string Prompt, string WorkingDirectory, str
 /// <summary>
 /// One line from the sidecar. <see cref="Type"/> is session_started, message, tool_use, usage,
 /// result, error or cancelled; the other fields are set as the type needs. A usage event carries
-/// the tokens of one model response, keyed by its <see cref="MessageId"/>.
+/// the tokens of one model response, keyed by its <see cref="MessageId"/>; a result, the questions the agent
+/// asked a person.
 /// </summary>
 public sealed record AgentEvent(
     string Type,
@@ -22,7 +25,8 @@ public sealed record AgentEvent(
     long? InputTokens = null,
     long? CacheCreationTokens = null,
     long? CacheReadTokens = null,
-    long? OutputTokens = null)
+    long? OutputTokens = null,
+    IReadOnlyList<AgentQuestion>? Questions = null)
 {
     public const string SessionStarted = "session_started";
     public const string AgentMessage = "message";

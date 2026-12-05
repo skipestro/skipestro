@@ -99,14 +99,36 @@ public enum TaskOutcome
     Succeeded,
     Failed,
     Cancelled,
+
+    /// <summary>
+    /// The agent asked a person questions and ended its turn: the worker pushed nothing and keeps the working
+    /// copy and the session, which a <see cref="ContinueTask"/> with the answers resumes.
+    /// </summary>
+    AwaitingAnswers,
 }
+
+/// <summary>
+/// A choice the agent left to a person: <paramref name="Id"/> is unique among the questions of one ask.
+/// With <paramref name="MultiSelect"/> any number of options may be chosen, else exactly one;
+/// <paramref name="Context"/> says why it matters.
+/// </summary>
+public sealed record AgentQuestion(
+    string Id,
+    string Question,
+    IReadOnlyList<QuestionOption> Options,
+    bool MultiSelect = false,
+    string? Context = null);
+
+/// <summary>An answer the agent offers to a question; the recommended ones are chosen until a person says otherwise.</summary>
+public sealed record QuestionOption(string Id, string Label, string? Description = null, bool Recommended = false);
 
 /// <summary>A task branch the worker pushed: the repository, the branch and its head.</summary>
 public sealed record RepositoryChange(string Repository, string Branch, string CommitSha);
 
 /// <summary>
 /// Worker to master: a task run ended. <paramref name="Changes"/> lists the repositories whose task
-/// branch moved past its base and was pushed.
+/// branch moved past its base and was pushed; <paramref name="Questions"/> what the agent asked, with
+/// <see cref="TaskOutcome.AwaitingAnswers"/>.
 /// </summary>
 public sealed record TaskResult(
     string TaskId,
@@ -114,7 +136,8 @@ public sealed record TaskResult(
     IReadOnlyList<RepositoryChange>? Changes = null,
     string? SessionId = null,
     int? Turns = null,
-    string? Error = null);
+    string? Error = null,
+    IReadOnlyList<AgentQuestion>? Questions = null);
 
 /// <summary>
 /// Worker to master: the tokens of one model response in a task's session, by kind. The messages
