@@ -140,7 +140,10 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
 
     /// <summary>
     /// Pushes the task branch if it has commits its base lacks. Returns the pushed change, or null
-    /// when there was nothing to push. Never forces: a branch someone else moved makes the push fail.
+    /// when there was nothing to push. The task branch belongs to the task, so a history the agent
+    /// rewrote (a rebase onto the base branch) replaces the pushed one, but only with a lease: the remote
+    /// branch must still be where this cache last saw it, or absent if it saw none, so a branch someone
+    /// else moved makes the push fail. No other branch is ever pushed.
     /// </summary>
     public async Task<RepositoryChange?> PushAsync(Workspace workspace, CancellationToken cancellationToken)
     {
@@ -152,7 +155,16 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
             return null;
         }
 
-        await GitAsync(workspace.Path, sshKey, ["push", "--quiet", "origin", $"HEAD:refs/heads/{workspace.Branch}"], cancellationToken);
+        // The cache fetched at the start of the run, and every push here moves the remote-tracking ref.
+        var tracking = $"refs/remotes/origin/{workspace.Branch}";
+        var expected = await RefExistsAsync(workspace.Path, tracking, cancellationToken)
+            ? (await GitAsync(workspace.Path, null, ["rev-parse", tracking], cancellationToken)).Output.Trim()
+            : "";
+        await GitAsync(
+            workspace.Path,
+            sshKey,
+            ["push", "--quiet", $"--force-with-lease=refs/heads/{workspace.Branch}:{expected}", "origin", $"HEAD:refs/heads/{workspace.Branch}"],
+            cancellationToken);
         var head = await GitAsync(workspace.Path, sshKey, ["rev-parse", "HEAD"], cancellationToken);
         return new RepositoryChange(workspace.Repository, workspace.Branch, head.Output.Trim());
     }

@@ -69,7 +69,8 @@ inside the root's worktree and are listed in the root cache's `info/exclude`), r
 `provision-worker` hook (`RepositoryHooks`: read from the base branch in the cache, run by `pwsh` one at a time with
 `Worker:HookTimeout`, skipped while its blob id matches `provisioned_hooks`; a failure fails the task before the
 session), streams `IAgentRuntime` events as progress, gives the session one more turn if it left changes uncommitted, pushes the
-branches that moved past their base (never forced) and reports the result with the pushed changes — all via
+branches that moved past their base (a rewritten one with `--force-with-lease` against the cache's
+remote-tracking ref, so only a branch nobody else moved is replaced) and reports the result with the pushed changes — all via
 the outbox. Tasks left `Running` by a shutdown are reset to `Pending` at start. A released working copy that
 cannot be removed yet (a process of the ended session still holds it) stays `Releasing` and is tried again after
 `TaskExecutor.ReleaseRetryDelay`; no failure of an executor round stops the worker.
@@ -138,5 +139,6 @@ one, says how.
 ## Conventions
 
 - Commit messages follow Conventional Commits (`feat:`, `docs:`, `chore:`), describing what changed and why.
+- Never merge the base branch into a working branch; rebase the branch onto it instead.
 - Code, comments and docs in English. Files use LF line endings (`.gitattributes`, `.editorconfig`); test method
   names use underscores.

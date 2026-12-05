@@ -148,7 +148,7 @@ Any state before *Done* can also move to *Cancelled* from the web UI; it is left
   | The master holds a task assigned to this worker that the worker does not know (e.g. it lost its database) | The task returns to *Queued*; the human is notified of the mismatch |
   | The worker runs a task the master re-planned, cancelled or assigned with another number | The master sends `CancelTask`; the worker stops the session and drops the workspace; the human is notified |
 
-- **Re-planning keeps the work.** The new worker starts from the pushed `agent/<task-id>` branches where they exist, from the base branches otherwise. The old worker, if its cancel has not reached it yet, cannot overwrite that work: it never force-pushes, so its push is refused.
+- **Re-planning keeps the work.** The new worker starts from the pushed `agent/<task-id>` branches where they exist, from the base branches otherwise. The old worker, if its cancel has not reached it yet, cannot overwrite that work: it pushes a rewritten task branch only with a lease on where it last saw that branch, so its push is refused.
 - **Attempts.** An attempt is counted when a session fails, not when a worker goes missing; after the maximum (3 to start with) the task goes to *Failed* for a human to look at.
 
 **Waiting for an answer.** When the agent asks a blocking question, its turn ends, the sidecar reports the session id, and the task moves to *WaitingForAnswer* without holding a slot. The answer re-queues it with a resume flag.

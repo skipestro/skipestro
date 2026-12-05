@@ -90,6 +90,39 @@ public sealed class GitWorkspaceManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task Rewritten_task_branch_replaces_the_one_this_worker_pushed()
+    {
+        var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+        Commit(workspace, "new.txt");
+        await _manager.PushAsync(workspace, Ct);
+        Commit(workspace, "more.txt");
+        await _manager.PushAsync(workspace, Ct);
+
+        TempGitRepository.Run(workspace.Path, "-c", "user.name=Agent", "-c", "user.email=agent@localhost", "commit", "--quiet", "--amend", "-m", "feat: reworded");
+        var change = await _manager.PushAsync(workspace, Ct);
+
+        Assert.Equal(TempGitRepository.Run(workspace.Path, "rev-parse", "HEAD").Trim(), change!.CommitSha);
+        Assert.Equal(change.CommitSha, _remote.Git("rev-parse", "agent/t1"));
+    }
+
+    [Fact]
+    public async Task Task_branch_someone_else_moved_is_not_overwritten()
+    {
+        var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+        Commit(workspace, "new.txt");
+        await _manager.PushAsync(workspace, Ct);
+        var other = await Manager(Path.Combine(_remote.Root, "other-worker")).PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+        Commit(other, "theirs.txt");
+        var theirs = TempGitRepository.Run(other.Path, "rev-parse", "HEAD").Trim();
+        TempGitRepository.Run(other.Path, "push", "--quiet", "origin", "HEAD:refs/heads/agent/t1");
+
+        TempGitRepository.Run(workspace.Path, "-c", "user.name=Agent", "-c", "user.email=agent@localhost", "commit", "--quiet", "--amend", "-m", "feat: reworded");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => _manager.PushAsync(workspace, Ct));
+        Assert.Equal(theirs, _remote.Git("rev-parse", "agent/t1"));
+    }
+
+    [Fact]
     public async Task Release_removes_the_working_copy_but_keeps_the_pushed_branch()
     {
         var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
