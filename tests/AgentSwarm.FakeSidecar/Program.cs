@@ -67,7 +67,8 @@ switch (mode)
         foreach (var repository in commits ? repositories : [])
         {
             Git(repository, "add", "--all");
-            Git(repository, "-c", "user.name=Fake Agent", "-c", "user.email=fake@localhost", "commit", "--quiet", "-m", "feat: fake agent change");
+            // As whoever the worker set up as the author, as the real agent does.
+            Git(repository, "commit", "--quiet", "-m", "feat: fake agent change");
         }
 
         Emit(new

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AgentSwarm.Contracts;
 
 namespace AgentSwarm.Master.Forges;
 
@@ -18,7 +19,7 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
     };
 
     private readonly HttpClient _http;
-    private string? _login;
+    private UserDto? _user;
 
     public ForgejoAdapter(Uri baseUrl, string token, HttpMessageHandler? handler = null)
     {
@@ -111,9 +112,20 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
 
     public void Dispose() => _http.Dispose();
 
-    /// <summary>The login of the user whose token the adapter holds, asked once.</summary>
-    private async Task<string> LoginAsync(CancellationToken cancellationToken) =>
-        _login ??= (await GetAsync<UserDto>("user", cancellationToken)).Login;
+    public async Task<CommitAuthor> GetCommitAuthorAsync(CancellationToken cancellationToken)
+    {
+        var user = await UserAsync(cancellationToken);
+        return new CommitAuthor(
+            string.IsNullOrWhiteSpace(user.FullName) ? user.Login : user.FullName.Trim(),
+            string.IsNullOrWhiteSpace(user.Email) ? CommitAuthor.Default.Email : user.Email);
+    }
+
+    /// <summary>The login of the user whose token the adapter holds.</summary>
+    private async Task<string> LoginAsync(CancellationToken cancellationToken) => (await UserAsync(cancellationToken)).Login;
+
+    /// <summary>The user whose token the adapter holds, asked once.</summary>
+    private async Task<UserDto> UserAsync(CancellationToken cancellationToken) =>
+        _user ??= await GetAsync<UserDto>("user", cancellationToken);
 
     private async Task<T> GetAsync<T>(string path, CancellationToken cancellationToken)
     {
@@ -149,7 +161,7 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
         }
     }
 
-    private sealed record UserDto(string Login);
+    private sealed record UserDto(string Login, string? FullName, string? Email);
 
     private sealed record LabelDto(long Id, string Name);
 

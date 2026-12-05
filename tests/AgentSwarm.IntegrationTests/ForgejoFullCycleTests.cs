@@ -81,6 +81,9 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             var pullNumber = (long)pull["number"]!;
             Assert.Equal($"agent/{task.Task.Id}", (string)pull["head"]!["ref"]!);
             Assert.Contains($"Closes #{issue}", (string)pull["body"]!, StringComparison.Ordinal);
+            var commit = await _forgejo.GetAsync($"repos/{project}/git/commits/{task.Changes.Single().CommitSha}");
+            Assert.Equal("bot [worker-1]", (string)commit["commit"]!["author"]!["name"]!);
+            Assert.Equal("bot@localhost", (string)commit["commit"]!["author"]!["email"]!);
             await WaitUntilAsync(async () => (await _forgejo.CommentsAsync(project, issue)) is [var taken, var review]
                 && taken.StartsWith("Taken by AgentSwarm", StringComparison.Ordinal)
                 && review.Contains((string)pull["html_url"]!, StringComparison.Ordinal), "issue told it is taken and in review");

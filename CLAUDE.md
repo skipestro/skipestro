@@ -53,7 +53,9 @@ workers are always built and installed together.
 repository alone, or a workspace's root with members, defaults and test dependencies) into `task_repositories`.
 `Scheduler` (on a timer) picks a registered worker that serves every one of those repositories, has a free slot
 and reported a way to sign in to Claude (`RegisterRequest.AgentAuth`, worked out by the worker's `AgentCredentials`),
-sets `Assigned` and enqueues `AssignTask` (with the workspace layout appended to the prompt) in one transaction.
+sets `Assigned` and enqueues `AssignTask` (with the workspace layout appended to the prompt, and per repository
+the forge user the master acts as, `IForge.GetCommitAuthorAsync`, as the author of the agent's commits) in one
+transaction.
 `CatalogValidator` stops the master from starting with a catalog whose workspaces point at nothing. `WorkerEventApplier`
 applies `TaskProgress` / `TaskResult` (ignoring events from a worker that does not own the task) and moves the task
 to `Running`, then `InReview` / `Failed` / `Cancelled`; a failed or cancelled result also sends `ReleaseTask`, so
@@ -61,7 +63,8 @@ the worker drops that working copy and a retry starts afresh.
 
 **Worker flow.** `WorkerCommandApplier` stores an assigned task in `local_tasks` (`Pending`). `TaskExecutor` picks
 pending tasks up to `Slots`, builds the working copy (`GitWorkspaceManager`: one bare clone per repository under
-`cache/`, a worktree per task under `tasks/<taskId>` on branch `agent/<taskId>`, reused if it exists; members go
+`cache/`, a worktree per task under `tasks/<taskId>` on branch `agent/<taskId>`, reused if it exists, commits by
+the given author with the worker id added to its name, set in the cache's config; members go
 inside the root's worktree and are listed in the root cache's `info/exclude`), runs each repository's
 `provision-worker` hook (`RepositoryHooks`: read from the base branch in the cache, run by `pwsh` one at a time with
 `Worker:HookTimeout`, skipped while its blob id matches `provisioned_hooks`; a failure fails the task before the

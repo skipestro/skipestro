@@ -51,6 +51,7 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
         try
         {
             await UpdateCacheAsync(repository, sshKey, cache, cancellationToken);
+            await SetAuthorAsync(cache, repository.Author ?? CommitAuthor.Default, cancellationToken);
             if (File.Exists(Path.Combine(path, ".git")))
             {
                 return new Workspace(repository.Name, path, branch, baseRef);
@@ -199,6 +200,16 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
     private string CachePath(string repository) => Path.GetFullPath(Path.Combine(Root, "cache", $"{repository}.git"));
 
     private string? SshKeyFor(string repository) => options.Value.SshKeyFor(repository);
+
+    /// <summary>
+    /// Makes the given author, with this worker's id added to the name, sign the agent's commits in every
+    /// worktree of the repository, which all share the cache's config.
+    /// </summary>
+    private async Task SetAuthorAsync(string cache, CommitAuthor author, CancellationToken cancellationToken)
+    {
+        await GitAsync(cache, null, ["config", "user.name", $"{author.Name} [{options.Value.Id}]"], cancellationToken);
+        await GitAsync(cache, null, ["config", "user.email", author.Email], cancellationToken);
+    }
 
     private async Task UpdateCacheAsync(TaskRepository repository, string? sshKey, string cache, CancellationToken cancellationToken)
     {

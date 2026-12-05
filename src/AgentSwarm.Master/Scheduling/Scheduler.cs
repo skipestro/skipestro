@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using AgentSwarm.Contracts;
+using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Sqlite;
@@ -17,6 +18,7 @@ namespace AgentSwarm.Master.Scheduling;
 public sealed class Scheduler(
     SqliteDatabase database,
     Outbox outbox,
+    IForgeRegistry forges,
     IOptions<MasterOptions> options,
     TimeProvider timeProvider,
     ILogger<Scheduler> logger)
@@ -24,6 +26,9 @@ public sealed class Scheduler(
     /// <summary>Assigns as many queued tasks as free slots allow. Returns the number assigned.</summary>
     public async Task<int> AssignQueuedAsync(CancellationToken cancellationToken)
     {
+        // Asked before the transaction, since forge calls never run inside one.
+        var authors = await CommitAuthorsAsync(cancellationToken);
+
         await using var connection = await database.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
@@ -70,7 +75,15 @@ public sealed class Scheduler(
                     break;
                 }
 
-                repositories.Add(new TaskRepository(part.Repository, entry.Url, part.BaseBranch ?? entry.BaseBranch, part.Path));
+                CommitAuthor? author = null;
+                if (forges.Find(part.Repository) is not null && !authors.TryGetValue(part.Repository, out author))
+                {
+                    logger.LogWarning("Task {TaskId} waits: the forge of repository {Repository} did not say who the master acts as.", task.Id, part.Repository);
+                    repositories.Clear();
+                    break;
+                }
+
+                repositories.Add(new TaskRepository(part.Repository, entry.Url, part.BaseBranch ?? entry.BaseBranch, part.Path, author));
             }
 
             var worker = repositories.Count == 0
@@ -109,6 +122,28 @@ public sealed class Scheduler(
         }
 
         return assigned;
+    }
+
+    /// <summary>
+    /// The author of the agent's commits in each repository on a forge: the forge user the master acts
+    /// as. A forge that cannot be asked is left out, and tasks on its repositories wait for the next round.
+    /// </summary>
+    private async Task<Dictionary<string, CommitAuthor>> CommitAuthorsAsync(CancellationToken cancellationToken)
+    {
+        var authors = new Dictionary<string, CommitAuthor>(StringComparer.Ordinal);
+        foreach (var repository in forges.Repositories)
+        {
+            try
+            {
+                authors[repository.Name] = await repository.Forge.GetCommitAuthorAsync(cancellationToken);
+            }
+            catch (HttpRequestException ex)
+            {
+                logger.LogWarning(ex, "Could not ask the forge of repository {Repository} who the master acts as.", repository.Name);
+            }
+        }
+
+        return authors;
     }
 
     private string? DefaultModel => string.IsNullOrWhiteSpace(options.Value.DefaultModel) ? null : options.Value.DefaultModel.Trim();

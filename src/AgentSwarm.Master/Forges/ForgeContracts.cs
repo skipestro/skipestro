@@ -1,3 +1,5 @@
+using AgentSwarm.Contracts;
+
 namespace AgentSwarm.Master.Forges;
 
 /// <summary>An issue assigned to the agent, with the names of all its labels.</summary>
@@ -54,4 +56,10 @@ public interface IForge
 
     /// <summary>Replaces the pull request's description.</summary>
     Task UpdatePullRequestBodyAsync(string project, long number, string body, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The user the master acts as, as the author of the agent's commits: its full name, else its login,
+    /// and its email, so that the forge links the commits to that account.
+    /// </summary>
+    Task<CommitAuthor> GetCommitAuthorAsync(CancellationToken cancellationToken);
 }

@@ -59,10 +59,10 @@ public sealed class ForgejoServer : IAsyncLifetime
     }
 
     /// <summary>Creates a user and returns an API token for it.</summary>
-    public async Task<string> CreateUserWithTokenAsync(string name)
+    public async Task<string> CreateUserWithTokenAsync(string name, string fullName = "")
     {
         const string password = "User-passw0rd";
-        await PostAsync(_admin, "admin/users", new { username = name, email = $"{name}@localhost", password, must_change_password = false });
+        await PostAsync(_admin, "admin/users", new { username = name, full_name = fullName, email = $"{name}@localhost", password, must_change_password = false });
         using var asUser = Client(name, password);
         var token = await PostAsync(asUser, $"users/{name}/tokens", new { name = "agentswarm", scopes = AllScopes });
         return (string)token!["sha1"]!;

@@ -35,7 +35,7 @@ public sealed class MasterTests : IAsyncLifetime
                 ["docs"] = new CatalogRepository { Url = "ssh://git@forge/docs.git" },
             },
         });
-        _scheduler = new Scheduler(_db.Database, outbox, options, TimeProvider.System, NullLogger<Scheduler>.Instance);
+        _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(outbox, TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
     }

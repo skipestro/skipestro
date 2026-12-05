@@ -94,6 +94,13 @@ started again from the master, with the button on its page or `curl -X POST http
 as a new session; the issue stays assigned throughout. Issues are polled every minute and pull requests every two
 minutes (`Master:IssuePollInterval`, `Master:PullRequestPollInterval`).
 
+The agent's commits are by the bot: its full name (its login if it has none) with the worker's id added, such as
+`AgentSwarm bot [worker-1]`, and its email, so Forgejo links them to the bot's account. The master sends them with
+each task and the worker writes them into the repository's cached clone; it needs no settings for it. Commits in a
+repository that is not on a forge are by `AgentSwarm [<worker id>] <agentswarm@localhost>`. To have the task
+branches go away once their pull requests are merged, turn on *Delete pull request branch after merge by default*
+in each repository's settings on Forgejo.
+
 An issue in a workspace's root repository becomes a task on that workspace (see *Workspaces* below): labels such as
 `repo:backend` pick its members (`Master:MemberLabelPrefix`), and without any it gets the workspace's default
 members. An issue in a member repository runs in the member's home workspace. Each changed repository gets its own

@@ -1,3 +1,4 @@
+using AgentSwarm.Contracts;
 using AgentSwarm.Master.Forges;
 
 namespace AgentSwarm.IntegrationTests;
@@ -23,6 +24,15 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
         Assert.Equal("Please.", issue.Body);
         Assert.Equal(["repo:api"], issue.Labels);
         Assert.EndsWith($"/{project}/issues/{number}", issue.Url, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Commit_author_is_the_user_of_the_token_by_full_name_else_by_login()
+    {
+        using var named = new ForgejoAdapter(fixture.Server.Url, await fixture.Server.CreateUserWithTokenAsync("named", "Swarm Bot"));
+
+        Assert.Equal(new CommitAuthor("Swarm Bot", "named@localhost"), await named.GetCommitAuthorAsync(Ct));
+        Assert.Equal(new CommitAuthor("bot", "bot@localhost"), await fixture.Adapter.GetCommitAuthorAsync(Ct));
     }
 
     [Fact]

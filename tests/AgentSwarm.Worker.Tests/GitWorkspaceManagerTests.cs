@@ -1,3 +1,4 @@
+using AgentSwarm.Contracts;
 using AgentSwarm.Tests.Shared;
 using AgentSwarm.Worker.Workspaces;
 using Microsoft.Extensions.Options;
@@ -104,6 +105,16 @@ public sealed class GitWorkspaceManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task Commits_in_the_working_copy_are_by_the_given_author_on_this_worker()
+    {
+        var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository() with { Author = new CommitAuthor("Swarm Bot", "bot@forge") }, "t1", Ct);
+        Assert.Equal("Swarm Bot [w1] <bot@forge>", AuthorOfNewCommit(workspace));
+
+        var other = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t2", Ct);
+        Assert.Equal("AgentSwarm [w1] <agentswarm@localhost>", AuthorOfNewCommit(other));
+    }
+
+    [Fact]
     public async Task Repository_the_worker_does_not_serve_is_refused()
     {
         await Assert.ThrowsAsync<InvalidOperationException>(
@@ -115,9 +126,18 @@ public sealed class GitWorkspaceManagerTests : IDisposable
     private static GitWorkspaceManager Manager(string workspaceRoot) =>
         new(Options.Create(new WorkerOptions
         {
+            Id = "w1",
             WorkspaceRoot = workspaceRoot,
             Repositories = { ["app"] = new RepositoryAccess() },
         }));
+
+    private static string AuthorOfNewCommit(Workspace workspace)
+    {
+        File.WriteAllText(Path.Combine(workspace.Path, "authored.txt"), "agent output");
+        TempGitRepository.Run(workspace.Path, "add", "--all");
+        TempGitRepository.Run(workspace.Path, "commit", "--quiet", "-m", "feat: authored");
+        return TempGitRepository.Run(workspace.Path, "log", "-1", "--format=%an <%ae>").Trim();
+    }
 
     private static void Commit(Workspace workspace, string fileName)
     {

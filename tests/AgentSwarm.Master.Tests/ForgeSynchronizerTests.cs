@@ -52,13 +52,14 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         var outbox = new Outbox("master", TimeProvider.System);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         _registry = new WorkerRegistry(_db.Database, TimeProvider.System);
-        _scheduler = new Scheduler(_db.Database, outbox, options, TimeProvider.System, NullLogger<Scheduler>.Instance);
+        var forges = new FakeForges([.. _forges.Select(f => new ForgeRepository(f.Key, options.Value.Repositories[f.Key], f.Value.Project, f.Value, f.Value))]);
+        _scheduler = new Scheduler(_db.Database, outbox, forges, options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(outbox, TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
         _sync = new ForgeSynchronizer(
             _db.Database,
             outbox,
-            new FakeForges([.. _forges.Select(f => new ForgeRepository(f.Key, options.Value.Repositories[f.Key], f.Value.Project, f.Value, f.Value))]),
+            forges,
             options,
             TimeProvider.System,
             NullLogger<ForgeSynchronizer>.Instance);
@@ -83,6 +84,16 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         Assert.Equal("Please.\n\nIssue: https://forge/team/app/issues/7", task.Description);
         Assert.Equal($"Taken by AgentSwarm as task `{task.Id}`.", Assert.Single(_forge.Issues[0].Comments));
         Assert.Empty(_forge.Issues[1].Comments);
+    }
+
+    [Fact]
+    public async Task Agent_commits_as_the_forge_user_the_master_acts_as()
+    {
+        var task = await AssignedFromIssueAsync();
+
+        var assign = Assert.Single(await CommandsAsync(MessageTypes.AssignTask)).Envelope.PayloadAs<AssignTask>();
+        Assert.Equal(task.Id, assign.TaskId);
+        Assert.Equal(new CommitAuthor("Swarm Bot", "bot@forge"), Assert.Single(assign.Repositories).Author);
     }
 
     [Fact]
@@ -341,13 +352,6 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         return rows.Select(r => (r.Subject, ProtocolJson.Deserialize<Envelope>(r.Body))).Where(r => r.Item2.Type == type).ToList();
     }
 
-    private sealed class FakeForges(IReadOnlyList<ForgeRepository> repositories) : IForgeRegistry
-    {
-        public IReadOnlyList<ForgeRepository> Repositories => repositories;
-
-        public ForgeRepository? Find(string name) => repositories.FirstOrDefault(r => r.Name == name);
-    }
-
     private sealed class FakeIssue(long number, string title, string body, List<string> labels, bool assigned = true)
     {
         public long Number { get; } = number;
@@ -417,5 +421,8 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
             Issues.Single(i => i.Number == issue).Closed = true;
             return Task.CompletedTask;
         }
+
+        public Task<CommitAuthor> GetCommitAuthorAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new CommitAuthor("Swarm Bot", "bot@forge"));
     }
 }
