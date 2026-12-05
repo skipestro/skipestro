@@ -66,7 +66,7 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
     {
         for (var page = 1; ; page++)
         {
-            var batch = await GetAsync<List<PullDto>>($"repos/{project}/pulls?state=all&page={page}&limit={PageSize}", cancellationToken);
+            var batch = await GetAsync<List<PullDto>>($"repos/{project}/pulls?state=open&page={page}&limit={PageSize}", cancellationToken);
             if (batch.FirstOrDefault(p => p.Head.Ref == head) is { } found)
             {
                 return new PullRequest(found.Number, found.HtmlUrl);

@@ -83,6 +83,20 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
         Assert.Equal(PullRequestState.ClosedWithoutMerge, (await fixture.Adapter.GetPullRequestAsync(project, pull.Number, Ct)).State);
     }
 
+    [Fact]
+    public async Task Branch_whose_pull_request_was_closed_gets_a_new_one()
+    {
+        var project = await fixture.RepositoryAsync();
+        await fixture.Server.CommitOnNewBranchAsync(project, "agent/t3", "file.txt", "content");
+        var closed = await fixture.Adapter.FindOrCreatePullRequestAsync(project, "agent/t3", "main", "Add file", "", Ct);
+        await fixture.Server.ClosePullRequestAsync(project, closed.Number);
+
+        var reopened = await fixture.Adapter.FindOrCreatePullRequestAsync(project, "agent/t3", "main", "Add file", "", Ct);
+
+        Assert.NotEqual(closed.Number, reopened.Number);
+        Assert.Equal(PullRequestState.Open, (await fixture.Adapter.GetPullRequestAsync(project, reopened.Number, Ct)).State);
+    }
+
     /// <summary>One Forgejo for all tests here, with a bot user the adapter signs in as.</summary>
     public sealed class Fixture : IAsyncLifetime
     {

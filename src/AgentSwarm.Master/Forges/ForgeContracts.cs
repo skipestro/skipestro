@@ -43,7 +43,10 @@ public interface ITaskSource
 /// <summary>The Git host's API: pull requests and their reviews. Git itself runs on the workers.</summary>
 public interface IForge
 {
-    /// <summary>The open or past pull request from <paramref name="head"/>, created if there is none.</summary>
+    /// <summary>
+    /// The open pull request from <paramref name="head"/>, created if there is none. A closed one is never
+    /// reused: a task started again after its pull request was closed gets a new one.
+    /// </summary>
     Task<PullRequest> FindOrCreatePullRequestAsync(
         string project,
         string head,
