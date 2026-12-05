@@ -131,5 +131,13 @@ public static class MasterApp
             await store.GetAsync(id, ct) is { } task
                 ? Results.Ok(new TaskDetails(task, await store.GetRepositoriesAsync(id, ct), await store.GetChangesAsync(id, ct), await store.GetEventsAsync(id, ct)))
                 : Results.NotFound());
+
+        // Starts a failed or cancelled task again.
+        tasks.MapPost("/{id}/retry", async (string id, TaskStore store, CancellationToken ct) => await store.RetryAsync(id, ct) switch
+        {
+            RetryOutcome.Queued => Results.Ok(await store.GetAsync(id, ct)),
+            RetryOutcome.NotFound => Results.NotFound(),
+            _ => Results.Conflict(new { error = "Only a failed or cancelled task can be started again." }),
+        });
     }
 }

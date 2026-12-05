@@ -34,6 +34,7 @@ dd { margin: 0; }
 pre { white-space: pre-wrap; margin: 0.3rem 0 0; font-size: 0.9em; }
 ol.events { list-style: none; padding: 0; }
 ol.events li { padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+button { font: inherit; color: var(--accent); background: none; border: 1px solid var(--accent); border-radius: 0.6rem; padding: 0.1rem 0.7rem; cursor: pointer; }
 .status { padding: 0.1rem 0.5rem; border-radius: 0.6rem; font-size: 0.85em; border: 1px solid var(--line); }
 .status-running, .status-assigned { border-color: #1e88e5; }
 .status-inreview { border-color: #8e24aa; }

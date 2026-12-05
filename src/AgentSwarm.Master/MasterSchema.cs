@@ -97,5 +97,17 @@ internal static class MasterSchema
             """
             ALTER TABLE task_changes ADD COLUMN pr_body TEXT;
             """),
+        new(
+            15,
+            "issues reported on by comments",
+            """
+            ALTER TABLE tasks RENAME COLUMN issue_label TO issue_reported;
+            UPDATE tasks SET issue_reported = CASE issue_reported
+                WHEN 'agent:in-progress' THEN 'in-progress'
+                WHEN 'agent:review' THEN 'review'
+                WHEN 'agent:failed' THEN 'failed'
+                WHEN '' THEN CASE status WHEN 'Done' THEN 'done' WHEN 'Cancelled' THEN 'cancelled' END
+                ELSE issue_reported END;
+            """),
     ];
 }

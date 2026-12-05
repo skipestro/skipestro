@@ -10,8 +10,9 @@ using Microsoft.Extensions.Options;
 namespace AgentSwarm.Master.Forges;
 
 /// <summary>
-/// Keeps tasks and forges in step: imports ready issues as tasks, mirrors task states onto issue
-/// labels, opens pull requests for pushed branches and acts on their reviews and merges.
+/// Keeps tasks and forges in step: imports issues assigned to the master's forge user as tasks,
+/// reports on them by comments, opens pull requests for pushed branches and acts on their reviews
+/// and merges. A task's state lives in the master's database only.
 /// </summary>
 /// <remarks>
 /// Every forge call is repeatable: a step that fails, or a crash between a forge call and the database
@@ -25,31 +26,35 @@ public sealed class ForgeSynchronizer(
     TimeProvider timeProvider,
     ILogger<ForgeSynchronizer> logger)
 {
-    private readonly HashSet<string> _labelledProjects = new(StringComparer.Ordinal);
-
-    private IssueLabels Labels => options.Value.Labels;
+    /// <summary>What was last reported on an issue, kept in <c>tasks.issue_reported</c>.</summary>
+    private static class Reported
+    {
+        public const string InProgress = "in-progress";
+        public const string Review = "review";
+        public const string Failed = "failed";
+        public const string Done = "done";
+        public const string Cancelled = "cancelled";
+    }
 
     /// <summary>
-    /// Creates a task for each new ready issue. An issue marked ready again after its task failed or
-    /// was cancelled queues that task once more.
+    /// Creates a task for each assigned issue that has none yet. An issue whose task ended stays
+    /// with it: a failed or cancelled task is started again from the master, not from the issue.
     /// </summary>
     public async Task ImportIssuesAsync(CancellationToken cancellationToken)
     {
         foreach (var repository in forges.Repositories)
         {
-            if (_labelledProjects.Add(repository.Name))
-            {
-                await repository.Issues.EnsureLabelsAsync(repository.Project, Labels.All, cancellationToken);
-            }
-
-            foreach (var issue in await repository.Issues.FetchReadyAsync(repository.Project, Labels.Ready, cancellationToken))
+            foreach (var issue in await repository.Issues.FetchAssignedAsync(repository.Project, cancellationToken))
             {
                 await ImportAsync(repository.Name, issue, cancellationToken);
             }
         }
     }
 
-    /// <summary>Puts the label that matches its task's state on each issue, with a comment where useful.</summary>
+    /// <summary>
+    /// Tells each issue where its task stands, by a comment whenever that changes in a way a person
+    /// should know of, and closes the issue once the task is done.
+    /// </summary>
     public async Task SyncIssuesAsync(CancellationToken cancellationToken)
     {
         List<IssueRow> rows;
@@ -58,7 +63,7 @@ public sealed class ForgeSynchronizer(
             rows = (await connection.QueryAsync<IssueRow>(
                 """
                 SELECT t.id AS TaskId, t.repository AS Repository, t.status AS Status, t.issue_number AS IssueNumber,
-                       t.issue_label AS IssueLabel, t.error AS Error,
+                       t.issue_reported AS Reported, t.error AS Error,
                        (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id) AS Changes,
                        (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id AND c.pr_number IS NULL) AS ChangesWithoutPullRequest,
                        (SELECT GROUP_CONCAT(c.pr_url, ' ') FROM task_changes c WHERE c.task_id = t.id) AS PullRequestUrls
@@ -69,14 +74,13 @@ public sealed class ForgeSynchronizer(
 
         foreach (var row in rows)
         {
-            var wanted = WantedLabel(row);
-            if (row.IssueLabel == wanted || forges.Find(row.Repository) is not { } repository)
+            var wanted = Stage(row);
+            if (row.Reported == wanted || forges.Find(row.Repository) is not { } repository)
             {
                 continue;
             }
 
-            await repository.Issues.SetAgentLabelAsync(repository.Project, row.IssueNumber, wanted == "" ? null : wanted, Labels.All, cancellationToken);
-            if (row.Status == SwarmTaskStatus.Done)
+            if (wanted == Reported.Done)
             {
                 // A pull request outside the issue's repository cannot close it.
                 await repository.Issues.CloseIssueAsync(repository.Project, row.IssueNumber, cancellationToken);
@@ -89,7 +93,7 @@ public sealed class ForgeSynchronizer(
 
             await using var connection = await database.OpenAsync(cancellationToken);
             await connection.ExecuteAsync(
-                "UPDATE tasks SET issue_label = @wanted WHERE id = @TaskId",
+                "UPDATE tasks SET issue_reported = @wanted WHERE id = @TaskId",
                 new { wanted, row.TaskId });
         }
     }
@@ -352,31 +356,7 @@ public sealed class ForgeSynchronizer(
         if (created > 0)
         {
             logger.LogInformation("Imported issue {Url} as a task.", issue.Url);
-            return;
         }
-
-        // The issue is marked ready again. A task that ended badly starts over; an active one only
-        // gets its label put back, which takes the ready label off.
-        var requeued = await connection.ExecuteAsync(
-            """
-            UPDATE tasks
-            SET status = @queued, worker_id = NULL, session_id = NULL, error = NULL, review_cursor = 0,
-                pending_message = NULL, issue_label = NULL, updated_at = @now
-            WHERE repository = @repository AND issue_number = @Number AND status IN (@failed, @cancelled)
-            """,
-            new { queued = SwarmTaskStatus.Queued, failed = SwarmTaskStatus.Failed, cancelled = SwarmTaskStatus.Cancelled, repository, issue.Number, now });
-        if (requeued > 0)
-        {
-            await connection.ExecuteAsync(
-                "DELETE FROM task_changes WHERE task_id = (SELECT id FROM tasks WHERE repository = @repository AND issue_number = @Number)",
-                new { repository, issue.Number });
-            logger.LogInformation("Issue {Url} is ready again; its task is queued once more.", issue.Url);
-            return;
-        }
-
-        await connection.ExecuteAsync(
-            "UPDATE tasks SET issue_label = NULL WHERE repository = @repository AND issue_number = @Number",
-            new { repository, issue.Number });
     }
 
     /// <summary>
@@ -385,7 +365,7 @@ public sealed class ForgeSynchronizer(
     /// </summary>
     private List<string> MembersOf(string repository, SourceIssue issue)
     {
-        var prefix = Labels.MemberPrefix;
+        var prefix = options.Value.MemberLabelPrefix;
         var requested = (issue.Labels ?? [])
             .Where(l => prefix.Length > 0 && l.StartsWith(prefix, StringComparison.Ordinal))
             .Select(l => l[prefix.Length..])
@@ -448,33 +428,23 @@ public sealed class ForgeSynchronizer(
         logger.LogInformation("Task {TaskId} goes back to work on a review.", task.TaskId);
     }
 
-    private string WantedLabel(IssueRow row) => row.Status switch
+    private static string Stage(IssueRow row) => row.Status switch
     {
-        SwarmTaskStatus.InReview when row.Changes > 0 && row.ChangesWithoutPullRequest == 0 => Labels.Review,
-        SwarmTaskStatus.Failed => Labels.Failed,
-        SwarmTaskStatus.Done or SwarmTaskStatus.Cancelled => "",
-        _ => Labels.InProgress,
+        SwarmTaskStatus.InReview when row.Changes > 0 && row.ChangesWithoutPullRequest == 0 => Reported.Review,
+        SwarmTaskStatus.Failed => Reported.Failed,
+        SwarmTaskStatus.Done => Reported.Done,
+        SwarmTaskStatus.Cancelled => Reported.Cancelled,
+        _ => Reported.InProgress,
     };
 
-    private string? Comment(IssueRow row, string wanted)
+    private static string? Comment(IssueRow row, string wanted) => wanted switch
     {
-        if (wanted == Labels.Review)
-        {
-            return $"Ready for review: {row.PullRequestUrls}";
-        }
-
-        if (wanted == Labels.Failed)
-        {
-            return $"The agent could not finish this: {row.Error}";
-        }
-
-        if (wanted == Labels.InProgress && row.IssueLabel is null)
-        {
-            return $"Taken by AgentSwarm as task `{row.TaskId}`.";
-        }
-
-        return row.Status == SwarmTaskStatus.Cancelled ? $"The task is cancelled. {row.Error}".Trim() : null;
-    }
+        Reported.Review => $"Ready for review: {row.PullRequestUrls}",
+        Reported.Failed => $"The agent could not finish this: {row.Error}",
+        Reported.InProgress when row.Reported is null => $"Taken by AgentSwarm as task `{row.TaskId}`.",
+        Reported.Cancelled => $"The task is cancelled. {row.Error}".Trim(),
+        _ => null,
+    };
 
     private async Task InTransactionAsync(Func<System.Data.IDbTransaction, Task> work, CancellationToken cancellationToken)
     {
@@ -493,7 +463,7 @@ public sealed class ForgeSynchronizer(
         public string Repository { get; init; } = "";
         public string Status { get; init; } = "";
         public long IssueNumber { get; init; }
-        public string? IssueLabel { get; init; }
+        public string? Reported { get; init; }
         public string? Error { get; init; }
         public long Changes { get; init; }
         public long ChangesWithoutPullRequest { get; init; }

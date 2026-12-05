@@ -99,8 +99,13 @@ public sealed class ForgejoServer : IAsyncLifetime
         return (long)(await PostAsync(_admin, $"repos/{project}/labels", new { name, color = "#00aa00" }))!["id"]!;
     }
 
-    public async Task<long> CreateIssueAsync(string project, string title, string body, params long[] labels) =>
-        (long)(await PostAsync(_admin, $"repos/{project}/issues", new { title, body, labels }))!["number"]!;
+    /// <summary>Opens an issue, assigned to <paramref name="assignee"/> unless it is null.</summary>
+    public async Task<long> CreateIssueAsync(string project, string title, string body, string? assignee, params long[] labels) =>
+        (long)(await PostAsync(_admin, $"repos/{project}/issues", new { title, body, labels, assignees = assignee is null ? Array.Empty<string>() : [assignee] }))!["number"]!;
+
+    /// <summary>The texts of the issue's comments, oldest first.</summary>
+    public async Task<List<string>> CommentsAsync(string project, long issue) =>
+        (await GetAsync($"repos/{project}/issues/{issue}/comments")).AsArray().Select(c => (string)c!["body"]!).ToList();
 
     /// <summary>Adds a file on a new branch, through the API, as a human would.</summary>
     public Task CommitOnNewBranchAsync(string project, string branch, string path, string content) =>

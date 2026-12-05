@@ -89,9 +89,9 @@ Five seams keep the MVP's choices replaceable; each has one implementation in th
 | `IDecisionStore` | SQLite with full-text search | Embeddings with `sqlite-vec` |
 | `IForge` | Forgejo | GitHub, GitLab, other Git hosts |
 
-**ITaskSource** — `FetchReady()`, `Claim(taskId)`, `ReportStatus(taskId, status, comment)`, `AttachResult(taskId, prUrl)`. The source is a mirror, not the source of truth: execution state lives in the master's database and is synced outward.
+**ITaskSource** — `FetchAssigned()`, `Comment(issue, text)`, `CloseIssue(issue)`. The source is where work is handed over, not the source of truth: a task's state lives in the master's database only, is shown in the web UI, and reaches the issue as comments.
 
-**Definition of Ready.** Forgejo issues have no workflow statuses or custom fields, so the state is carried by labels: an open issue labelled `agent:ready` is ready; on claim the master replaces the label with `agent:in-progress`, so the issue is never picked twice, and later with `agent:review` or `agent:failed`. The pull request names the issue (`Closes #N`), so merging it closes the issue. The labels are a per-repository setting. In YouTrack the same states map to a configured status value (e.g. *Ready for agent*) or a custom field, chosen per project.
+**Definition of Ready.** An issue is ready when a person assigns it to the forge user the master acts as, the way work is handed to a colleague; the master learns that user from its token. An assigned issue becomes a task once: the assignment stays on the issue throughout, so it is not a signal that can be given twice, and a failed or cancelled task is started again from the master (web UI or API), not from the issue. The master comments on the issue when it takes it, when its pull requests wait for review, and when the task fails or is cancelled, and closes it once the task is done. Labels carry no state; the only ones the master reads are `repo:*`, which pick a workspace task's members. In YouTrack readiness may instead map to a configured status value (e.g. *Ready for agent*) or a custom field, chosen per project.
 
 **IHumanChannel** — `Ask(question)` returns a ticket id; answers come back as events. It also delivers notifications (task done, task failed, decision to review).
 
@@ -128,6 +128,7 @@ stateDiagram-v2
     InReview --> Queued: PR rejected with a comment
     InReview --> Done: merged
     Queued --> Failed: out of attempts
+    Failed --> Queued: started again by hand
     Done --> [*]
     Failed --> [*]
     note right of WaitingForAnswer: no slot held, session id saved
@@ -253,16 +254,16 @@ The MVP is built in seven stages, each ending in something that runs end to end;
     - *Status:* implemented; see the README for how to run it. Not yet covered: the worker ignores `CancelTask`,
       and a failed task is not retried.
 2. **Forgejo and the web UI.**
-    - `ITaskSource` for Forgejo issues: polling, Definition of Ready and claim by label, label and comment write-back.
+    - `ITaskSource` for Forgejo issues: polling, Definition of Ready by assignment to the master's forge user, comment write-back.
     - Repository catalog in the master's configuration, the forge chosen per repository; the worker keeps a cached clone per repository, filled from the catalog's URL, fetches before a task and pushes the task branch after it.
     - Credentials: the master acts on Forgejo as a dedicated bot user with an API token; each worker pushes over SSH with a deploy key with write access, one per worker and repository.
-    - Labels `agent:ready`, `agent:in-progress`, `agent:review`, `agent:failed` by default, created by the master where missing; issues polled every minute, pull requests every 2 minutes. The prompt is the issue's title and text with a link to it.
+    - The task's state lives in the master's database and the web UI only, the issue is told of it by comments; issues polled every minute, pull requests every 2 minutes. The prompt is the issue's title and text with a link to it.
     - Ready for workspaces without building them: a task targets a workspace (here always a single repository), and its result is a list of per-repository changes, so the protocol and the schema need no change in stage 3.
     - The agent commits; the worker's fallback commit from stage 1 is replaced by one follow-up turn asking for the missing commits.
     - `IForge` for Forgejo: pull request per task, created only if none exists for the branch; review outcomes as under *Done means reviewed*: changes requested resume the same session on the same worker, which keeps the task's worktree until the task ends; removing a worker from the swarm re-plans its tasks to a new session elsewhere.
     - Task source and forge tests run against a real Forgejo (latest release, pinned tag) in a container; the master's logic is tested with in-memory fakes.
-    - Web UI in the master: Blazor with interactive server rendering, read-only, updated live over its SignalR connection: tasks, sessions, their events and costs, workers. No authentication; the master listens on localhost only.
-    - *Exit:* a labelled Forgejo issue becomes a pull request and the issue moves to review with no manual step, and a review asking for changes is worked into the same pull request by the same session; checked end to end against a Forgejo container.
+    - Web UI in the master: Blazor with interactive server rendering, updated live over its SignalR connection: tasks, sessions, their events and costs, workers; its one action starts a failed or cancelled task again. No authentication; the master listens on localhost only.
+    - *Exit:* a Forgejo issue assigned to the bot becomes a pull request and the issue is told it waits for review with no manual step, and a review asking for changes is worked into the same pull request by the same session; checked end to end against a Forgejo container.
     - *Status:* implemented; see the README for the Forgejo, bot and deploy-key setup. The web UI lives under `/ui` and refreshes each open page from the database once a second over its SignalR connection rather than pushing events. Not yet covered: the worker still ignores `CancelTask`, and a removed worker's working copies are left on its disk.
 3. **Workspaces.**
     - Workspaces in the catalog: root repository (on the forge), members and their paths, default members, test dependencies between members; a home workspace per repository for its own issues.

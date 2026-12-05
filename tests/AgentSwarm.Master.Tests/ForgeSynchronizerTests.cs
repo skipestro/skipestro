@@ -68,9 +68,10 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
     public async ValueTask DisposeAsync() => await _db.DisposeAsync();
 
     [Fact]
-    public async Task Ready_issue_becomes_one_task_and_is_claimed()
+    public async Task Assigned_issue_becomes_one_task_and_is_told_so_once()
     {
-        _forge.Issues.Add(new FakeIssue(7, "Add a file", "Please.", ["agent:ready", "bug"]));
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "Please.", ["bug"]));
+        _forge.Issues.Add(new FakeIssue(8, "Not ours", "", [], assigned: false));
 
         await _sync.ImportIssuesAsync(Ct);
         await _sync.SyncIssuesAsync(Ct);
@@ -80,9 +81,8 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.Equal("Add a file", task.Title);
         Assert.Equal("Please.\n\nIssue: https://forge/team/app/issues/7", task.Description);
-        Assert.Equal(["agent:in-progress", "bug"], _forge.Issues[0].Labels.Order());
-        Assert.Single(_forge.Issues[0].Comments);
-        Assert.Contains("agent:review", _forge.EnsuredLabels);
+        Assert.Equal($"Taken by AgentSwarm as task `{task.Id}`.", Assert.Single(_forge.Issues[0].Comments));
+        Assert.Empty(_forge.Issues[1].Comments);
     }
 
     [Fact]
@@ -98,7 +98,6 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         Assert.Equal($"agent/{task.Id}", pull.Head);
         Assert.StartsWith("Closes #7", pull.Body, StringComparison.Ordinal);
         Assert.Equal(pull.Url, Assert.Single(await _tasks.GetChangesAsync(task.Id, Ct)).PullRequestUrl);
-        Assert.Equal(["agent:review"], _forge.Issues[0].Labels);
         Assert.Contains(pull.Url, _forge.Issues[0].Comments[^1], StringComparison.Ordinal);
     }
 
@@ -146,11 +145,12 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
 
         await _sync.CheckPullRequestsAsync(Ct);
         await _sync.SyncIssuesAsync(Ct);
+        await _sync.ImportIssuesAsync(Ct);
 
         Assert.Equal(SwarmTaskStatus.Done, (await _tasks.GetAsync(task.Id, Ct))!.Status);
         Assert.Equal(task.Id, Assert.Single(await CommandsAsync(MessageTypes.ReleaseTask)).Envelope.PayloadAs<ReleaseTask>().TaskId);
-        Assert.Empty(_forge.Issues[0].Labels);
         Assert.True(_forge.Issues[0].Closed);
+        Assert.Single(await _tasks.ListAsync(Ct));
     }
 
     [Fact]
@@ -164,27 +164,30 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
 
         Assert.Equal(SwarmTaskStatus.Cancelled, (await _tasks.GetAsync(task.Id, Ct))!.Status);
         Assert.Single(await CommandsAsync(MessageTypes.ReleaseTask));
-        Assert.Empty(_forge.Issues[0].Labels);
         Assert.Contains("cancelled", _forge.Issues[0].Comments[^1], StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Failed_task_is_labelled_and_queued_again_when_the_issue_is_marked_ready()
+    public async Task Failed_task_stays_failed_on_its_issue_until_started_again()
     {
         var task = await AssignedFromIssueAsync();
         await ResultAsync(task.Id, 1, new TaskResult(task.Id, TaskOutcome.Failed, [], Error: "boom"));
         await _sync.SyncIssuesAsync(Ct);
-        Assert.Equal(["agent:failed"], _forge.Issues[0].Labels);
         Assert.Contains("boom", _forge.Issues[0].Comments[^1], StringComparison.Ordinal);
 
-        _forge.Issues[0].Labels = ["agent:ready"];
         await _sync.ImportIssuesAsync(Ct);
+        Assert.Equal(SwarmTaskStatus.Failed, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+
+        Assert.Equal(RetryOutcome.Queued, await _tasks.RetryAsync(task.Id, Ct));
         await _sync.SyncIssuesAsync(Ct);
 
         var view = (await _tasks.GetAsync(task.Id, Ct))!;
         Assert.Equal(SwarmTaskStatus.Queued, view.Status);
         Assert.Null(view.WorkerId);
-        Assert.Equal(["agent:in-progress"], _forge.Issues[0].Labels);
+        Assert.Null(view.Error);
+        Assert.StartsWith("Taken by AgentSwarm", _forge.Issues[0].Comments[^1], StringComparison.Ordinal);
+        Assert.Equal(RetryOutcome.NotEnded, await _tasks.RetryAsync(task.Id, Ct));
+        Assert.Equal(RetryOutcome.NotFound, await _tasks.RetryAsync("nope", Ct));
     }
 
     [Fact]
@@ -207,7 +210,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
     [Fact]
     public async Task Member_labels_of_a_root_issue_pick_the_members_and_stray_ones_are_ignored()
     {
-        _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "", ["agent:ready", "repo:api", "repo:nope", "bug"]));
+        _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "", ["repo:api", "repo:nope", "bug"]));
 
         await _sync.ImportIssuesAsync(Ct);
 
@@ -270,7 +273,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
 
     private async Task<TaskView> WorkspaceTaskInReviewAsync()
     {
-        _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "", ["agent:ready", "repo:api"]));
+        _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "", ["repo:api"]));
         await _sync.ImportIssuesAsync(Ct);
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         await ExecuteAsync("UPDATE task_repositories SET base_branch = 'release/2' WHERE task_id = @id AND repository = 'api'", new { id = task.Id });
@@ -287,7 +290,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
 
     private async Task<TaskView> AssignedFromIssueAsync()
     {
-        _forge.Issues.Add(new FakeIssue(7, "Add a file", "", ["agent:ready"]));
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "", []));
         await _sync.ImportIssuesAsync(Ct);
         await _scheduler.AssignQueuedAsync(Ct);
         return Assert.Single(await _tasks.ListAsync(Ct));
@@ -333,12 +336,13 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         public ForgeRepository? Find(string name) => repositories.FirstOrDefault(r => r.Name == name);
     }
 
-    private sealed class FakeIssue(long number, string title, string body, List<string> labels)
+    private sealed class FakeIssue(long number, string title, string body, List<string> labels, bool assigned = true)
     {
         public long Number { get; } = number;
         public string Title { get; } = title;
         public string Body { get; } = body;
-        public List<string> Labels { get; set; } = labels;
+        public List<string> Labels { get; } = labels;
+        public bool IsAssigned { get; } = assigned;
         public List<string> Comments { get; } = [];
         public bool Closed { get; set; }
     }
@@ -354,32 +358,17 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         public List<ChangesRequested> ChangeRequests { get; } = [];
     }
 
-    /// <summary>One project of a forge in memory: issues with labels and comments, pull requests with states and reviews.</summary>
+    /// <summary>One project of a forge in memory: issues with assignment, labels and comments, pull requests with states and reviews.</summary>
     private sealed class InMemoryForge(string project) : ITaskSource, IForge
     {
         public string Project { get; } = project;
         public List<FakeIssue> Issues { get; } = [];
         public List<FakePull> Pulls { get; } = [];
-        public HashSet<string> EnsuredLabels { get; } = [];
-
-        public Task EnsureLabelsAsync(string project, IReadOnlyList<string> labels, CancellationToken cancellationToken)
-        {
-            EnsuredLabels.UnionWith(labels);
-            return Task.CompletedTask;
-        }
-
-        public Task<IReadOnlyList<SourceIssue>> FetchReadyAsync(string project, string readyLabel, CancellationToken cancellationToken) =>
+        public Task<IReadOnlyList<SourceIssue>> FetchAssignedAsync(string project, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<SourceIssue>>(Issues
-                .Where(i => i.Labels.Contains(readyLabel))
+                .Where(i => i.IsAssigned && !i.Closed)
                 .Select(i => new SourceIssue(i.Number, i.Title, i.Body, $"https://forge/{project}/issues/{i.Number}", [.. i.Labels]))
                 .ToList());
-
-        public Task SetAgentLabelAsync(string project, long issue, string? label, IReadOnlyList<string> agentLabels, CancellationToken cancellationToken)
-        {
-            var found = Issues.Single(i => i.Number == issue);
-            found.Labels = [.. found.Labels.Where(l => !agentLabels.Contains(l)), .. label is null ? Array.Empty<string>() : [label]];
-            return Task.CompletedTask;
-        }
 
         public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken)
         {

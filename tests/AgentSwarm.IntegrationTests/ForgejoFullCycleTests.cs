@@ -15,8 +15,8 @@ namespace AgentSwarm.IntegrationTests;
 
 /// <summary>
 /// A master and a worker against real NATS and Forgejo servers, with the fake sidecar in place of the
-/// agent: a labelled issue becomes a pull request, a review asking for changes is worked into it by
-/// the same session, and the merge ends the task.
+/// agent: an issue assigned to the bot becomes a pull request, a review asking for changes is worked
+/// into it by the same session, and the merge ends the task.
 /// </summary>
 public sealed class ForgejoFullCycleTests : IAsyncLifetime
 {
@@ -51,40 +51,21 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Labelled_issue_goes_through_review_to_a_merged_pull_request()
+    public async Task Assigned_issue_goes_through_review_to_a_merged_pull_request()
     {
         var token = await _forgejo.CreateUserWithTokenAsync("bot");
         var project = await _forgejo.CreateRepositoryAsync("app", "bot");
         var deployKey = await _forgejo.AddDeployKeyAsync(project, Path.Combine(_root, "keys"));
-        var ready = await _forgejo.CreateLabelAsync(project, "agent:ready");
-        var issue = await _forgejo.CreateIssueAsync(project, "Add a file", "Write fake-agent.txt.", ready);
+        var issue = await _forgejo.CreateIssueAsync(project, "Add a file", "Write fake-agent.txt.", "bot");
 
         await using var master = MasterApp.Build([], builder =>
         {
             builder.WebHost.UseTestServer();
-            Use(builder.Configuration, new()
-            {
-                ["Master:NatsUrl"] = _nats.Url,
-                ["Master:DatabasePath"] = Path.Combine(_root, "master.db"),
-                ["Master:SchedulerInterval"] = "00:00:00.200",
-                ["Master:ForgeSyncInterval"] = "00:00:00.200",
-                ["Master:IssuePollInterval"] = "00:00:00.300",
-                ["Master:PullRequestPollInterval"] = "00:00:00.300",
-                ["Master:Forges:forgejo:Url"] = _forgejo.Url.ToString(),
-                ["Master:Forges:forgejo:Token"] = token,
-                ["Master:Repositories:app:Url"] = _forgejo.SshUrl(project),
-                ["Master:Repositories:app:BaseBranch"] = "main",
-                ["Master:Repositories:app:Forge"] = "forgejo",
-                ["Master:Repositories:app:Project"] = project,
-            });
+            Use(builder.Configuration, MasterSettings(token, project));
         });
         await master.StartAsync(Ct);
 
-        var workerSettings = FakeSidecar.Configuration();
-        workerSettings["Worker:Id"] = "worker-1";
-        workerSettings["Worker:NatsUrl"] = _nats.Url;
-        workerSettings["Worker:DatabasePath"] = Path.Combine(_root, "worker.db");
-        workerSettings["Worker:WorkspaceRoot"] = Path.Combine(_root, "workspaces");
+        var workerSettings = WorkerSettings();
         workerSettings["Worker:Repositories:app:SshKeyPath"] = deployKey;
         using var worker = WorkerApp.Build([], builder => Use(builder.Configuration, workerSettings));
         await worker.StartAsync(Ct);
@@ -100,7 +81,9 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             var pullNumber = (long)pull["number"]!;
             Assert.Equal($"agent/{task.Task.Id}", (string)pull["head"]!["ref"]!);
             Assert.Contains($"Closes #{issue}", (string)pull["body"]!, StringComparison.Ordinal);
-            await WaitUntilAsync(async () => await IssueLabelsAsync(project, issue) is ["agent:review"], "issue labelled for review");
+            await WaitUntilAsync(async () => (await _forgejo.CommentsAsync(project, issue)) is [var taken, var review]
+                && taken.StartsWith("Taken by AgentSwarm", StringComparison.Ordinal)
+                && review.Contains((string)pull["html_url"]!, StringComparison.Ordinal), "issue told it is taken and in review");
 
             // A review asking for changes resumes the same session, whose new commit lands in the same pull request.
             var firstCommit = task.Changes.Single().CommitSha;
@@ -118,7 +101,6 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             await WaitForAsync(client, t => t.Task.Id == task.Task.Id && t.Task.Status == SwarmTaskStatus.Done, "done");
             await WaitUntilAsync(async () => (string?)(await _forgejo.GetAsync($"repos/{project}/issues/{issue}"))["state"] == "closed", "issue closed");
             await WaitUntilAsync(() => Task.FromResult(!Directory.Exists(Path.Combine(_root, "workspaces", "tasks", task.Task.Id))), "working copy released");
-            Assert.Empty(await IssueLabelsAsync(project, issue));
         }
         finally
         {
@@ -139,9 +121,8 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             keys[name] = await _forgejo.AddDeployKeyAsync(projects[name], Path.Combine(_root, "keys", name));
         }
 
-        var ready = await _forgejo.CreateLabelAsync(projects["shop"], "agent:ready");
         var api = await _forgejo.CreateLabelAsync(projects["shop"], "repo:api");
-        var issue = await _forgejo.CreateIssueAsync(projects["shop"], "Show totals", "Write fake-agent.txt.", ready, api);
+        var issue = await _forgejo.CreateIssueAsync(projects["shop"], "Show totals", "Write fake-agent.txt.", "bot", api);
 
         var masterSettings = new Dictionary<string, string?>
         {
@@ -157,11 +138,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             ["Master:Workspaces:shop:Members:api"] = "services/api",
             ["Master:Workspaces:shop:Members:web"] = "web",
         };
-        var workerSettings = FakeSidecar.Configuration();
-        workerSettings["Worker:Id"] = "worker-1";
-        workerSettings["Worker:NatsUrl"] = _nats.Url;
-        workerSettings["Worker:DatabasePath"] = Path.Combine(_root, "worker.db");
-        workerSettings["Worker:WorkspaceRoot"] = Path.Combine(_root, "workspaces");
+        var workerSettings = WorkerSettings();
         foreach (var (name, project) in projects)
         {
             masterSettings[$"Master:Repositories:{name}:Url"] = _forgejo.SshUrl(project);
@@ -197,7 +174,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             var apiBody = (string)(await _forgejo.GetAsync($"repos/{projects["api"]}/pulls/{(long)apiPull["number"]!}"))["body"]!;
             Assert.Contains($"/issues/{issue}", apiBody, StringComparison.Ordinal);
             Assert.Contains((string)rootPull["html_url"]!, apiBody, StringComparison.Ordinal);
-            await WaitUntilAsync(async () => await IssueLabelsAsync(projects["shop"], issue) is ["agent:review", "repo:api"], "issue labelled for review");
+            await WaitUntilAsync(async () => (await _forgejo.CommentsAsync(projects["shop"], issue))[^1].StartsWith("Ready for review", StringComparison.Ordinal), "issue told it is in review");
 
             // Merging the member first leaves the issue open; merging the root as well ends the task.
             await _forgejo.MergeAsync(projects["api"], (long)apiPull["number"]!);
@@ -213,8 +190,78 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         }
     }
 
-    private async Task<List<string>> IssueLabelsAsync(string project, long issue) =>
-        (await _forgejo.GetAsync($"repos/{project}/issues/{issue}/labels")).AsArray().Select(l => (string)l!["name"]!).Order().ToList();
+    [Fact]
+    public async Task Failed_task_stays_failed_until_started_again_from_the_master()
+    {
+        var token = await _forgejo.CreateUserWithTokenAsync("bot");
+        var project = await _forgejo.CreateRepositoryAsync("app", "bot");
+        var deployKey = await _forgejo.AddDeployKeyAsync(project, Path.Combine(_root, "keys"));
+        var issue = await _forgejo.CreateIssueAsync(project, "Add a file", "Write fake-agent.txt.", "bot");
+
+        await using var master = MasterApp.Build([], builder =>
+        {
+            builder.WebHost.UseTestServer();
+            Use(builder.Configuration, MasterSettings(token, project));
+        });
+        await master.StartAsync(Ct);
+
+        var workerSettings = WorkerSettings();
+        workerSettings["Worker:Repositories:app:SshKeyPath"] = deployKey;
+        workerSettings["Sidecar:Environment:FAKE_SIDECAR_MODE"] = "error";
+        using var worker = WorkerApp.Build([], builder => Use(builder.Configuration, workerSettings));
+        await worker.StartAsync(Ct);
+
+        try
+        {
+            using var client = master.GetTestClient();
+            static bool Failure(string comment) => comment.StartsWith("The agent could not finish this", StringComparison.Ordinal);
+
+            var task = await WaitForAsync(client, t => t.Task.Status == SwarmTaskStatus.Failed, "failed");
+            await WaitUntilAsync(async () => (await _forgejo.CommentsAsync(project, issue)).Count(Failure) == 1, "issue told of the failure");
+
+            using (var retry = await client.PostAsync($"/tasks/{task.Task.Id}/retry", null, Ct))
+            {
+                Assert.Equal(System.Net.HttpStatusCode.OK, retry.StatusCode);
+            }
+
+            // The same issue stays assigned: only the master's retry runs the task again, and it fails again.
+            await WaitUntilAsync(async () => (await _forgejo.CommentsAsync(project, issue)).Count(Failure) == 2, "issue told of the second failure");
+            Assert.Single((await client.GetFromJsonAsync<List<TaskView>>("/tasks", Ct))!);
+            using var missing = await client.PostAsync("/tasks/nope/retry", null, Ct);
+            Assert.Equal(System.Net.HttpStatusCode.NotFound, missing.StatusCode);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+            await master.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private Dictionary<string, string?> MasterSettings(string token, string project) => new()
+    {
+        ["Master:NatsUrl"] = _nats.Url,
+        ["Master:DatabasePath"] = Path.Combine(_root, "master.db"),
+        ["Master:SchedulerInterval"] = "00:00:00.200",
+        ["Master:ForgeSyncInterval"] = "00:00:00.200",
+        ["Master:IssuePollInterval"] = "00:00:00.300",
+        ["Master:PullRequestPollInterval"] = "00:00:00.300",
+        ["Master:Forges:forgejo:Url"] = _forgejo.Url.ToString(),
+        ["Master:Forges:forgejo:Token"] = token,
+        ["Master:Repositories:app:Url"] = _forgejo.SshUrl(project),
+        ["Master:Repositories:app:BaseBranch"] = "main",
+        ["Master:Repositories:app:Forge"] = "forgejo",
+        ["Master:Repositories:app:Project"] = project,
+    };
+
+    private Dictionary<string, string?> WorkerSettings()
+    {
+        var settings = FakeSidecar.Configuration();
+        settings["Worker:Id"] = "worker-1";
+        settings["Worker:NatsUrl"] = _nats.Url;
+        settings["Worker:DatabasePath"] = Path.Combine(_root, "worker.db");
+        settings["Worker:WorkspaceRoot"] = Path.Combine(_root, "workspaces");
+        return settings;
+    }
 
     private static void Use(ConfigurationManager configuration, Dictionary<string, string?> values)
     {

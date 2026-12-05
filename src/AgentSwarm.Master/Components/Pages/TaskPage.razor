@@ -16,6 +16,10 @@ else
         {
             <text> · <a href="@_task.IssueUrl" target="_blank" rel="noopener">issue</a></text>
         }
+        @if (_task.Status is SwarmTaskStatus.Failed or SwarmTaskStatus.Cancelled)
+        {
+            <text> · </text><button type="button" @onclick="RetryAsync">Start again</button>
+        }
     </p>
 
     @if (_task.Error is not null)
@@ -122,5 +126,11 @@ else
         }
 
         _loaded = true;
+    }
+
+    private async Task RetryAsync()
+    {
+        await Store.RetryAsync(Id, CancellationToken.None);
+        await LoadAsync(CancellationToken.None);
     }
 }

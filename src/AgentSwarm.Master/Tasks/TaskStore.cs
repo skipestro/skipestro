@@ -31,6 +31,16 @@ public sealed record TaskRepositoryView(string Repository, string Path, string? 
 /// <summary>One recorded event of a task.</summary>
 public sealed record TaskEventView(long Id, string Kind, string? Summary, DateTimeOffset OccurredAt);
 
+/// <summary>What became of a request to start a task again.</summary>
+public enum RetryOutcome
+{
+    Queued,
+    NotFound,
+
+    /// <summary>The task is not failed or cancelled.</summary>
+    NotEnded,
+}
+
 /// <summary>Reads and creates tasks in the master's database.</summary>
 public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider)
 {
@@ -57,6 +67,41 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         await AddRepositoriesAsync(transaction, id, target);
         await transaction.CommitAsync(cancellationToken);
         return (await GetAsync(id, cancellationToken))!;
+    }
+
+    /// <summary>
+    /// Queues a failed or cancelled task again, as a new session on whichever worker takes it: what it
+    /// pushed before is forgotten, and its issue, if it has one, is told it is taken again.
+    /// </summary>
+    public async Task<RetryOutcome> RetryAsync(string id, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var requeued = await connection.ExecuteAsync(
+            """
+            UPDATE tasks
+            SET status = @queued, worker_id = NULL, session_id = NULL, error = NULL, review_cursor = 0,
+                pending_message = NULL, issue_reported = NULL, updated_at = @now
+            WHERE id = @id AND status IN (@failed, @cancelled)
+            """,
+            new
+            {
+                id,
+                queued = SwarmTaskStatus.Queued,
+                failed = SwarmTaskStatus.Failed,
+                cancelled = SwarmTaskStatus.Cancelled,
+                now = timeProvider.GetUtcNow().ToString("O"),
+            },
+            transaction);
+        if (requeued == 0)
+        {
+            var exists = await connection.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM tasks WHERE id = @id", new { id }, transaction) > 0;
+            return exists ? RetryOutcome.NotEnded : RetryOutcome.NotFound;
+        }
+
+        await connection.ExecuteAsync("DELETE FROM task_changes WHERE task_id = @id", new { id }, transaction);
+        await transaction.CommitAsync(cancellationToken);
+        return RetryOutcome.Queued;
     }
 
     /// <summary>Records the repositories of a new task's working copy.</summary>

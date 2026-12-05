@@ -1,6 +1,6 @@
 namespace AgentSwarm.Master.Forges;
 
-/// <summary>An issue that is ready for an agent, with the names of all its labels.</summary>
+/// <summary>An issue assigned to the agent, with the names of all its labels.</summary>
 public sealed record SourceIssue(long Number, string Title, string Body, string Url, IReadOnlyList<string>? Labels = null);
 
 /// <summary>A pull request as the forge numbers and shows it.</summary>
@@ -24,22 +24,13 @@ public sealed record ChangesRequested(long ReviewId, string Body, IReadOnlyList<
 public sealed record PullRequestStatus(PullRequestState State, IReadOnlyList<ChangesRequested> ChangeRequests);
 
 /// <summary>
-/// Where tasks come from: issues marked ready, claimed and kept up to date through labels and comments.
-/// A project is the repository's path on the forge, e.g. <c>team/app</c>.
+/// Where tasks come from: open issues assigned to the forge user the master acts as, kept informed
+/// through comments. A project is the repository's path on the forge, e.g. <c>team/app</c>.
 /// </summary>
 public interface ITaskSource
 {
-    /// <summary>Creates the labels the project lacks.</summary>
-    Task EnsureLabelsAsync(string project, IReadOnlyList<string> labels, CancellationToken cancellationToken);
-
-    /// <summary>Open issues that carry the ready label.</summary>
-    Task<IReadOnlyList<SourceIssue>> FetchReadyAsync(string project, string readyLabel, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Replaces the issue's agent labels (those in <paramref name="agentLabels"/>) with
-    /// <paramref name="label"/>, or removes them all when it is null; other labels stay.
-    /// </summary>
-    Task SetAgentLabelAsync(string project, long issue, string? label, IReadOnlyList<string> agentLabels, CancellationToken cancellationToken);
+    /// <summary>Open issues assigned to the user the master acts as.</summary>
+    Task<IReadOnlyList<SourceIssue>> FetchAssignedAsync(string project, CancellationToken cancellationToken);
 
     Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken);
 

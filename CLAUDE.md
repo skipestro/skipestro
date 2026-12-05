@@ -65,20 +65,23 @@ session), streams `IAgentRuntime` events as progress, gives the session one more
 branches that moved past their base (never forced) and reports the result with the pushed changes — all via
 the outbox. Tasks left `Running` by a shutdown are reset to `Pending` at start.
 
-**Forge flow** (`Forges/`). `ForgeSyncService` runs `ForgeSynchronizer` in rounds: import issues labelled ready as
-tasks (`repo:<member>` labels pick a workspace task's members), open a pull request (`IForge`) per pushed change of
+**Forge flow** (`Forges/`). `ForgeSyncService` runs `ForgeSynchronizer` in rounds: import open issues assigned to the
+master's forge user (the owner of its token) as tasks, once per issue (`repo:<member>` labels pick a workspace
+task's members), open a pull request (`IForge`) per pushed change of
 a task in review into the task's base branch and keep each description linking the issue (`Closes #N` in the
 issue's repository) and the sibling pull requests, check pull requests (all merged → `Done` + `ReleaseTask`, and the
 issue is closed; one closed unmerged → `Cancelled` + `ReleaseTask`, with what was merged in `tasks.error`; new
 changes-requested reviews → `ContinueTask` to the same worker's session, grouped by repository, or back to the queue
-with the reviews in the prompt if the worker was removed), and mirror each task's state onto its issue's `agent:*`
-label. Forge calls are outside transactions and repeatable; `tasks.issue_label`, `task_changes.pr_number` and
-`task_changes.pr_body` record what is done. `ForgejoAdapter` is the only
+with the reviews in the prompt if the worker was removed), and tell each issue of its task's state by comments.
+The state lives in SQLite only, no labels carry it; a failed or cancelled task is queued again by
+`TaskStore.RetryAsync` (`POST /tasks/{id}/retry`, a button in the web UI), never from the issue. Forge calls are
+outside transactions and repeatable; `tasks.issue_reported`, `task_changes.pr_number` and `task_changes.pr_body`
+record what is done. `ForgejoAdapter` is the only
 `ITaskSource`/`IForge`; `IForgeRegistry` maps catalog repositories to adapters.
 
-**Web UI** (`Components/`). Blazor with interactive server rendering, read-only, pages under `/ui` (`/` redirects
+**Web UI** (`Components/`). Blazor with interactive server rendering, pages under `/ui` (`/` redirects
 there) so they never shadow an API route. Pages derive from `LivePage`, which reloads their data once a second
-after the first interactive render. `MasterApp` pins `ApplicationName` to the master assembly so that
+after the first interactive render. The UI only shows state, its one action being the retry. `MasterApp` pins `ApplicationName` to the master assembly so that
 `MapStaticAssets` finds its manifest when a test host builds the app.
 
 **Installed nodes.** `MasterApp` and `WorkerApp` run as the Windows services `AgentSwarm-Master` and
@@ -126,8 +129,8 @@ issues and pull requests as the Forgejo user `claude`:
 - Forgejo refuses an approve or reject from the pull request's own author, so pull requests opened by `claude` are
   reviewed by a human.
 - Issues and pull requests share one number sequence.
-- The ready label and the `agent:*` labels are driven by the forge flow above; do not set them by hand unless the
-  task is about that flow.
+- Assigning an issue to the master's bot user hands it to AgentSwarm (forge flow above); do not do it by hand unless
+  the task is about that flow.
 
 ## Conventions
 

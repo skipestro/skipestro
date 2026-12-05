@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 
 namespace AgentSwarm.Master.Forges;
 
-/// <summary>Issues, labels and pull requests of one Forgejo instance, through its REST API.</summary>
+/// <summary>Issues and pull requests of one Forgejo instance, through its REST API.</summary>
 public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
 {
     private const int PageSize = 50;
@@ -18,6 +18,7 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
     };
 
     private readonly HttpClient _http;
+    private string? _login;
 
     public ForgejoAdapter(Uri baseUrl, string token, HttpMessageHandler? handler = null)
     {
@@ -28,23 +29,14 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }
 
-    public async Task EnsureLabelsAsync(string project, IReadOnlyList<string> labels, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SourceIssue>> FetchAssignedAsync(string project, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(labels);
-        var existing = (await LabelsAsync(project, cancellationToken)).Select(l => l.Name).ToHashSet(StringComparer.Ordinal);
-        foreach (var name in labels.Where(l => !existing.Contains(l)))
-        {
-            await SendAsync(HttpMethod.Post, $"repos/{project}/labels", new { name, color = "#6c8ebf" }, cancellationToken);
-        }
-    }
-
-    public async Task<IReadOnlyList<SourceIssue>> FetchReadyAsync(string project, string readyLabel, CancellationToken cancellationToken)
-    {
+        var login = Uri.EscapeDataString(await LoginAsync(cancellationToken));
         var issues = new List<SourceIssue>();
         for (var page = 1; ; page++)
         {
             var batch = await GetAsync<List<IssueDto>>(
-                $"repos/{project}/issues?state=open&type=issues&labels={Uri.EscapeDataString(readyLabel)}&page={page}&limit={PageSize}",
+                $"repos/{project}/issues?state=open&type=issues&assigned_by={login}&page={page}&limit={PageSize}",
                 cancellationToken);
             issues.AddRange(batch.Select(i => new SourceIssue(i.Number, i.Title, i.Body ?? "", i.HtmlUrl, (i.Labels ?? []).Select(l => l.Name).ToList())));
             if (batch.Count < PageSize)
@@ -52,26 +44,6 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
                 return issues;
             }
         }
-    }
-
-    public async Task SetAgentLabelAsync(
-        string project,
-        long issue,
-        string? label,
-        IReadOnlyList<string> agentLabels,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(agentLabels);
-        var current = await GetAsync<List<LabelDto>>($"repos/{project}/issues/{issue}/labels", cancellationToken);
-        var keep = current.Where(l => !agentLabels.Contains(l.Name)).Select(l => l.Id).ToList();
-        if (label is not null)
-        {
-            var wanted = (await LabelsAsync(project, cancellationToken)).FirstOrDefault(l => l.Name == label)
-                ?? throw new InvalidOperationException($"Label '{label}' does not exist in {project}.");
-            keep.Add(wanted.Id);
-        }
-
-        await SendAsync(HttpMethod.Put, $"repos/{project}/issues/{issue}/labels", new { labels = keep }, cancellationToken);
     }
 
     public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken) =>
@@ -139,8 +111,9 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
 
     public void Dispose() => _http.Dispose();
 
-    private Task<List<LabelDto>> LabelsAsync(string project, CancellationToken cancellationToken) =>
-        GetAsync<List<LabelDto>>($"repos/{project}/labels?limit=200", cancellationToken);
+    /// <summary>The login of the user whose token the adapter holds, asked once.</summary>
+    private async Task<string> LoginAsync(CancellationToken cancellationToken) =>
+        _login ??= (await GetAsync<UserDto>("user", cancellationToken)).Login;
 
     private async Task<T> GetAsync<T>(string path, CancellationToken cancellationToken)
     {
@@ -175,6 +148,8 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
                 response.StatusCode == 0 ? HttpStatusCode.InternalServerError : response.StatusCode);
         }
     }
+
+    private sealed record UserDto(string Login);
 
     private sealed record LabelDto(long Id, string Name);
 

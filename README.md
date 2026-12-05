@@ -5,8 +5,8 @@ in a git worktree and reports its progress, result and cost back over NATS JetSt
 The design and the staged MVP plan are in [docs/concept.md](docs/concept.md).
 
 Stages 1 to 4 are implemented: a master and workers on one machine, tasks from Forgejo issues or entered by hand,
-single repositories and workspaces of several, pull requests followed through review to the merge, a read-only
-web UI, and scripts that install both nodes as Windows services, with repositories provisioning workers through
+single repositories and workspaces of several, pull requests followed through review to the merge, a web UI
+that follows them and starts failed ones again, and scripts that install both nodes as Windows services, with repositories provisioning workers through
 hooks.
 
 ## Layout
@@ -65,8 +65,8 @@ uncommitted, the worker asks it once more to commit them, and fails the task if 
 worker pushes the task branch; nothing is ever force-pushed.
 
 Open `http://localhost:5080/` for the web UI: the task list, each task's details with its pull requests, session,
-cost and events, and the registered workers. It is read-only and updates live; like the API it listens on
-localhost only and has no sign-in.
+cost and events, and the registered workers. It updates live, and a failed or cancelled task has a button that
+starts it again; like the API it listens on localhost only and has no sign-in.
 
 ### Tasks from Forgejo
 
@@ -81,23 +81,17 @@ $env:Master__Repositories__app__Forge = "forgejo"
 $env:Master__Repositories__app__Project = "team/app"
 ```
 
-The task's state is carried by labels, which the master creates where they are missing:
-
-| Label | Meaning |
-|---|---|
-| `agent:ready` | Set by a person: the issue is ready for an agent |
-| `agent:in-progress` | The master took the issue; an agent works on it |
-| `agent:review` | The pull request waits for a review |
-| `agent:failed` | The agent could not finish; the issue has a comment with the reason |
-
-The pull request says `Closes #<issue>`, so merging it closes the issue and ends the task. A review that requests
-changes sends its comments to the same agent session, which pushes to the same pull request; closing the pull
-request without merging cancels the task. Labelling a failed or cancelled issue `agent:ready` again starts it over.
-Issues are polled every minute and pull requests every two minutes (`Master:IssuePollInterval`,
-`Master:PullRequestPollInterval`).
+An open issue assigned to the bot becomes a task, once: the task's state lives in the master and is shown in the
+web UI, and the master tells the issue by comments when it takes it, when the pull request waits for review, and
+why the task failed or was cancelled. The pull request says `Closes #<issue>`, so merging it closes the issue and
+ends the task. A review that requests changes sends its comments to the same agent session, which pushes to the
+same pull request; closing the pull request without merging cancels the task. A failed or cancelled task is
+started again from the master, with the button on its page or `curl -X POST http://localhost:5080/tasks/<id>/retry`,
+as a new session; the issue stays assigned throughout. Issues are polled every minute and pull requests every two
+minutes (`Master:IssuePollInterval`, `Master:PullRequestPollInterval`).
 
 An issue in a workspace's root repository becomes a task on that workspace (see *Workspaces* below): labels such as
-`repo:backend` pick its members (`Master:Labels:MemberPrefix`), and without any it gets the workspace's default
+`repo:backend` pick its members (`Master:MemberLabelPrefix`), and without any it gets the workspace's default
 members. An issue in a member repository runs in the member's home workspace. Each changed repository gets its own
 pull request; every one links the issue and the task's other pull requests. The task is done once all of them are
 merged, and the master then closes the issue itself. Reviews on any of them go back to the same session, grouped by
@@ -117,7 +111,8 @@ curl http://localhost:5080/tasks
 curl http://localhost:5080/tasks/<task id>
 ```
 
-A task goes `Queued` → `Assigned` → `Running` → `InReview` → `Done` (or `Failed`, `Cancelled`); the details include the repositories
+A task goes `Queued` → `Assigned` → `Running` → `InReview` → `Done` (or `Failed`, `Cancelled`, from which
+`POST /tasks/<task id>/retry` queues it again); the details include the repositories
 of its working copy, the pushed branch and commit per repository, the session id, turns, tokens, cost and the recorded events.
 
 ### Workspaces

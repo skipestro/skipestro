@@ -24,13 +24,16 @@ public sealed class MasterOptions
     /// <summary>The forges the catalog refers to, by name.</summary>
     public Dictionary<string, ForgeOptions> Forges { get; set; } = [];
 
-    /// <summary>Labels that carry a task's state on its issue.</summary>
-    public IssueLabels Labels { get; set; } = new();
+    /// <summary>
+    /// Prefix of the issue labels that pick a workspace task's members: <c>repo:backend</c> on an
+    /// issue asks for the member <c>backend</c>.
+    /// </summary>
+    public string MemberLabelPrefix { get; set; } = "repo:";
 
     /// <summary>How often the forge work runs: opening pull requests, updating issues.</summary>
     public TimeSpan ForgeSyncInterval { get; set; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>How often ready issues are looked for.</summary>
+    /// <summary>How often issues assigned to the master's forge user are looked for.</summary>
     public TimeSpan IssuePollInterval { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>How often open pull requests are checked for merges and reviews.</summary>
@@ -48,24 +51,6 @@ public sealed class ForgeOptions
 
     /// <summary>API token of the bot user.</summary>
     public string Token { get; set; } = "";
-}
-
-/// <summary>Names of the labels that carry a task's state on its issue.</summary>
-public sealed class IssueLabels
-{
-    public string Ready { get; set; } = "agent:ready";
-    public string InProgress { get; set; } = "agent:in-progress";
-    public string Review { get; set; } = "agent:review";
-    public string Failed { get; set; } = "agent:failed";
-
-    /// <summary>
-    /// Prefix of the labels that pick a workspace task's members: <c>repo:backend</c> on an issue
-    /// asks for the member <c>backend</c>.
-    /// </summary>
-    public string MemberPrefix { get; set; } = "repo:";
-
-    /// <summary>All of them but <see cref="Ready"/>, which only a human sets.</summary>
-    public IReadOnlyList<string> All => [Ready, InProgress, Review, Failed];
 }
 
 /// <summary>One repository of the catalog.</summary>

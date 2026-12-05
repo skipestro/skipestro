@@ -5,53 +5,38 @@ namespace AgentSwarm.IntegrationTests;
 /// <summary>The Forgejo adapter against a real Forgejo: one server, one repository per test.</summary>
 public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : IClassFixture<ForgejoAdapterTests.Fixture>
 {
-    private static readonly string[] AgentLabels = ["agent:ready", "agent:in-progress", "agent:review", "agent:failed"];
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Missing_labels_are_created_once()
+    public async Task Only_open_issues_assigned_to_the_bot_are_fetched_with_their_labels()
     {
         var project = await fixture.RepositoryAsync();
+        var member = await fixture.Server.CreateLabelAsync(project, "repo:api");
+        var number = await fixture.Server.CreateIssueAsync(project, "Add a file", "Please.", "bot", member);
+        await fixture.Server.CreateIssueAsync(project, "Not for agents", "", null);
 
-        await fixture.Adapter.EnsureLabelsAsync(project, AgentLabels, Ct);
-        await fixture.Adapter.EnsureLabelsAsync(project, AgentLabels, Ct);
-
-        var labels = (await fixture.Server.GetAsync($"repos/{project}/labels")).AsArray().Select(l => (string)l!["name"]!).ToList();
-        Assert.Equal(AgentLabels.Order(), labels.Order());
-    }
-
-    [Fact]
-    public async Task Only_open_issues_with_the_ready_label_are_fetched()
-    {
-        var project = await fixture.RepositoryAsync();
-        var ready = await fixture.Server.CreateLabelAsync(project, "agent:ready");
-        var number = await fixture.Server.CreateIssueAsync(project, "Add a file", "Please.", ready);
-        await fixture.Server.CreateIssueAsync(project, "Not for agents", "");
-
-        var issues = await fixture.Adapter.FetchReadyAsync(project, "agent:ready", Ct);
+        var issues = await fixture.Adapter.FetchAssignedAsync(project, Ct);
 
         var issue = Assert.Single(issues);
         Assert.Equal(number, issue.Number);
         Assert.Equal("Add a file", issue.Title);
         Assert.Equal("Please.", issue.Body);
+        Assert.Equal(["repo:api"], issue.Labels);
         Assert.EndsWith($"/{project}/issues/{number}", issue.Url, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Agent_label_replaces_the_other_agent_labels_and_keeps_the_rest()
+    public async Task Comment_is_added_and_issue_closed_once()
     {
         var project = await fixture.RepositoryAsync();
-        await fixture.Adapter.EnsureLabelsAsync(project, AgentLabels, Ct);
-        var ready = await fixture.Server.CreateLabelAsync(project, "agent:ready");
-        var bug = await fixture.Server.CreateLabelAsync(project, "bug");
-        var number = await fixture.Server.CreateIssueAsync(project, "Fix", "", ready, bug);
+        var number = await fixture.Server.CreateIssueAsync(project, "Fix", "", "bot");
 
-        await fixture.Adapter.SetAgentLabelAsync(project, number, "agent:in-progress", AgentLabels, Ct);
-        Assert.Equal(["agent:in-progress", "bug"], await LabelsAsync(project, number));
+        await fixture.Adapter.CommentAsync(project, number, "Taken.", Ct);
+        await fixture.Adapter.CloseIssueAsync(project, number, Ct);
+        await fixture.Adapter.CloseIssueAsync(project, number, Ct);
 
-        await fixture.Adapter.SetAgentLabelAsync(project, number, null, AgentLabels, Ct);
-        Assert.Equal(["bug"], await LabelsAsync(project, number));
+        Assert.Equal(["Taken."], await fixture.Server.CommentsAsync(project, number));
+        Assert.Empty(await fixture.Adapter.FetchAssignedAsync(project, Ct));
     }
 
     [Fact]
@@ -87,9 +72,6 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
 
         Assert.Equal(PullRequestState.ClosedWithoutMerge, (await fixture.Adapter.GetPullRequestAsync(project, pull.Number, Ct)).State);
     }
-
-    private async Task<List<string>> LabelsAsync(string project, long issue) =>
-        (await fixture.Server.GetAsync($"repos/{project}/issues/{issue}/labels")).AsArray().Select(l => (string)l!["name"]!).Order().ToList();
 
     /// <summary>One Forgejo for all tests here, with a bot user the adapter signs in as.</summary>
     public sealed class Fixture : IAsyncLifetime
