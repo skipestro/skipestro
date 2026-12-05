@@ -69,7 +69,7 @@ worker pushes the task branch, and only it: a history the agent rewrote, such as
 replaces the pushed one with `--force-with-lease`, so a task branch someone else moved is never overwritten.
 
 Open `http://localhost:5080/` for the web UI: the task list, each task's details with its pull requests, session,
-cost and events, and the registered workers. It updates live, and a failed or cancelled task has a button that
+cost and events (a run of tool calls shows as one line, such as `Bash ×3, Read`), and the registered workers. It updates live, and a failed or cancelled task has a button that
 starts it again; like the API it listens on localhost only and has no sign-in.
 
 ### Tasks from Forgejo

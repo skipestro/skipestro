@@ -110,7 +110,7 @@ else
     else
     {
         <ol class="events">
-            @foreach (var item in _events.Reverse())
+            @foreach (var item in EventGroups.Group(_events).Reverse())
             {
                 <li>
                     <span class="muted">@Format.Time(item.OccurredAt)</span>
