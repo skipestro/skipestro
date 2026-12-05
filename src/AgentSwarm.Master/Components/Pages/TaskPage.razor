@@ -2,127 +2,120 @@
 @inherits LivePage
 @inject TaskStore Store
 @inject TaskControl Control
+@inject IDialogService Dialogs
 
 <PageTitle>@(_task?.Title ?? "Task") · AgentSwarm</PageTitle>
 
+<nav class="breadcrumb" aria-label="Breadcrumb">
+    <a href="ui">Tasks</a> <span class="muted">›</span> <span>@(_task?.Title ?? Id)</span>
+</nav>
+
 @if (_task is null)
 {
-    <p>@(_loaded ? "No such task." : "Loading…")</p>
-}
-else
-{
-    <h1>@_task.Title</h1>
-    <p><span class="@Format.StatusClass(_task.Status)">@_task.Status</span>
-        @if (_task.IssueUrl is not null)
-        {
-            <text> · <a href="@_task.IssueUrl" target="_blank" rel="noopener">issue</a></text>
-        }
-        @if (_task.Status is SwarmTaskStatus.Failed or SwarmTaskStatus.Cancelled)
-        {
-            <text> · </text><button type="button" @onclick="RetryAsync">Start again</button>
-        }
-        @if (_task.Status is SwarmTaskStatus.Queued or SwarmTaskStatus.Assigned or SwarmTaskStatus.Running)
-        {
-            <text> · </text><button type="button" @onclick="StopAsync">Stop</button>
-        }
-        @if (_task.Status == SwarmTaskStatus.Stopped && _stopping)
-        {
-            <text> · </text><span class="muted">stopping…</span>
-        }
-        else if (_task.Status == SwarmTaskStatus.Stopped)
-        {
-            <text> · </text><button type="button" @onclick="ContinueAsync">Continue</button>
-            <text> </text><button type="button" @onclick="RequeueAsync">Back to the queue</button>
-            <text> </text><button type="button" @onclick="CancelAsync">Cancel</button>
-        }
-    </p>
-    @if (_task.Status is SwarmTaskStatus.Failed or SwarmTaskStatus.Cancelled)
+    @if (_loaded)
     {
-        <p><textarea class="retry-note" rows="3" placeholder="A note for the agent when it starts again (optional)" @bind="_retryNote"></textarea></p>
-    }
-
-    @if (_task.Error is not null)
-    {
-        <p class="error">@_task.Error</p>
-    }
-
-    <dl>
-        <dt>Repository</dt><dd>@_task.Repository</dd>
-        @if (_task.Workspace is not null)
-        {
-            <dt>Workspace</dt><dd>@_task.Workspace</dd>
-            <dt>Working copy</dt>
-            <dd>
-                @foreach (var repository in _repositories)
-                {
-                    <div>
-                        <code>@(repository.Path.Length == 0 ? "./" : repository.Path + "/")</code> @repository.Repository
-                        @if (repository.BaseBranch is not null)
-                        {
-                            <span class="muted">from @repository.BaseBranch</span>
-                        }
-                    </div>
-                }
-            </dd>
-        }
-        <dt>Model</dt><dd>@(_task.Model ?? "default")</dd>
-        <dt>Worker</dt><dd>@(_task.WorkerId ?? "–")</dd>
-        <dt>Session</dt><dd><code>@(_task.SessionId ?? "–")</code></dd>
-        <dt>Turns</dt><dd>@Format.Count(_task.Turns)</dd>
-        <dt>Tokens in / out</dt><dd>@Format.Count(_task.InputTokens) / @Format.Count(_task.OutputTokens)</dd>
-        <dt>Cost</dt><dd>@Format.Cost(_task.CostUsd)</dd>
-        <dt>Created</dt><dd>@Format.Time(_task.CreatedAt)</dd>
-    </dl>
-
-    @if (_changes.Count > 0)
-    {
-        <h2>Changes</h2>
-        <table>
-            <thead><tr><th>Repository</th><th>Branch</th><th>Commit</th><th>Pull request</th></tr></thead>
-            <tbody>
-                @foreach (var change in _changes)
-                {
-                    <tr>
-                        <td>@change.Repository</td>
-                        <td><code>@change.Branch</code></td>
-                        <td><code>@change.CommitSha[..Math.Min(10, change.CommitSha.Length)]</code></td>
-                        <td>
-                            @if (change.PullRequestUrl is not null)
-                            {
-                                <a href="@change.PullRequestUrl" target="_blank" rel="noopener">@change.PullRequestUrl</a>
-                            }
-                            else
-                            {
-                                <span class="muted">not yet</span>
-                            }
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-    }
-
-    <h2>Events</h2>
-    @if (_events.Count == 0)
-    {
-        <p class="muted">None yet.</p>
+        <p>No such task.</p>
     }
     else
     {
-        <ol class="events">
-            @foreach (var item in EventGroups.Group(_events).Reverse())
-            {
-                <li>
-                    <span class="muted">@Format.Time(item.OccurredAt)</span>
-                    <strong>@item.Kind</strong>
-                    @if (!string.IsNullOrEmpty(item.Summary))
-                    {
-                        <pre>@item.Summary</pre>
-                    }
-                </li>
-            }
-        </ol>
+        <FluentProgressBar />
     }
+}
+else
+{
+    <header class="task-head">
+        <h1>@_task.Title</h1>
+        <StatusBadge Status="@_task.Status" />
+        @if (_task.IssueUrl is not null)
+        {
+            <FluentLink Href="@_task.IssueUrl" Target="LinkTarget.Blank">Issue @Format.IssueNumber(_task.IssueUrl)</FluentLink>
+        }
+    </header>
+
+    <div class="task-actions">
+        @switch (_task.Status)
+        {
+            case SwarmTaskStatus.Queued or SwarmTaskStatus.Assigned or SwarmTaskStatus.Running:
+                <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size20.Stop())" OnClick="StopAsync">Stop</FluentButton>
+                break;
+            case SwarmTaskStatus.Stopped when _stopping:
+                <FluentSpinner Size="SpinnerSize.Tiny" /><span class="muted">Stopping…</span>
+                break;
+            case SwarmTaskStatus.Stopped:
+                <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size20.Play())" OnClick="ContinueAsync">Continue</FluentButton>
+                <FluentButton IconStart="@(new Icons.Regular.Size20.ArrowUndo())" OnClick="RequeueAsync">Back to the queue</FluentButton>
+                <FluentButton IconStart="@(new Icons.Regular.Size20.Dismiss())" OnClick="CancelAsync">Cancel</FluentButton>
+                break;
+            case SwarmTaskStatus.Failed or SwarmTaskStatus.Cancelled:
+                <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size20.ArrowClockwise())" OnClick="OpenRetryAsync">Start again</FluentButton>
+                break;
+        }
+    </div>
+
+    @if (_task.Error is not null)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Error" Layout="MessageBarLayout.MultiLine" AllowDismiss="false" Class="task-error">@_task.Error</FluentMessageBar>
+    }
+
+    <div class="task-body">
+        <section class="task-main">
+            <FluentTabs @bind-ActiveTabId="_tab" Appearance="TabsAppearance.Transparent">
+                <FluentTab Id="activity" Header="Activity">
+                    <EventLog Events="_events" />
+                </FluentTab>
+                <FluentTab Id="changes" Header="@($"Changes ({_changes.Count})")">
+                    <ChangeList Changes="_changes" />
+                </FluentTab>
+            </FluentTabs>
+        </section>
+
+        <FluentCard Class="task-facts">
+            <dl>
+                <dt>Repository</dt><dd>@_task.Repository</dd>
+                @if (_task.Workspace is not null)
+                {
+                    <dt>Workspace</dt><dd>@_task.Workspace</dd>
+                    <dt>Working copy</dt>
+                    <dd>
+                        @foreach (var repository in _repositories)
+                        {
+                            <div>
+                                <code>@(repository.Path.Length == 0 ? "./" : repository.Path + "/")</code> @repository.Repository
+                                @if (repository.BaseBranch is not null)
+                                {
+                                    <span class="muted">from @repository.BaseBranch</span>
+                                }
+                            </div>
+                        }
+                    </dd>
+                }
+                <dt>Model</dt><dd>@(_task.Model ?? "default")</dd>
+                <dt>Worker</dt><dd>@(_task.WorkerId ?? "–")</dd>
+                <dt>Created</dt><dd>@Format.Time(_task.CreatedAt)</dd>
+            </dl>
+            <FluentDivider />
+            <dl class="metrics">
+                <dt>Cost</dt><dd class="number">@Format.Cost(_task.CostUsd)</dd>
+                <dt>Turns</dt><dd class="number">@Format.Count(_task.Turns)</dd>
+                <dt>Tokens in</dt><dd class="number">@Format.Count(_task.InputTokens)</dd>
+                <dt>Tokens out</dt><dd class="number">@Format.Count(_task.OutputTokens)</dd>
+            </dl>
+        </FluentCard>
+    </div>
+
+    <FluentDialog @ref="_retryDialog">
+        <FluentDialogBody>
+            <TitleTemplate>Start the task again</TitleTemplate>
+            <ChildContent>
+                <p>A new session starts from the pushed branches. A note, if given, is added to its prompt.</p>
+                <FluentTextArea @bind-Value="_retryNote" Placeholder="A note for the agent (optional)" Width="100%" Height="8rem" AriaLabel="Note for the agent" />
+            </ChildContent>
+            <ActionTemplate>
+                <FluentButton Appearance="ButtonAppearance.Primary" OnClick="RetryAsync">Start again</FluentButton>
+                <FluentButton OnClick="@(() => _retryDialog!.HideAsync())">Close</FluentButton>
+            </ActionTemplate>
+        </FluentDialogBody>
+    </FluentDialog>
 }
 
 @code {
@@ -131,8 +124,10 @@ else
     private IReadOnlyList<TaskChangeView> _changes = [];
     private IReadOnlyList<TaskEventView> _events = [];
     private bool _loaded;
-    private string _retryNote = "";
     private bool _stopping;
+    private string? _tab = "activity";
+    private string? _retryNote;
+    private FluentDialog? _retryDialog;
 
     [Parameter]
     public string Id { get; set; } = "";
@@ -151,10 +146,16 @@ else
         _loaded = true;
     }
 
+    private async Task OpenRetryAsync()
+    {
+        _retryNote = null;
+        await _retryDialog!.ShowAsync();
+    }
+
     private async Task RetryAsync()
     {
-        await Store.RetryAsync(Id, CancellationToken.None, _retryNote);
-        _retryNote = "";
+        await Store.RetryAsync(Id, CancellationToken.None, string.IsNullOrWhiteSpace(_retryNote) ? null : _retryNote);
+        await _retryDialog!.HideAsync();
         await LoadAsync(CancellationToken.None);
     }
 
@@ -164,7 +165,18 @@ else
 
     private Task RequeueAsync() => ControlAsync(Control.RequeueAsync);
 
-    private Task CancelAsync() => ControlAsync(Control.CancelAsync);
+    private async Task CancelAsync()
+    {
+        var answer = await Dialogs.ShowConfirmationAsync(
+            "The task ends for good: its worker drops the working copy, and commits that were not pushed are lost.",
+            "Cancel the task?",
+            "Cancel the task",
+            "Keep it");
+        if (!answer.Cancelled)
+        {
+            await ControlAsync(Control.CancelAsync);
+        }
+    }
 
     private async Task ControlAsync(Func<string, CancellationToken, Task<ControlOutcome>> action)
     {

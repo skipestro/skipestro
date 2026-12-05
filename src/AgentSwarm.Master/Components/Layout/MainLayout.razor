@@ -1,12 +1,25 @@
 @inherits LayoutComponentBase
 
-<header>
-    <strong>AgentSwarm</strong>
-    <nav>
-        <NavLink href="ui" Match="NavLinkMatch.All">Tasks</NavLink>
-        <NavLink href="ui/workers">Workers</NavLink>
-    </nav>
-</header>
-<main>
-    @Body
-</main>
+<FluentLayout>
+    <FluentLayoutItem Area="LayoutArea.Header" Class="app-header">
+        <FluentLayoutHamburger />
+        <a href="ui" class="app-name">AgentSwarm</a>
+        <SwarmSummary />
+        <FluentSpacer />
+        <ThemeSwitch />
+    </FluentLayoutItem>
+    <FluentLayoutItem Area="LayoutArea.Navigation">
+        <FluentNav Id="main-menu" Width="200px" UseIcons="true">
+            <FluentNavItem Href="ui" Match="NavLinkMatch.All"
+                           IconRest="@(new Icons.Regular.Size20.TaskListLtr())" IconActive="@(new Icons.Filled.Size20.TaskListLtr())">Tasks</FluentNavItem>
+            <FluentNavItem Href="ui/workers" Match="NavLinkMatch.Prefix"
+                           IconRest="@(new Icons.Regular.Size20.Server())" IconActive="@(new Icons.Filled.Size20.Server())">Workers</FluentNavItem>
+        </FluentNav>
+    </FluentLayoutItem>
+    <FluentLayoutItem Area="LayoutArea.Content">
+        <div class="content">
+            @Body
+        </div>
+    </FluentLayoutItem>
+</FluentLayout>
+<FluentProviders />

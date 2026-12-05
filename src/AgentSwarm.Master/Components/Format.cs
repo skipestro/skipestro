@@ -1,5 +1,7 @@
 using System.Globalization;
 using AgentSwarm.Contracts;
+using AgentSwarm.Master.Tasks;
+using Microsoft.FluentUI.AspNetCore.Components;
 
 namespace AgentSwarm.Master.Components;
 
@@ -12,6 +14,36 @@ internal static class Format
 
     public static string Time(DateTimeOffset time) => time.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 
+    /// <summary>How long ago a moment was, roughly: <c>just now</c>, <c>5 min ago</c>, <c>3 h ago</c>, <c>2 d ago</c>.</summary>
+    public static string Ago(DateTimeOffset time, DateTimeOffset now)
+    {
+        var elapsed = now - time;
+        return elapsed switch
+        {
+            { TotalMinutes: < 1 } => "just now",
+            { TotalHours: < 1 } => $"{(int)elapsed.TotalMinutes} min ago",
+            { TotalDays: < 1 } => $"{(int)elapsed.TotalHours} h ago",
+            _ => $"{(int)elapsed.TotalDays} d ago",
+        };
+    }
+
+    /// <summary>How long something took: <c>45 s</c>, <c>12 min</c>, <c>2 h 5 min</c>.</summary>
+    public static string Duration(TimeSpan duration) => duration switch
+    {
+        { TotalMinutes: < 1 } => $"{Math.Max(0, (int)duration.TotalSeconds)} s",
+        { TotalHours: < 1 } => $"{(int)duration.TotalMinutes} min",
+        _ => $"{(int)duration.TotalHours} h {duration.Minutes} min",
+    };
+
+    /// <summary>The issue's number from its web address (<c>…/issues/12</c> → <c>#12</c>), or null.</summary>
+    public static string? IssueNumber(string? issueUrl)
+    {
+        var last = issueUrl?.TrimEnd('/').Split('/')[^1];
+        return last is not null && int.TryParse(last, NumberStyles.None, CultureInfo.InvariantCulture, out _) ? $"#{last}" : null;
+    }
+
+    public static string ShortSha(string sha) => sha[..Math.Min(10, sha.Length)];
+
     public static string AgentAuth(AgentAuth auth) => auth switch
     {
         Contracts.AgentAuth.ApiKey => "API key",
@@ -20,5 +52,17 @@ internal static class Format
         _ => "none: gets no tasks",
     };
 
-    public static string StatusClass(string status) => $"status status-{status.ToLowerInvariant()}";
+    /// <summary>A task status as words: <c>InReview</c> → <c>In review</c>.</summary>
+    public static string StatusText(string status) => status == SwarmTaskStatus.InReview ? "In review" : status;
+
+    /// <summary>The badge colour of a task status, by what it asks of a person.</summary>
+    public static BadgeColor StatusColor(string status) => status switch
+    {
+        SwarmTaskStatus.Assigned or SwarmTaskStatus.Running => BadgeColor.Brand,
+        SwarmTaskStatus.Stopped => BadgeColor.Warning,
+        SwarmTaskStatus.InReview => BadgeColor.Informative,
+        SwarmTaskStatus.Done => BadgeColor.Success,
+        SwarmTaskStatus.Failed => BadgeColor.Danger,
+        _ => BadgeColor.Subtle,
+    };
 }

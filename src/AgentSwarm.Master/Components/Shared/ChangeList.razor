@@ -1,0 +1,29 @@
+@* The branches a task's worker pushed, with their pull requests. *@
+@if (Changes.Count == 0)
+{
+    <p class="muted">Nothing pushed yet.</p>
+}
+else
+{
+    <FluentDataGrid Items="@Changes.AsQueryable()" ItemKey="@(c => c.Repository)" TGridItem="TaskChangeView"
+                    GridTemplateColumns="minmax(8rem, 1fr) minmax(10rem, 1.5fr) 8rem minmax(10rem, 2fr)">
+        <PropertyColumn Title="Repository" Property="@(c => c.Repository)" />
+        <TemplateColumn Title="Branch"><code>@context.Branch</code></TemplateColumn>
+        <TemplateColumn Title="Commit"><code title="@context.CommitSha">@Format.ShortSha(context.CommitSha)</code></TemplateColumn>
+        <TemplateColumn Title="Pull request">
+            @if (context.PullRequestUrl is not null)
+            {
+                <FluentLink Href="@context.PullRequestUrl" Target="LinkTarget.Blank">@context.PullRequestUrl</FluentLink>
+            }
+            else
+            {
+                <span class="muted">not yet</span>
+            }
+        </TemplateColumn>
+    </FluentDataGrid>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<TaskChangeView> Changes { get; set; } = [];
+}

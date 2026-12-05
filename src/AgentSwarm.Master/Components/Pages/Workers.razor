@@ -8,7 +8,7 @@
 
 @if (_workers is null)
 {
-    <p>Loading…</p>
+    <FluentProgressBar />
 }
 else if (_workers.Count == 0)
 {
@@ -16,30 +16,40 @@ else if (_workers.Count == 0)
 }
 else
 {
-    <table>
-        <thead><tr><th>Worker</th><th>Task</th><th>Repositories</th><th>Claude</th><th>Registered</th></tr></thead>
-        <tbody>
-            @foreach (var worker in _workers)
+    @if (_workers.Count(w => w.AgentAuth == AgentAuth.None) is var unsigned and > 0)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Warning" AllowDismiss="false" Class="page-message">
+            @(unsigned == 1 ? "One worker gets" : $"{unsigned} workers get") no tasks: it has no way to sign in to Claude.
+            Install it again with an API key or a subscription token.
+        </FluentMessageBar>
+    }
+
+    <FluentDataGrid Items="@_workers.AsQueryable()" ItemKey="@(w => w.Id)" TGridItem="WorkerView"
+                    GridTemplateColumns="minmax(8rem, 1fr) minmax(12rem, 2fr) minmax(10rem, 2fr) 10rem 11rem">
+        <PropertyColumn Title="Worker" Property="@(w => w.Id)" Sortable="true" />
+        <TemplateColumn Title="Task">
+            @if (context.CurrentTask is { } current)
             {
-                <tr>
-                    <td>@worker.Id</td>
-                    <td>
-                        @if (worker.CurrentTask is { } current)
-                        {
-                            <a href="ui/task/@current.Id">@current.Title</a>
-                        }
-                        else
-                        {
-                            <span class="muted">idle</span>
-                        }
-                    </td>
-                    <td>@string.Join(", ", worker.Repositories)</td>
-                    <td class="@(worker.AgentAuth == AgentAuth.None ? "error" : null)">@Format.AgentAuth(worker.AgentAuth)</td>
-                    <td>@Format.Time(worker.RegisteredAt)</td>
-                </tr>
+                <a href="ui/task/@current.Id">@current.Title</a>
             }
-        </tbody>
-    </table>
+            else
+            {
+                <FluentBadge Appearance="BadgeAppearance.Tint" Color="BadgeColor.Informative">idle</FluentBadge>
+            }
+        </TemplateColumn>
+        <TemplateColumn Title="Repositories">@string.Join(", ", context.Repositories)</TemplateColumn>
+        <TemplateColumn Title="Claude">
+            @if (context.AgentAuth == AgentAuth.None)
+            {
+                <FluentBadge Appearance="BadgeAppearance.Tint" Color="BadgeColor.Warning">@Format.AgentAuth(context.AgentAuth)</FluentBadge>
+            }
+            else
+            {
+                @Format.AgentAuth(context.AgentAuth)
+            }
+        </TemplateColumn>
+        <TemplateColumn Title="Registered">@Format.Time(context.RegisteredAt)</TemplateColumn>
+    </FluentDataGrid>
 }
 
 @code {

@@ -1,44 +1,48 @@
-:root {
-    color-scheme: light dark;
-    --fg: #1d1d1f;
-    --muted: #6e6e73;
-    --line: #d2d2d7;
-    --bg: #ffffff;
-    --accent: #0a66c2;
-    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-    font-size: 15px;
+@import url('/_content/Microsoft.FluentUI.AspNetCore.Components/css/reboot.css');
+
+/* Layout. Colours come from the Fluent theme's tokens, so the light and the dark theme both apply. */
+.app-header { display: flex; align-items: center; gap: 1.5rem; padding: 0 1rem; }
+.app-name { font-size: var(--fontSizeBase500); font-weight: var(--fontWeightSemibold); color: inherit; text-decoration: none; }
+.swarm-summary { display: flex; align-items: center; gap: 1rem; font-size: var(--fontSizeBase200); white-space: nowrap; }
+@media (max-width: 900px) {
+    .swarm-summary { display: none; }
+}
+#main-menu { padding-top: 12px; height: 100%; }
+.content { padding: 0.5rem 1.5rem 2rem; width: 100%; min-height: 100%; box-sizing: border-box; }
+
+h1 { font-size: var(--fontSizeBase600); font-weight: var(--fontWeightSemibold); margin: 0.5rem 0 1rem; }
+.muted { color: var(--colorNeutralForeground3); }
+.number { font-variant-numeric: tabular-nums; }
+.page-message { margin-bottom: 1rem; }
+
+/* Task list. */
+.toolbar { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.toolbar .fluent-tabs { width: auto; }
+.toolbar .fluent-tab-panel { display: none; }
+.issue-number { margin-left: 0.4rem; font-weight: normal; }
+.task-link { color: inherit; text-decoration: none; font-weight: var(--fontWeightSemibold); }
+.task-link:hover { text-decoration: underline; }
+.clickable { cursor: pointer; }
+
+/* Task page. */
+.breadcrumb { font-size: var(--fontSizeBase200); margin-top: 0.5rem; }
+.breadcrumb a { color: var(--colorNeutralForeground2); }
+.task-head { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.task-head h1 { margin-bottom: 0.5rem; }
+.task-actions { display: flex; align-items: center; gap: 0.5rem; min-height: 2rem; margin-bottom: 1rem; }
+.task-error { margin-bottom: 1rem; white-space: pre-wrap; }
+.task-body { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 1.5rem; align-items: start; }
+.task-main { min-width: 0; }
+.task-facts dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1rem; margin: 0.5rem 0; }
+.task-facts dt { color: var(--colorNeutralForeground3); }
+.task-facts dd { margin: 0; overflow-wrap: anywhere; }
+.task-facts .metrics dd { text-align: right; }
+@media (max-width: 900px) {
+    .task-body { grid-template-columns: 1fr; }
 }
 
-@media (prefers-color-scheme: dark) {
-    :root { --fg: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c; --bg: #1c1c1e; --accent: #5aa9ff; }
-}
-
-body { margin: 0; color: var(--fg); background: var(--bg); }
-header { display: flex; gap: 2rem; align-items: baseline; padding: 0.8rem 1.5rem; border-bottom: 1px solid var(--line); }
-nav { display: flex; gap: 1rem; }
-nav a { color: var(--muted); text-decoration: none; }
-nav a.active { color: var(--fg); font-weight: 600; }
-main { padding: 1rem 1.5rem; max-width: 72rem; }
-a { color: var(--accent); }
-h1 { font-size: 1.4rem; }
-h2 { font-size: 1.1rem; margin-top: 2rem; }
-table { border-collapse: collapse; width: 100%; }
-th, td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { color: var(--muted); font-weight: 500; }
-.number { text-align: right; font-variant-numeric: tabular-nums; }
-.muted { color: var(--muted); }
-.error { color: #c62828; }
-dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 1rem; }
-dt { color: var(--muted); }
-dd { margin: 0; }
-pre { white-space: pre-wrap; margin: 0.3rem 0 0; font-size: 0.9em; }
-ol.events { list-style: none; padding: 0; }
-ol.events li { padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
-button { font: inherit; color: var(--accent); background: none; border: 1px solid var(--accent); border-radius: 0.6rem; padding: 0.1rem 0.7rem; cursor: pointer; }
-.retry-note { width: 100%; max-width: 48rem; box-sizing: border-box; font: inherit; }
-.status { padding: 0.1rem 0.5rem; border-radius: 0.6rem; font-size: 0.85em; border: 1px solid var(--line); }
-.status-running, .status-assigned { border-color: #1e88e5; }
-.status-stopped { border-color: #f9a825; }
-.status-inreview { border-color: #8e24aa; }
-.status-done { border-color: #2e7d32; }
-.status-failed { border-color: #c62828; }
+/* Event log. */
+ol.events { list-style: none; padding: 0; margin: 0.5rem 0; }
+ol.events li { padding: 0.5rem 0; border-bottom: 1px solid var(--colorNeutralStroke2); }
+.event-time { font-variant-numeric: tabular-nums; margin-right: 0.5rem; }
+pre { white-space: pre-wrap; margin: 0.3rem 0 0; font-size: var(--fontSizeBase200); font-family: var(--fontFamilyMonospace); }

@@ -97,10 +97,15 @@ outside transactions and repeatable; `tasks.issue_reported`, `task_changes.pr_nu
 record what is done. `ForgejoAdapter` is the only
 `ITaskSource`/`IForge`; `IForgeRegistry` maps catalog repositories to adapters.
 
-**Web UI** (`Components/`). Blazor with interactive server rendering, pages under `/ui` (`/` redirects
-there) so they never shadow an API route. Pages derive from `LivePage`, which reloads their data once a second
-after the first interactive render. The UI only shows state, its one action being the retry. `MasterApp` pins `ApplicationName` to the master assembly so that
-`MapStaticAssets` finds its manifest when a test host builds the app.
+**Web UI** (`Components/`). Blazor with interactive server rendering on Fluent UI Blazor v5
+(`Microsoft.FluentUI.AspNetCore.Components`, MIT, listed in `THIRD-PARTY-NOTICES.md`), pages under `/ui` (`/`
+redirects there) so they never shadow an API route. `MainLayout` is a `FluentLayout`: a header with the swarm's
+counts (`SwarmSummary`) and the theme switch, a `FluentNav` menu, the page. Pages and live parts derive from
+`LivePage`, which reloads their data once a second after the first interactive render. The task list filters by
+`TaskFilter` (kept in `?filter=`); the task page offers the stop, continue, requeue, cancel and retry actions of
+`TaskControl` and `TaskStore`. Styling uses the theme's tokens in `wwwroot/app.css`, so both themes apply.
+`MasterApp` pins `ApplicationName` to the master assembly so that `MapStaticAssets` finds its manifest when a test
+host builds the app.
 
 **Installed nodes.** `MasterApp` and `WorkerApp` run as the Windows services `AgentSwarm-Master` and
 `AgentSwarm-Worker` when started as one (content root then = their own folder); the master serves `GET /health`.

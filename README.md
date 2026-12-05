@@ -68,9 +68,12 @@ uncommitted, the worker asks it once more to commit them, and fails the task if 
 worker pushes the task branch, and only it: a history the agent rewrote, such as a rebase onto the base branch,
 replaces the pushed one with `--force-with-lease`, so a task branch someone else moved is never overwritten.
 
-Open `http://localhost:5080/` for the web UI: the task list, each task's details with its pull requests, session,
-cost and events (a run of tool calls shows as one line, such as `Bash ×3, Read`), and the registered workers. It updates live, and a failed or cancelled task has a button that
-starts it again; like the API it listens on localhost only and has no sign-in.
+Open `http://localhost:5080/` for the web UI: the task list, filtered to open, in review, finished or all tasks,
+each task's details with its pull requests, cost and events (a run of tool calls shows as one line, such as
+`Bash ×3, Read`), and the registered workers with the task each one runs. It updates live, follows the system's
+light or dark theme until switched, and a task's page has its actions: stop a running task, then continue it, queue
+it again or cancel it, and start a failed or cancelled one again; like the API it listens on localhost only and has
+no sign-in.
 
 ### Tasks from Forgejo
 

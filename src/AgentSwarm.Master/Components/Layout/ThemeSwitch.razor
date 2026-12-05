@@ -1,0 +1,25 @@
+@inject IThemeService Themes
+
+@* Switches between the light and the dark theme; the library keeps the choice in the browser. *@
+<FluentButton Appearance="ButtonAppearance.Transparent" IconOnly="true" Title="Switch the theme" Style="color: var(--colorNeutralForegroundOnBrand);"
+              IconStart="@(_dark ? new Icons.Regular.Size20.WeatherSunny() : new Icons.Regular.Size20.WeatherMoon())"
+              OnClick="SwitchAsync" />
+
+@code {
+    private bool _dark;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && RendererInfo.IsInteractive)
+        {
+            _dark = await Themes.IsDarkModeAsync();
+            StateHasChanged();
+        }
+    }
+
+    private async Task SwitchAsync()
+    {
+        _dark = !_dark;
+        await Themes.SetThemeAsync(_dark ? ThemeMode.Dark : ThemeMode.Light);
+    }
+}

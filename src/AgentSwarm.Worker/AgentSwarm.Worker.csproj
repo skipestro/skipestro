@@ -14,4 +14,8 @@
     <InternalsVisibleTo Include="AgentSwarm.Worker.Tests" />
     <InternalsVisibleTo Include="AgentSwarm.IntegrationTests" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The licenses of the packages a build ships with travel with it. -->
+    <None Include="..\..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -141,6 +141,14 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         return rows.Select(r => r.ToView()).ToList();
     }
 
+    /// <summary>The number of tasks in each status; a status no task is in is left out.</summary>
+    public async Task<IReadOnlyDictionary<string, int>> CountByStatusAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        var rows = await connection.QueryAsync<(string Status, long Count)>("SELECT status, COUNT(*) FROM tasks GROUP BY status");
+        return rows.ToDictionary(r => r.Status, r => (int)r.Count, StringComparer.Ordinal);
+    }
+
     public async Task<TaskView?> GetAsync(string id, CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);

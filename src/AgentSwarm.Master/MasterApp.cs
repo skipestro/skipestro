@@ -8,6 +8,7 @@ using AgentSwarm.Messaging;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Options;
+using Microsoft.FluentUI.AspNetCore.Components;
 
 namespace AgentSwarm.Master;
 
@@ -72,6 +73,7 @@ public static class MasterApp
         builder.Services.AddSingleton<ForgeSynchronizer>();
         builder.Services.AddHostedService<ForgeSyncService>();
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+        builder.Services.AddFluentUIComponents();
 
         // The API names enumerations, as it does the task states, rather than numbering them.
         builder.Services.ConfigureHttpJsonOptions(json => json.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));

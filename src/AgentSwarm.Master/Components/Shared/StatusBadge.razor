@@ -1,0 +1,7 @@
+@* A task status as a coloured badge. *@
+<FluentBadge Color="@Format.StatusColor(Status)" Appearance="BadgeAppearance.Tint" Shape="BadgeShape.Rounded">@Format.StatusText(Status)</FluentBadge>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Status { get; set; } = "";
+}
