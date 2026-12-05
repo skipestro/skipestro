@@ -58,7 +58,7 @@ else
     {
         <FluentVerticalStackedBarChart ChartTitle="@($"Tokens by {Grouping.ToString().ToLowerInvariant()}")"
                                        ChartData="@_chart" Width="100%" Height="360px"
-                                       YAxisTitle="Tokens" SecondaryYAxisTitle="Cost, USD"
+                                       YAxisTitle="Tokens" YAxisTickFormat="~s" SecondaryYAxisTitle="Cost, USD"
                                        HideLabels="true" RotateXAxisLabels="@(_chart.Count > 12)" />
 
         <h2 class="usage-heading">By model</h2>
