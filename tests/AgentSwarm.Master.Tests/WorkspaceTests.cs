@@ -108,8 +108,8 @@ public sealed class WorkspaceTests : IAsyncLifetime
     [Fact]
     public async Task Workspace_task_goes_to_a_worker_serving_all_its_repositories_with_the_layout_in_the_prompt()
     {
-        await _registry.RegisterAsync(new RegisterRequest("partial", Protocol.Version, 1, ["root", "backend"], AgentAuth.ApiKey), Ct);
-        await _registry.RegisterAsync(new RegisterRequest("full", Protocol.Version, 1, ["root", "backend", "frontend", "deploy"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("partial", Protocol.Version, ["root", "backend"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("full", Protocol.Version, ["root", "backend", "frontend", "deploy"], AgentAuth.ApiKey), Ct);
         var task = await _tasks.CreateAsync("root", "Add a page", "Show the orders.", Ct, TaskTargets.Resolve(_options, "root").Target);
 
         Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
@@ -134,7 +134,11 @@ public sealed class WorkspaceTests : IAsyncLifetime
     {
         _options.DefaultModel = "sonnet";
         _options.WorkspaceModel = "opus";
-        await _registry.RegisterAsync(new RegisterRequest("full", Protocol.Version, 4, ["root", "backend", "frontend", "deploy"], AgentAuth.ApiKey), Ct);
+        foreach (var worker in new[] { "full-1", "full-2", "full-3" })
+        {
+            await _registry.RegisterAsync(new RegisterRequest(worker, Protocol.Version, ["root", "backend", "frontend", "deploy"], AgentAuth.ApiKey), Ct);
+        }
+
         var workspace = await _tasks.CreateAsync("root", "Add a page", "", Ct, TaskTargets.Resolve(_options, "root").Target);
         var named = await _tasks.CreateAsync("root", "Rename a page", "", Ct, TaskTargets.Resolve(_options, "root").Target, model: "haiku");
         var single = await _tasks.CreateAsync("deploy", "Bump a version", "", Ct, TaskTargets.Resolve(_options, "deploy").Target);

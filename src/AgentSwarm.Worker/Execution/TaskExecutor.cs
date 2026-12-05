@@ -13,7 +13,7 @@ using Microsoft.Extensions.Options;
 namespace AgentSwarm.Worker.Execution;
 
 /// <summary>
-/// Runs pending tasks, up to the worker's slot count at once: prepares the working copy, runs the
+/// Runs pending tasks one at a time, oldest first: prepares the working copy, runs the
 /// repositories' provisioning hooks, runs the agent, pushes what it committed and reports progress
 /// and the result through the outbox.
 /// A task interrupted by a shutdown is run again on the next start; a finished task keeps its
@@ -47,33 +47,25 @@ public sealed class TaskExecutor(
     {
         await ResumeInterruptedAsync(stoppingToken);
 
-        var running = new Dictionary<string, Task>();
+        Task? current = null;
         try
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                foreach (var done in running.Where(r => r.Value.IsCompleted).Select(r => r.Key).ToList())
-                {
-                    running.Remove(done);
-                }
-
                 // A round that fails is tried again on the next poll: stopping here would stop the
-                // whole worker, its running tasks with it.
+                // whole worker, its running task with it.
                 try
                 {
                     await ReleaseFinishedAsync(stoppingToken);
                     await CancelStoppingAsync(stoppingToken);
 
-                    var free = options.Value.Slots - running.Count;
-                    if (free > 0)
+                    if (current is null || current.IsCompleted)
                     {
-                        foreach (var task in await NextPendingAsync(running.Keys, free, stoppingToken))
+                        current = null;
+                        // Claimed first: a stop that comes in before the run starts must find it running.
+                        if (await NextPendingAsync(stoppingToken) is { } task && await ClaimAsync(task, stoppingToken))
                         {
-                            // Claimed first: a stop that comes in before the run starts must find it running.
-                            if (await ClaimAsync(task, stoppingToken))
-                            {
-                                running[task.TaskId] = RunGuardedAsync(task, stoppingToken);
-                            }
+                            current = RunGuardedAsync(task, stoppingToken);
                         }
                     }
                 }
@@ -91,7 +83,10 @@ public sealed class TaskExecutor(
         }
         finally
         {
-            await Task.WhenAll(running.Values);
+            if (current is not null)
+            {
+                await current;
+            }
         }
     }
 
@@ -441,16 +436,13 @@ public sealed class TaskExecutor(
         }
     }
 
-    private async Task<IReadOnlyList<LocalTask>> NextPendingAsync(
-        IEnumerable<string> excluded,
-        int limit,
-        CancellationToken cancellationToken)
+    private async Task<LocalTask?> NextPendingAsync(CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
-        var rows = await connection.QueryAsync<LocalTaskRow>(
-            $"{SelectTasks} WHERE status = @pending AND task_id NOT IN @excluded ORDER BY created_at LIMIT @limit",
-            new { pending = LocalTaskStatus.Pending, excluded = excluded.ToArray(), limit });
-        return rows.Select(r => r.ToTask()).ToList();
+        var row = await connection.QueryFirstOrDefaultAsync<LocalTaskRow>(
+            $"{SelectTasks} WHERE status = @pending ORDER BY created_at LIMIT 1",
+            new { pending = LocalTaskStatus.Pending });
+        return row?.ToTask();
     }
 
     private Task FinishAsync(LocalTask task, TaskResult result, CancellationToken cancellationToken) =>

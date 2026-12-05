@@ -22,19 +22,13 @@ public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timePro
             return new RegisterReply(false, $"Worker id '{request.WorkerId}' may contain only letters, digits, '-' and '_'.");
         }
 
-        if (request.Slots < 1)
-        {
-            return new RegisterReply(false, "A worker needs at least one slot.");
-        }
-
         await using var connection = await database.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
-            INSERT INTO workers (id, protocol_version, slots, repositories, agent_auth, registered_at)
-            VALUES (@WorkerId, @ProtocolVersion, @Slots, @repositories, @agentAuth, @now)
+            INSERT INTO workers (id, protocol_version, repositories, agent_auth, registered_at)
+            VALUES (@WorkerId, @ProtocolVersion, @repositories, @agentAuth, @now)
             ON CONFLICT (id) DO UPDATE SET
                 protocol_version = excluded.protocol_version,
-                slots = excluded.slots,
                 repositories = excluded.repositories,
                 agent_auth = excluded.agent_auth
             """,
@@ -42,7 +36,6 @@ public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timePro
             {
                 request.WorkerId,
                 request.ProtocolVersion,
-                request.Slots,
                 repositories = JsonSerializer.Serialize(request.Repositories),
                 agentAuth = request.AgentAuth.ToString(),
                 now = timeProvider.GetUtcNow().ToString("O"),
@@ -68,7 +61,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timePro
                 worker_id = NULL, session_id = NULL, stop_pending = 0, updated_at = @now
             WHERE worker_id = @workerId
             """,
-            new { holding = SwarmTaskStatus.HoldingSlot, queued = SwarmTaskStatus.Queued, workerId, now },
+            new { holding = SwarmTaskStatus.OccupyingWorker, queued = SwarmTaskStatus.Queued, workerId, now },
             transaction);
         var removed = await connection.ExecuteAsync("DELETE FROM workers WHERE id = @workerId", new { workerId }, transaction);
         await transaction.CommitAsync(cancellationToken);
@@ -78,18 +71,37 @@ public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timePro
     public async Task<IReadOnlyList<WorkerView>> ListAsync(CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
-        var rows = await connection.QueryAsync<(string Id, long Slots, string Repositories, string AgentAuth, string RegisteredAt)>(
-            "SELECT id, slots, repositories, agent_auth, registered_at FROM workers ORDER BY id");
+        var rows = await connection.QueryAsync<(string Id, string Repositories, string AgentAuth, string RegisteredAt, string? TaskId, string? TaskTitle)>(
+            """
+            SELECT w.id, w.repositories, w.agent_auth, w.registered_at, t.id, t.title
+            FROM workers w
+            LEFT JOIN tasks t ON t.id = (SELECT id FROM tasks
+                                         WHERE worker_id = w.id AND status IN @occupying
+                                         ORDER BY updated_at DESC LIMIT 1)
+            ORDER BY w.id
+            """,
+            new { occupying = SwarmTaskStatus.OccupyingWorker });
         return rows
             .Select(r => new WorkerView(
                 r.Id,
-                (int)r.Slots,
                 JsonSerializer.Deserialize<List<string>>(r.Repositories) ?? [],
                 Enum.TryParse<AgentAuth>(r.AgentAuth, out var auth) ? auth : AgentAuth.None,
-                DateTimeOffset.Parse(r.RegisteredAt, System.Globalization.CultureInfo.InvariantCulture)))
+                DateTimeOffset.Parse(r.RegisteredAt, System.Globalization.CultureInfo.InvariantCulture),
+                r.TaskId is null ? null : new WorkerTaskView(r.TaskId, r.TaskTitle ?? "")))
             .ToList();
     }
 }
 
-/// <summary>A registered worker; one whose agent has no way to sign in to Claude is given no tasks.</summary>
-public sealed record WorkerView(string Id, int Slots, IReadOnlyList<string> Repositories, AgentAuth AgentAuth, DateTimeOffset RegisteredAt);
+/// <summary>
+/// A registered worker with the task it runs, if any; one whose agent has no way to sign in to Claude is
+/// given no tasks.
+/// </summary>
+public sealed record WorkerView(
+    string Id,
+    IReadOnlyList<string> Repositories,
+    AgentAuth AgentAuth,
+    DateTimeOffset RegisteredAt,
+    WorkerTaskView? CurrentTask);
+
+/// <summary>The task a worker is given or runs.</summary>
+public sealed record WorkerTaskView(string Id, string Title);

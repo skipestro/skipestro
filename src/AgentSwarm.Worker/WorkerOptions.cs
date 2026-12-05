@@ -12,9 +12,6 @@ public sealed class WorkerOptions
 
     public string NatsUrl { get; set; } = "nats://localhost:4222";
 
-    /// <summary>How many tasks this worker runs at once.</summary>
-    public int Slots { get; set; } = 1;
-
     /// <summary>
     /// Folder holding the cached clones (<c>cache/</c>) and the tasks' working copies (<c>tasks/</c>).
     /// </summary>

@@ -127,5 +127,11 @@ internal static class MasterSchema
             """
             ALTER TABLE tasks ADD COLUMN stop_pending INTEGER NOT NULL DEFAULT 0;
             """),
+        new(
+            19,
+            "workers run one task at a time",
+            """
+            ALTER TABLE workers DROP COLUMN slots;
+            """),
     ];
 }

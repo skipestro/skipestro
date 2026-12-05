@@ -16,11 +16,11 @@ public static class SwarmTaskStatus
     public const string Cancelled = "Cancelled";
 
     /// <summary>
-    /// A person stopped the task. Its working copy and session wait on its worker, holding no slot, until
+    /// A person stopped the task. Its working copy and session wait on its worker, leaving it free for other tasks, until
     /// a person continues it, queues it again or cancels it.
     /// </summary>
     public const string Stopped = "Stopped";
 
-    /// <summary>States in which a task holds one of its worker's slots.</summary>
-    public static readonly IReadOnlyList<string> HoldingSlot = [Assigned, Running];
+    /// <summary>States in which a task occupies its worker, which runs one task at a time.</summary>
+    public static readonly IReadOnlyList<string> OccupyingWorker = [Assigned, Running];
 }

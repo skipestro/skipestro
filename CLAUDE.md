@@ -51,8 +51,8 @@ workers are always built and installed together.
 
 **Master flow.** `POST /tasks` → `Queued`; `TaskTargets` works out the task's working copy from the catalog (a
 repository alone, or a workspace's root with members, defaults and test dependencies) into `task_repositories`.
-`Scheduler` (on a timer) picks a registered worker that serves every one of those repositories, has a free slot
-and reported a way to sign in to Claude (`RegisterRequest.AgentAuth`, worked out by the worker's `AgentCredentials`),
+`Scheduler` (on a timer) picks a registered worker that serves every one of those repositories, runs no other
+task and reported a way to sign in to Claude (`RegisterRequest.AgentAuth`, worked out by the worker's `AgentCredentials`),
 sets `Assigned` and enqueues `AssignTask` (with the workspace layout appended to the prompt, and per repository
 the forge user the master acts as, `IForge.GetCommitAuthorAsync`, as the author of the agent's commits) in one
 transaction.
@@ -66,8 +66,8 @@ until it arrives) says the run ended; the worker pushes nothing and keeps the wo
 (`ContinueTask`; queued again if no session started), Back to the queue (`ReleaseTask`, `Queued`) and Cancel
 (`ReleaseTask`, `Cancelled`) possible.
 
-**Worker flow.** `WorkerCommandApplier` stores an assigned task in `local_tasks` (`Pending`). `TaskExecutor` picks
-pending tasks up to `Slots`, builds the working copy (`GitWorkspaceManager`: one bare clone per repository under
+**Worker flow.** `WorkerCommandApplier` stores an assigned task in `local_tasks` (`Pending`). `TaskExecutor` runs
+pending tasks one at a time, oldest first, builds the working copy (`GitWorkspaceManager`: one bare clone per repository under
 `cache/`, a worktree per task under `tasks/<taskId>` on branch `agent/<taskId>`, reused if it exists, commits by
 the given author with the worker id added to its name, set in the cache's config; members go
 inside the root's worktree and are listed in the root cache's `info/exclude`), runs each repository's

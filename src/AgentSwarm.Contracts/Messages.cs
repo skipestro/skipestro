@@ -4,7 +4,6 @@ namespace AgentSwarm.Contracts;
 public sealed record RegisterRequest(
     string WorkerId,
     int ProtocolVersion,
-    int Slots,
     IReadOnlyList<string> Repositories,
     AgentAuth AgentAuth);
 

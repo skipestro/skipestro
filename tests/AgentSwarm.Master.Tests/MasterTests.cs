@@ -47,17 +47,17 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Worker_with_another_protocol_version_is_refused()
     {
-        var reply = await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version + 1, 1, ["app"], AgentAuth.ApiKey), Ct);
+        var reply = await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version + 1, ["app"], AgentAuth.ApiKey), Ct);
 
         Assert.False(reply.Accepted);
         Assert.Contains("not supported", reply.Reason, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Queued_task_goes_to_a_worker_with_its_repository_and_a_free_slot()
+    public async Task Queued_task_goes_to_an_idle_worker_with_its_repository()
     {
-        await _registry.RegisterAsync(new RegisterRequest("other", Protocol.Version, 1, ["docs"], AgentAuth.ApiKey), Ct);
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, 1, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("other", Protocol.Version, ["docs"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
         var first = await _tasks.CreateAsync("app", "First", "", Ct);
         var second = await _tasks.CreateAsync("app", "Second", "", Ct);
 
@@ -77,9 +77,23 @@ public sealed class MasterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Worker_list_shows_the_task_each_worker_runs()
+    {
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["docs"], AgentAuth.ApiKey), Ct);
+        var task = await _tasks.CreateAsync("app", "First", "", Ct);
+        await _scheduler.AssignQueuedAsync(Ct);
+
+        var workers = (await _registry.ListAsync(Ct)).ToDictionary(w => w.Id);
+
+        Assert.Equal(new WorkerTaskView(task.Id, "First"), workers["w1"].CurrentTask);
+        Assert.Null(workers["w2"].CurrentTask);
+    }
+
+    [Fact]
     public async Task Task_on_a_repository_missing_from_the_catalog_stays_queued()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, 1, ["gone"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["gone"], AgentAuth.ApiKey), Ct);
         var task = await _tasks.CreateAsync("gone", "Fix", "", Ct);
 
         Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
@@ -89,7 +103,7 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Task_without_a_capable_worker_stays_queued()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, 1, ["docs"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["docs"], AgentAuth.ApiKey), Ct);
         var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
 
         Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
@@ -99,13 +113,13 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Worker_that_cannot_sign_in_to_claude_gets_no_tasks_until_it_registers_with_credentials()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, 1, ["app"], AgentAuth.None), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.None), Ct);
         var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
 
         Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
         Assert.Equal(AgentAuth.None, Assert.Single(await _registry.ListAsync(Ct)).AgentAuth);
 
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, 1, ["app"], AgentAuth.SubscriptionToken), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.SubscriptionToken), Ct);
 
         Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
         Assert.Equal("w1", (await _tasks.GetAsync(task.Id, Ct))!.WorkerId);
@@ -115,7 +129,8 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Task_runs_on_its_own_model_else_on_the_default()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, 2, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
         var own = await _tasks.CreateAsync("app", "Own", "", Ct, model: "opus");
         var plain = await _tasks.CreateAsync("app", "Plain", "", Ct);
         _options.DefaultModel = "haiku";
@@ -220,7 +235,7 @@ public sealed class MasterTests : IAsyncLifetime
     public async Task Events_from_a_worker_that_does_not_own_the_task_are_ignored()
     {
         var task = await AssignedTaskAsync();
-        await _registry.RegisterAsync(new RegisterRequest("intruder", Protocol.Version, 1, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("intruder", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
 
         await ApplyAsync("intruder", task.Id, 1, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded));
 
@@ -240,7 +255,7 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.False(await _control.IsStoppingAsync(task.Id, Ct));
 
         // Stopped, it is not assigned however many workers wait.
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, 1, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
         Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
 
         Assert.Equal(ControlOutcome.Done, await _control.ContinueAsync(task.Id, Ct));
@@ -263,7 +278,7 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.Equal("w1", view.WorkerId);
         Assert.Equal("s-1", view.SessionId);
 
-        // It holds no slot: another task is taken at once.
+        // It leaves its worker free: another task is taken at once.
         var other = await _tasks.CreateAsync("app", "Other", "", Ct);
         Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
         Assert.Equal(SwarmTaskStatus.Assigned, (await _tasks.GetAsync(other.Id, Ct))!.Status);
@@ -320,7 +335,7 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.Equal((Subjects.WorkerCommands("w1"), MessageTypes.ReleaseTask), (release.Subject, release.Envelope.Type));
 
         // Planned anew, on any worker.
-        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, 1, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
         await _registry.RemoveAsync("w1", Ct);
         Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
         Assert.Equal("w2", (await _tasks.GetAsync(task.Id, Ct))!.WorkerId);
@@ -431,7 +446,7 @@ public sealed class MasterTests : IAsyncLifetime
 
     private async Task<TaskView> AssignedTaskAsync()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, 1, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
         var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
         await _scheduler.AssignQueuedAsync(Ct);
         return task;

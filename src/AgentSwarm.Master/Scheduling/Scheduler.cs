@@ -11,7 +11,7 @@ using Microsoft.Extensions.Options;
 namespace AgentSwarm.Master.Scheduling;
 
 /// <summary>
-/// Gives queued tasks to registered workers that serve every repository of the task and have a free slot;
+/// Gives queued tasks to registered workers that serve every repository of the task and run no other task;
 /// a worker whose agent cannot sign in to Claude gets none.
 /// The status change and the AssignTask command are written in one transaction.
 /// </summary>
@@ -23,7 +23,7 @@ public sealed class Scheduler(
     TimeProvider timeProvider,
     ILogger<Scheduler> logger)
 {
-    /// <summary>Assigns as many queued tasks as free slots allow. Returns the number assigned.</summary>
+    /// <summary>Assigns queued tasks to idle workers, one each. Returns the number assigned.</summary>
     public async Task<int> AssignQueuedAsync(CancellationToken cancellationToken)
     {
         // Asked before the transaction, since forge calls never run inside one.
@@ -35,13 +35,13 @@ public sealed class Scheduler(
         var workers = (await connection.QueryAsync<WorkerRow>(
             """
             SELECT w.id AS Id, w.repositories AS Repositories,
-                   w.slots - (SELECT COUNT(*) FROM tasks t
-                              WHERE t.worker_id = w.id AND t.status IN @holding) AS FreeSlots
+                   NOT EXISTS (SELECT 1 FROM tasks t
+                               WHERE t.worker_id = w.id AND t.status IN @occupying) AS Idle
             FROM workers w
             WHERE w.agent_auth <> @noAuth
             ORDER BY w.registered_at
             """,
-            new { holding = SwarmTaskStatus.HoldingSlot, noAuth = nameof(AgentAuth.None) },
+            new { occupying = SwarmTaskStatus.OccupyingWorker, noAuth = nameof(AgentAuth.None) },
             transaction)).ToList();
 
         var queued = await connection.QueryAsync<QueuedRow>(
@@ -88,7 +88,7 @@ public sealed class Scheduler(
 
             var worker = repositories.Count == 0
                 ? null
-                : workers.FirstOrDefault(w => w.FreeSlots > 0 && repositories.All(r => w.Has(r.Name)));
+                : workers.FirstOrDefault(w => w.Idle && repositories.All(r => w.Has(r.Name)));
             if (worker is null)
             {
                 continue;
@@ -111,7 +111,7 @@ public sealed class Scheduler(
                 task.Id,
                 new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories), Model: task.Model ?? ModelFor(SpansWorkspace(task, repositories))));
 
-            worker.FreeSlots--;
+            worker.Idle = false;
             assigned++;
         }
 
@@ -216,7 +216,7 @@ public sealed class Scheduler(
 
         public string Repositories { get; init; } = "[]";
 
-        public long FreeSlots { get; set; }
+        public bool Idle { get; set; }
 
         public bool Has(string repository) =>
             System.Text.Json.JsonSerializer.Deserialize<string[]>(Repositories)?.Contains(repository, StringComparer.Ordinal) == true;

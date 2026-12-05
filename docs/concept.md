@@ -114,7 +114,7 @@ Five seams keep the MVP's choices replaceable; each has one implementation in th
 
 ## Task and session lifecycle
 
-A task holds a worker only while it is running: a task waiting for a human releases its slot, and its session is resumed later from the saved session id.
+A worker runs one task at a time, and a task holds it only while it is running: a task waiting for a human leaves the worker free, and its session is resumed later from the saved session id.
 
 ```mermaid
 stateDiagram-v2
@@ -137,12 +137,12 @@ stateDiagram-v2
     Failed --> Queued: started again by hand
     Done --> [*]
     Failed --> [*]
-    note right of WaitingForAnswer: no slot held, session id saved
+    note right of WaitingForAnswer: worker left free, session id saved
 ```
 
 Any state before *Done* can also move to *Cancelled* from the web UI; it is left out of the drawing.
 
-**Stopped.** A person can stop a queued, assigned or running task (a **Stop** button on its page, `POST /tasks/{id}/stop`), like the stop button of Claude's own UI; a session that runs away no longer needs the worker service stopped, which stops every task on it. The master sends `CancelTask`, the worker cancels the run (the sidecar is asked to cancel and killed after the grace period) and **pushes nothing**: commits made in this run stay in the worker's working copy. The task is *Stopped*: its working copy and session wait on the same worker with no time limit, as for a task in review, and it holds no slot. The issue is told by a comment. A task that was only queued has no working copy and is stopped on the master alone. The worker answers `CancelTask` with a cancelled result, which tells the master the run really ended; until then the page shows the task as stopping and offers nothing, so that no later command overtakes the cancellation. A stopped task has three ways out, each a button on its page and an API route:
+**Stopped.** A person can stop a queued, assigned or running task (a **Stop** button on its page, `POST /tasks/{id}/stop`), like the stop button of Claude's own UI; a session that runs away no longer needs the worker service stopped, which stops every task on it. The master sends `CancelTask`, the worker cancels the run (the sidecar is asked to cancel and killed after the grace period) and **pushes nothing**: commits made in this run stay in the worker's working copy. The task is *Stopped*: its working copy and session wait on the same worker with no time limit, as for a task in review, and it leaves the worker free for other tasks. The issue is told by a comment. A task that was only queued has no working copy and is stopped on the master alone. The worker answers `CancelTask` with a cancelled result, which tells the master the run really ended; until then the page shows the task as stopping and offers nothing, so that no later command overtakes the cancellation. A stopped task has three ways out, each a button on its page and an API route:
 
 - **Continue** (`POST /tasks/{id}/continue`): the same session on the same worker carries on with the working copy as it was left (`ContinueTask` with a message saying it was stopped and should go on). A task stopped before its session started is simply queued again.
 - **Back to the queue** (`POST /tasks/{id}/requeue`): the worker drops the working copy and the session, unpushed commits included (`ReleaseTask`), and the task is planned anew on any worker. What earlier runs pushed stays: the new session starts from the task branch on the forge, and an open pull request stays open, as when a removed worker's task is re-planned.
@@ -163,7 +163,7 @@ Any state before *Done* can also move to *Cancelled* from the web UI; it is left
 - **Re-planning keeps the work.** The new worker starts from the pushed `agent/<task-id>` branches where they exist, from the base branches otherwise. The old worker, if its cancel has not reached it yet, cannot overwrite that work: it pushes a rewritten task branch only with a lease on where it last saw that branch, so its push is refused.
 - **Attempts.** An attempt is counted when a session fails, not when a worker goes missing; after the maximum (3 to start with) the task goes to *Failed* for a human to look at.
 
-**Waiting for an answer.** When the agent asks a blocking question, its turn ends, the sidecar reports the session id, and the task moves to *WaitingForAnswer* without holding a slot. The answer re-queues it with a resume flag.
+**Waiting for an answer.** When the agent asks a blocking question, its turn ends, the sidecar reports the session id, and the task moves to *WaitingForAnswer* and leaves its worker free. The answer re-queues it with a resume flag.
 
 **Resume affinity.** The Agent SDK keeps a session's transcript in files on the machine that ran it, and the workspace is there too. A resumed task therefore goes back to the same worker, and its worktree is kept until the task ends, since the transcript is filed under the working directory. If a human removes that worker from the swarm, its tasks are re-planned to another worker and start a new session from the pushed branches, with the task's earlier runs and the review comments in the prompt. The task branches are pushed after every run from stage 2 on, so only the transcript ties a session to its worker; shipping the transcript is deferred.
 
@@ -206,7 +206,7 @@ Registration and heartbeats need no persistence and use core NATS: `Register` is
 
 | Direction | Type | Carried on | Purpose |
 | --- | --- | --- | --- |
-| Worker → Master | `Register` | Core request/reply | Capabilities, version, free slots, unfinished tasks with their assignment numbers; the reply accepts or refuses |
+| Worker → Master | `Register` | Core request/reply | Capabilities, version, unfinished tasks with their assignment numbers; the reply accepts or refuses |
 | Worker → Master | `Heartbeat` | Core publish | Liveness, shown as the worker's online state |
 | Master → Worker | `AssignTask` | `COMMANDS` | Task, assignment number, resume flag and session id |
 | Master → Worker | `CancelTask` | `COMMANDS` | Stop a session and release the workspace |
@@ -250,7 +250,7 @@ Agents run shell commands, so each session is confined to its own workspace and 
 - **Permissions.** The SDK runs with an explicit allow-list of tools and commands; anything outside it becomes a *permission* question to the human.
 - **Secrets.** Workers get only what tasks need: the API key, a git token limited to the target repositories with no rights to merge into the main branch. Tracker and forge API tokens stay on the master. A known trade-off for now: the agent runs as the worker's own account, so it can read the worker's settings and with them the Claude API key or subscription token. Only a proxy that adds the credential on the way out would keep it from the agent; whether a subscription can be used through one is not settled.
 - **Budgets.** Per task: a token and cost ceiling, a wall-clock limit and a turn limit; reaching one stops the session and asks the human whether to extend.
-- **Concurrency.** A global cap on running sessions protects the organization's rate limits; each worker declares its own slot count.
+- **Concurrency.** Each worker runs one session at a time, the unit a container per task will isolate; more parallelism means more workers. A global cap on running sessions protects the organization's rate limits.
 - **Stop controls.** Cancel one task, drain one worker, or pause the whole swarm from the web UI.
 - **Audit.** The master keeps every session's events, questions, answers and costs.
 
@@ -296,9 +296,9 @@ The MVP is built in seven stages, each ending in something that runs end to end;
 5. **Questions and suspend/resume.**
     - Before the stage starts: settle the role of `Answer` (open question below).
     - `ask_master` tool and permission requests routed to the master.
-    - *WaitingForAnswer* releases the slot; the answer resumes the session on the same worker.
+    - *WaitingForAnswer* frees the worker; the answer resumes the session on the same worker.
     - Questions answered in the web UI; every answer stored as a decision record.
-    - *Exit:* an agent asks, its slot is freed, a human answers hours later, and the session finishes the task.
+    - *Exit:* an agent asks, its worker is freed, a human answers hours later, and the session finishes the task.
 6. **Several workers, reliably.**
     - Spike on Temporal first; continue with NATS unless it clearly wins.
     - TLS and per-worker NKeys for NATS; heartbeats and online state; persistent assignment with assignment numbers; reconciliation on reconnect; offline and mismatch notifications; re-planning by hand in the web UI; retries of failed sessions.

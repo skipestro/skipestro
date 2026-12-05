@@ -205,7 +205,6 @@ else {
             Id = $WorkerId
             DatabasePath = Join-Path $workerData 'data' 'worker.db'
             NatsUrl = $NatsUrl
-            Slots = 1
             WorkspaceRoot = Join-Path $workerData 'workspaces'
             SshKeyPath = $sshKey
             Repositories = @{}
@@ -220,6 +219,8 @@ else {
     Write-Host "Writing the settings to fill in: $settings"
 }
 
+# A worker runs one task at a time: the slot count older installs wrote is no longer read.
+if ($values.ContainsKey('Worker')) { $values.Worker.Remove('Slots') }
 if (-not $values.ContainsKey('Sidecar')) { $values.Sidecar = @{} }
 if (-not $values.Sidecar.ContainsKey('Environment')) { $values.Sidecar.Environment = @{} }
 $environment = $values.Sidecar.Environment
