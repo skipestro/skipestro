@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data;
 using System.Text.Json;
 using AgentSwarm.Contracts;
@@ -37,7 +38,7 @@ public sealed class TaskExecutor(
     private readonly Dictionary<string, DateTimeOffset> _releaseRetries = new(StringComparer.Ordinal);
 
     // The runs in progress, by task, each with the source that stops it when the master asks to.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> _stops = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _stops = new(StringComparer.Ordinal);
 
     /// <summary>Longest agent text forwarded in one progress event.</summary>
     public const int MaxSummaryLength = 2000;
@@ -317,7 +318,8 @@ public sealed class TaskExecutor(
         return dirty;
     }
 
-    private const string StoppedMessage = "Stopped by a person.";
+    /// <summary>The error of a run, or of a task not yet run, that a person stopped.</summary>
+    internal const string StoppedMessage = "Stopped by a person.";
 
     private static (TaskOutcome Outcome, string? Error) OutcomeOf(AgentEvent? final) => final switch
     {

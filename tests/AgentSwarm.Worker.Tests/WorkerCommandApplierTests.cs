@@ -91,7 +91,9 @@ public sealed class WorkerCommandApplierTests
         await ApplyAsync(db, MessageTypes.CancelTask, new CancelTask("t1"));
 
         Assert.Equal(LocalTaskStatus.Finished, await StatusAsync(db));
-        Assert.Equal(TaskOutcome.Cancelled, Assert.Single(await OutboxAsync(db)).PayloadAs<TaskResult>().Outcome);
+        var result = Assert.Single(await OutboxAsync(db)).PayloadAs<TaskResult>();
+        Assert.Equal(TaskOutcome.Cancelled, result.Outcome);
+        Assert.Equal(TaskExecutor.StoppedMessage, result.Error);
     }
 
     private Task AssignAsync(TestDatabase db) =>
@@ -104,8 +106,7 @@ public sealed class WorkerCommandApplierTests
         return bodies.Select(b => ProtocolJson.Deserialize<Envelope>(b)).ToList();
     }
 
-    private async Task ApplyAsync<T>
-(TestDatabase db, string type, T payload)
+    private async Task ApplyAsync<T>(TestDatabase db, string type, T payload)
     {
         await using var connection = await db.Database.OpenAsync(Ct);
         await using var transaction = await connection.BeginTransactionAsync(Ct);

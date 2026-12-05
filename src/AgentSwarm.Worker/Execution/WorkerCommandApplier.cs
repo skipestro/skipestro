@@ -146,7 +146,7 @@ public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> 
             Subjects.TaskEvents(options.Value.Id, command.TaskId),
             MessageTypes.TaskResult,
             command.TaskId,
-            new TaskResult(command.TaskId, TaskOutcome.Cancelled, [], row?.SessionId, Error: "The session was cancelled."));
+            new TaskResult(command.TaskId, TaskOutcome.Cancelled, [], row?.SessionId, Error: TaskExecutor.StoppedMessage));
     }
 
     private string Now() => timeProvider.GetUtcNow().ToString("O");
