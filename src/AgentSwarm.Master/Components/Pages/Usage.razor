@@ -56,9 +56,12 @@ else
     }
     else
     {
+        @* RoundedTicks puts both axes' ticks on round values. Only the token axis takes a tick format: Fluent UI
+           Charts 5.1.0 has none for the secondary axis, whose d3 default writes a period that never reached a
+           dollar in thousandths, 25m for $0.025. Known and left as is (issue #13); the totals and the table show dollars. *@
         <FluentVerticalStackedBarChart ChartTitle="@($"Tokens by {Grouping.ToString().ToLowerInvariant()}")"
                                        ChartData="@_chart" Width="100%" Height="360px"
-                                       YAxisTitle="Tokens" YAxisTickFormat="~s" SecondaryYAxisTitle="Cost, USD"
+                                       YAxisTitle="Tokens" YAxisTickFormat=".2~s" RoundedTicks="true" SecondaryYAxisTitle="Cost, USD"
                                        HideLabels="true" RotateXAxisLabels="@(_chart.Count > 12)" />
 
         <h2 class="usage-heading">By model</h2>

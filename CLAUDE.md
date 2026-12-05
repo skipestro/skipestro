@@ -128,7 +128,9 @@ chose is kept in the component across the page's reloads until it is sent) and e
 (`DecisionList`), and shows the task's events by run (`EventRuns`, the run kept in `?run=`, the latest
 followed when none is chosen). The usage page (`/ui/usage`) shows `UsageReport`'s summary of `message_usage` for a
 `UsagePeriod` (`?period=`) by hour or day (`?by=`): SQL sums per UTC hour and model, the hours land in the master's
-time zone, and `UsageChart` makes the stacked bars of tokens by kind with the cost as a line; its period and
+time zone, and `UsageChart` makes the stacked bars of tokens by kind with the cost as a line (round ticks on both
+axes; the cost axis takes no tick format in Fluent UI Charts 5.1.0, so below a dollar it reads in thousandths, `25m`,
+a known limitation left as is); its period and
 grouping switches are plain links, since `FluentTabs` calls back while it is torn down. Styling uses the theme's tokens in `wwwroot/app.css`, so both themes apply.
 `MasterApp` pins `ApplicationName` to the master assembly so that `MapStaticAssets` finds its manifest when a test
 host builds the app.
