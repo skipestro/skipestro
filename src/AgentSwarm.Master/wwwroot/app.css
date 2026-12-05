@@ -25,6 +25,12 @@ h1 { font-size: var(--fontSizeBase600); font-weight: var(--fontWeightSemibold); 
 .worker-card { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
 .worker-head { display: flex; align-items: center; gap: 0.5rem; }
 .worker-name { font-size: var(--fontSizeBase400); flex: 1; overflow-wrap: anywhere; }
+.presence { display: inline-flex; align-items: center; gap: 0.3rem; font-size: var(--fontSizeBase200); white-space: nowrap; }
+.presence::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; }
+.presence-online::before { background: var(--colorPaletteGreenForeground1); }
+.presence-offline { color: var(--colorPaletteRedForeground1); }
+.presence-offline::before { background: var(--colorPaletteRedForeground1); }
+.worker-card.worker-offline { border-left: 3px solid var(--colorPaletteRedBorderActive, var(--colorPaletteRedForeground1)); }
 .worker-task { margin: 0; overflow-wrap: anywhere; }
 .worker-taken { margin-left: 0.3rem; white-space: nowrap; }
 .worker-event { font-size: var(--fontSizeBase200); display: flex; flex-wrap: wrap; gap: 0 0.5rem; align-items: baseline; }

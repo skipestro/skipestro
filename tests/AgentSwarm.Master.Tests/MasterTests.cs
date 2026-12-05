@@ -5,6 +5,7 @@ using AgentSwarm.Master.Tasks;
 using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Tests;
+using AgentSwarm.Tests.Shared;
 using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -22,6 +23,7 @@ public sealed class MasterTests : IAsyncLifetime
     private InboxProcessor _inbox = null!;
     private WorkerEventApplier _events = null!;
     private MasterOptions _options = null!;
+    private readonly ManualClock _clock = new();
 
     public async ValueTask InitializeAsync()
     {
@@ -29,7 +31,6 @@ public sealed class MasterTests : IAsyncLifetime
         var outbox = new Outbox("master", TimeProvider.System);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         _control = new TaskControl(_db.Database, outbox, TimeProvider.System);
-        _registry = new WorkerRegistry(_db.Database, TimeProvider.System);
         _attention = new TaskAttention(_db.Database, TimeProvider.System);
         var options = Options.Create(_options = new MasterOptions
         {
@@ -39,6 +40,7 @@ public sealed class MasterTests : IAsyncLifetime
                 ["docs"] = new CatalogRepository { Url = "ssh://git@forge/docs.git" },
             },
         });
+        _registry = new WorkerRegistry(_db.Database, options, _clock);
         _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(outbox, TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
@@ -165,6 +167,34 @@ public sealed class MasterTests : IAsyncLifetime
             [(stopped.Id, SwarmTaskStatus.Stopped), (failed.Id, SwarmTaskStatus.Failed)],
             items.Select(i => (i.TaskId, i.Status)));
         Assert.Equal("Broke.", items[1].Reason);
+    }
+
+    [Fact]
+    public async Task Worker_is_online_while_its_heartbeats_come()
+    {
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
+        var registered = _clock.Now;
+        Assert.True(Assert.Single(await _registry.ListAsync(Ct)).Online);
+
+        _clock.Now += _options.WorkerOfflineAfter + TimeSpan.FromSeconds(1);
+        var silent = Assert.Single(await _registry.ListAsync(Ct));
+        Assert.False(silent.Online);
+        Assert.Equal(registered, silent.LastSeenAt);
+
+        Assert.True(await _registry.RecordHeartbeatAsync("w1", Ct));
+        var alive = Assert.Single(await _registry.ListAsync(Ct));
+        Assert.True(alive.Online);
+        Assert.Equal(_clock.Now, alive.LastSeenAt);
+    }
+
+    [Fact]
+    public async Task Heartbeat_of_a_worker_taken_out_of_the_swarm_does_not_bring_it_back()
+    {
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RemoveAsync("w1", Ct);
+
+        Assert.False(await _registry.RecordHeartbeatAsync("w1", Ct));
+        Assert.Empty(await _registry.ListAsync(Ct));
     }
 
     [Fact]

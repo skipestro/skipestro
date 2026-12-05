@@ -23,6 +23,9 @@ public sealed class WorkerOptions
     /// </summary>
     public string? SshKeyPath { get; set; }
 
+    /// <summary>How often the worker tells the master that it is alive.</summary>
+    public TimeSpan HeartbeatInterval { get; set; } = TimeSpan.FromSeconds(15);
+
     /// <summary>How long a repository hook may run before it is stopped and its task fails.</summary>
     public TimeSpan HookTimeout { get; set; } = TimeSpan.FromMinutes(5);
 

@@ -44,7 +44,9 @@ to NATS directly from business code, and never ack before the commit.
 
 **Topology** (`Subjects`, `StreamTopology`). Stream `COMMANDS` (`swarm.worker.<workerId>.cmd`, work queue, one durable
 consumer per worker) carries master→worker commands; stream `EVENTS` (`swarm.evt.<workerId>.<taskId>`) carries
-worker→master events to the `master` consumer. Registration is a core NATS request on `swarm.master.register`.
+worker→master events to the `master` consumer. Registration is a core NATS request on `swarm.master.register`;
+heartbeats are core publishes on `swarm.worker.<workerId>.hb` (`Worker:HeartbeatInterval`), which the master notes in
+`workers.last_seen_at`, ignoring workers it does not know, and shows a worker online for `Master:WorkerOfflineAfter`.
 Subject tokens must match `Subjects.IsValidToken`. The correlation id of task messages is the task id.
 Nothing has been released yet, so messages and contracts change freely without raising `Protocol.Version`: master and
 workers are always built and installed together.
@@ -104,7 +106,7 @@ record what is done. `ForgejoAdapter` is the only
 redirects there) so they never shadow an API route. `MainLayout` is a `FluentLayout`: a header with the swarm's
 counts (`SwarmSummary`) and the theme switch, a `FluentNav` menu, the page. Pages and live parts derive from
 `LivePage`, which reloads their data once a second after the first interactive render. The dashboard (`/ui`)
-lists the tasks that wait for a person (`TaskAttention`) and shows a `WorkerCard` per worker from `WorkerRegistry.ListAsync` (its `WorkerState`, current task, that task's
+lists the tasks that wait for a person (`TaskAttention`) and shows a `WorkerCard` per worker from `WorkerRegistry.ListAsync` (online or not, its `WorkerState`, current task, that task's
 latest event, the tasks it holds in review or stopped). The task list (`/ui/tasks`) filters by
 `TaskFilter` (kept in `?filter=`); the task page offers the stop, continue, requeue, cancel and retry actions of
 `TaskControl` and `TaskStore`, and shows the task's events by run (`EventRuns`, the run kept in `?run=`, the latest

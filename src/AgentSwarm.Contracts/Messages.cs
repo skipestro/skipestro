@@ -23,6 +23,12 @@ public enum AgentAuth
     SubscriptionLogin,
 }
 
+/// <summary>
+/// Published by a registered worker every few seconds, as a core NATS message on its own heartbeat subject, which
+/// names it; the master shows it online while they come.
+/// </summary>
+public sealed record Heartbeat(DateTimeOffset SentAt);
+
 /// <summary>The master's reply to <see cref="RegisterRequest"/>.</summary>
 public sealed record RegisterReply(bool Accepted, string? Reason = null);
 

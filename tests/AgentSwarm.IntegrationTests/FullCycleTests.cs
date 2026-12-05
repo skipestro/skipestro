@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using AgentSwarm.Master;
 using AgentSwarm.Master.Tasks;
+using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging.Tests;
 using AgentSwarm.Tests.Shared;
 using AgentSwarm.Worker;
@@ -53,12 +56,20 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
         workerSettings["Worker:DatabasePath"] = Path.Combine(_repo.Root, "worker.db");
         workerSettings["Worker:WorkspaceRoot"] = _repo.WorkspaceRoot;
         workerSettings["Worker:Repositories:app:SshKeyPath"] = "";
+        workerSettings["Worker:HeartbeatInterval"] = "00:00:00.200";
         using var worker = WorkerApp.Build([], builder => Use(builder.Configuration, workerSettings));
         await worker.StartAsync(ct);
 
         try
         {
             using var client = master.GetTestClient();
+
+            // The worker's heartbeats reach the master after its registration.
+            await WaitUntilAsync(
+                async () => await client.GetFromJsonAsync<List<WorkerView>>("/workers", ApiJson, ct) is [{ Online: true, LastSeenAt: { } seen } registered]
+                    && seen > registered.RegisteredAt,
+                ct);
+
             var response = await client.PostAsJsonAsync(
                 "/tasks",
                 new CreateTaskRequest("app", "Add a file", "Write fake-agent.txt.", Model: "haiku"),
@@ -95,6 +106,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             var dashboard = await client.GetStringAsync(new Uri("/ui", UriKind.Relative), TestContext.Current.CancellationToken);
             Assert.Contains("worker-1", dashboard, StringComparison.Ordinal);
             Assert.Contains("API key", dashboard, StringComparison.Ordinal);
+            Assert.Contains("Online", dashboard, StringComparison.Ordinal);
             var workerList = await client.GetStringAsync(new Uri("/workers", UriKind.Relative), TestContext.Current.CancellationToken);
             Assert.Contains("\"agentAuth\":\"ApiKey\"", workerList, StringComparison.Ordinal);
 
@@ -249,6 +261,9 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             await master.StopAsync(CancellationToken.None);
         }
     }
+
+    /// <summary>How the master's API writes its JSON: web defaults, enums by name.</summary>
+    private static readonly JsonSerializerOptions ApiJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
     private static async Task WaitUntilAsync(Func<Task<bool>> condition, CancellationToken cancellationToken)
     {

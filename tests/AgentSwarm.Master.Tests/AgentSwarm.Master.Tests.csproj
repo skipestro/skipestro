@@ -11,6 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\AgentSwarm.Messaging.Tests\TestDatabase.cs" Link="Shared\TestDatabase.cs" />
+    <Compile Include="..\Shared\ManualClock.cs" Link="Shared\ManualClock.cs" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

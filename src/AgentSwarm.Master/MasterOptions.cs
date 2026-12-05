@@ -12,6 +12,12 @@ public sealed class MasterOptions
 
     public string NatsUrl { get; set; } = "nats://localhost:4222";
 
+    /// <summary>
+    /// How long a worker shows online after its last heartbeat or registration; three of its heartbeats, sent
+    /// every 15 s, by default.
+    /// </summary>
+    public TimeSpan WorkerOfflineAfter { get; set; } = TimeSpan.FromSeconds(45);
+
     /// <summary>How often the scheduler looks for queued tasks.</summary>
     public TimeSpan SchedulerInterval { get; set; } = TimeSpan.FromSeconds(1);
 

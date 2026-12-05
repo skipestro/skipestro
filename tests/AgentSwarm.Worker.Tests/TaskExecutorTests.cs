@@ -401,13 +401,6 @@ public sealed class TaskExecutorTests : IDisposable
             NullLogger<TaskExecutor>.Instance);
     }
 
-    private sealed class ManualClock : TimeProvider
-    {
-        public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
-
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     private LocalTask Task(string id, string repository = "app", string? sessionId = null, string? nextMessage = null, string? model = null) =>
         new()
         {

@@ -44,6 +44,15 @@ public class ContractsTests
         Assert.Equal("swarm.worker.worker-a.cmd", Subjects.WorkerCommands("worker-a"));
     }
 
+    [Fact]
+    public void Heartbeat_subject_names_its_worker()
+    {
+        Assert.Equal("swarm.worker.worker-a.hb", Subjects.WorkerHeartbeat("worker-a"));
+        Assert.Equal("worker-a", Subjects.HeartbeatSender(Subjects.WorkerHeartbeat("worker-a")));
+        Assert.Null(Subjects.HeartbeatSender(Subjects.WorkerCommands("worker-a")));
+        Assert.Null(Subjects.HeartbeatSender("swarm.worker.a.b.hb"));
+    }
+
     [Theory]
     [InlineData("a.b")]
     [InlineData("a b")]

@@ -10,7 +10,7 @@ using NATS.Client.JetStream;
 namespace AgentSwarm.Worker;
 
 /// <summary>
-/// Registers the worker with the master, then consumes its commands.
+/// Registers the worker with the master, then consumes its commands and sends its heartbeats.
 /// </summary>
 public sealed class WorkerMessagingService(
     INatsConnection nats,
@@ -33,7 +33,41 @@ public sealed class WorkerMessagingService(
 
         var consumer = await StreamTopology.EnsureWorkerConsumerAsync(jetStream, settings.Id, stoppingToken);
         logger.LogInformation("Worker {WorkerId} is waiting for tasks.", settings.Id);
-        await EnvelopeConsumer.RunAsync(consumer, inboxProcessor, commandApplier.HandleAsync, logger, stoppingToken);
+        await Task.WhenAll(
+            EnvelopeConsumer.RunAsync(consumer, inboxProcessor, commandApplier.HandleAsync, logger, stoppingToken),
+            SendHeartbeatsAsync(settings, stoppingToken));
+    }
+
+    /// <summary>
+    /// Tells the master every <see cref="WorkerOptions.HeartbeatInterval"/> that the worker is alive. A heartbeat
+    /// that cannot be sent is only logged: the next one goes out on time, and the master needs none of them.
+    /// </summary>
+    private async Task SendHeartbeatsAsync(WorkerOptions settings, CancellationToken stoppingToken)
+    {
+        var subject = Subjects.WorkerHeartbeat(settings.Id);
+        using var timer = new PeriodicTimer(settings.HeartbeatInterval, timeProvider);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stoppingToken))
+            {
+                try
+                {
+                    await nats.PublishAsync(
+                        subject,
+                        ProtocolJson.Serialize(new Heartbeat(timeProvider.GetUtcNow())),
+                        serializer: NatsRawSerializer<byte[]>.Default,
+                        cancellationToken: stoppingToken);
+                }
+                catch (NatsException ex)
+                {
+                    logger.LogWarning("Could not send a heartbeat ({Reason}).", ex.Message);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // The worker stops.
+        }
     }
 
     private async Task RegisterAsync(WorkerOptions settings, CancellationToken stoppingToken)

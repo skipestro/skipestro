@@ -10,7 +10,7 @@ using NATS.Client.JetStream;
 namespace AgentSwarm.Master;
 
 /// <summary>
-/// Sets up the streams, answers worker registrations and consumes worker events.
+/// Sets up the streams, answers worker registrations, notes worker heartbeats and consumes worker events.
 /// </summary>
 public sealed class MasterMessagingService(
     INatsConnection nats,
@@ -28,7 +28,38 @@ public sealed class MasterMessagingService(
 
         await Task.WhenAll(
             AnswerRegistrationsAsync(stoppingToken),
+            RecordHeartbeatsAsync(stoppingToken),
             EnvelopeConsumer.RunAsync(consumer, inboxProcessor, eventHandler.HandleAsync, logger, stoppingToken));
+    }
+
+    /// <summary>
+    /// Notes each heartbeat against the worker its subject names, which the worker's permissions tie to it; the
+    /// payload is not needed for that. A failure to write one is logged, and the next heartbeat tries again.
+    /// </summary>
+    private async Task RecordHeartbeatsAsync(CancellationToken stoppingToken)
+    {
+        await foreach (var message in nats.SubscribeAsync(
+            Subjects.AllHeartbeats,
+            serializer: NatsRawSerializer<byte[]>.Default,
+            cancellationToken: stoppingToken))
+        {
+            if (Subjects.HeartbeatSender(message.Subject) is not { } workerId)
+            {
+                continue;
+            }
+
+            try
+            {
+                if (!await registry.RecordHeartbeatAsync(workerId, stoppingToken))
+                {
+                    logger.LogDebug("Heartbeat from {WorkerId}, which is not registered, ignored.", workerId);
+                }
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogWarning(ex, "Could not record the heartbeat of worker {WorkerId}.", workerId);
+            }
+        }
     }
 
     private async Task AnswerRegistrationsAsync(CancellationToken stoppingToken)

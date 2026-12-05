@@ -51,7 +51,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
 
         var outbox = new Outbox("master", TimeProvider.System);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
-        _registry = new WorkerRegistry(_db.Database, TimeProvider.System);
+        _registry = new WorkerRegistry(_db.Database, Options.Create(new MasterOptions()), TimeProvider.System);
         var forges = new FakeForges([.. _forges.Select(f => new ForgeRepository(f.Key, options.Value.Repositories[f.Key], f.Value.Project, f.Value, f.Value))]);
         _scheduler = new Scheduler(_db.Database, outbox, forges, options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);

@@ -25,7 +25,7 @@ public sealed class WorkspaceTests : IAsyncLifetime
     {
         _db = await TestDatabase.CreateAsync([.. MasterSchema.Migrations]);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
-        _registry = new WorkerRegistry(_db.Database, TimeProvider.System);
+        _registry = new WorkerRegistry(_db.Database, Options.Create(_options), TimeProvider.System);
         _scheduler = new Scheduler(_db.Database, new Outbox("master", TimeProvider.System), new FakeForges([]), Options.Create(_options), TimeProvider.System, NullLogger<Scheduler>.Instance);
     }
 

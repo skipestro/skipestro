@@ -20,7 +20,20 @@ public static partial class Subjects
     /// <summary>Core request/reply subject for worker registration.</summary>
     public const string Register = "swarm.master.register";
 
+    /// <summary>All heartbeat subjects, which core NATS carries.</summary>
+    public const string AllHeartbeats = "swarm.worker.*.hb";
+
     public static string WorkerCommands(string workerId) => $"swarm.worker.{Token(workerId)}.cmd";
+
+    public static string WorkerHeartbeat(string workerId) => $"swarm.worker.{Token(workerId)}.hb";
+
+    /// <summary>The worker a heartbeat subject names, or null if the subject is no heartbeat subject.</summary>
+    public static string? HeartbeatSender(string subject)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        var parts = subject.Split('.');
+        return parts is ["swarm", "worker", var id, "hb"] && IsValidToken(id) ? id : null;
+    }
 
     public static string TaskEvents(string workerId, string taskId) =>
         $"swarm.evt.{Token(workerId)}.{Token(taskId)}";

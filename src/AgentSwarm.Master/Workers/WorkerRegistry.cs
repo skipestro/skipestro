@@ -3,11 +3,12 @@ using AgentSwarm.Contracts;
 using AgentSwarm.Messaging.Sqlite;
 using AgentSwarm.Master.Tasks;
 using Dapper;
+using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master.Workers;
 
 /// <summary>Accepts or refuses workers and records the accepted ones.</summary>
-public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timeProvider)
+public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptions> options, TimeProvider timeProvider)
 {
     public async Task<RegisterReply> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken)
     {
@@ -25,12 +26,13 @@ public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timePro
         await using var connection = await database.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
-            INSERT INTO workers (id, protocol_version, repositories, agent_auth, registered_at)
-            VALUES (@WorkerId, @ProtocolVersion, @repositories, @agentAuth, @now)
+            INSERT INTO workers (id, protocol_version, repositories, agent_auth, registered_at, last_seen_at)
+            VALUES (@WorkerId, @ProtocolVersion, @repositories, @agentAuth, @now, @now)
             ON CONFLICT (id) DO UPDATE SET
                 protocol_version = excluded.protocol_version,
                 repositories = excluded.repositories,
-                agent_auth = excluded.agent_auth
+                agent_auth = excluded.agent_auth,
+                last_seen_at = excluded.last_seen_at
             """,
             new
             {
@@ -42,6 +44,18 @@ public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timePro
             });
 
         return new RegisterReply(true);
+    }
+
+    /// <summary>
+    /// Notes that a worker is alive. A worker the master does not know, such as one taken out of the swarm, is
+    /// not registered by it; returns false for one.
+    /// </summary>
+    public async Task<bool> RecordHeartbeatAsync(string workerId, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        return await connection.ExecuteAsync(
+            "UPDATE workers SET last_seen_at = @now WHERE id = @workerId",
+            new { workerId, now = timeProvider.GetUtcNow().ToString("O") }) > 0;
     }
 
     /// <summary>
@@ -78,6 +92,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timePro
         var rows = await connection.QueryAsync<WorkerRow>(
             """
             SELECT w.id AS Id, w.repositories AS Repositories, w.agent_auth AS AgentAuth, w.registered_at AS RegisteredAt,
+                   w.last_seen_at AS LastSeenAt,
                    t.id AS TaskId, t.title AS TaskTitle, t.status AS TaskStatus,
                    (SELECT occurred_at FROM task_events
                     WHERE task_id = t.id AND kind IN @takenUp ORDER BY id DESC LIMIT 1) AS TaskTakenAt,
@@ -98,6 +113,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timePro
                 inReview = SwarmTaskStatus.InReview,
                 stopped = SwarmTaskStatus.Stopped,
             });
+        var onlineSince = timeProvider.GetUtcNow() - options.Value.WorkerOfflineAfter;
         return rows
             .Select(r => new WorkerView(
                 r.Id,
@@ -113,7 +129,9 @@ public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timePro
                         r.TaskTakenAt is null ? null : Parse(r.TaskTakenAt),
                         r.EventId is null ? null : new TaskEventView(r.EventId.Value, r.EventKind ?? "", r.EventSummary, Parse(r.EventAt!))),
                 (int)r.InReview,
-                (int)r.Stopped))
+                (int)r.Stopped,
+                r.LastSeenAt is null ? null : Parse(r.LastSeenAt),
+                r.LastSeenAt is not null && Parse(r.LastSeenAt) >= onlineSince))
             .ToList();
     }
 
@@ -128,6 +146,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timePro
         public string Repositories { get; init; } = "";
         public string AgentAuth { get; init; } = "";
         public string RegisteredAt { get; init; } = "";
+        public string? LastSeenAt { get; init; }
         public string? TaskId { get; init; }
         public string? TaskTitle { get; init; }
         public string? TaskStatus { get; init; }
@@ -160,7 +179,8 @@ public enum WorkerState
 /// <summary>
 /// A registered worker with the task it runs, if any; one whose agent has no way to sign in to Claude is
 /// given no tasks. Its tasks in review or stopped are not running but keep their working copies, and their
-/// sessions, on it.
+/// sessions, on it. It is online while its heartbeats come; one that stopped sending them may be down or cut off
+/// from NATS, and keeps its tasks all the same.
 /// </summary>
 public sealed record WorkerView(
     string Id,
@@ -169,7 +189,9 @@ public sealed record WorkerView(
     DateTimeOffset RegisteredAt,
     WorkerTaskView? CurrentTask,
     int TasksInReview,
-    int TasksStopped)
+    int TasksStopped,
+    DateTimeOffset? LastSeenAt,
+    bool Online)
 {
     public WorkerState State => CurrentTask?.Status switch
     {

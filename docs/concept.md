@@ -304,6 +304,7 @@ The MVP is built in seven stages, each ending in something that runs end to end;
     - TLS and per-worker NKeys for NATS; heartbeats and online state; persistent assignment with assignment numbers; reconciliation on reconnect; offline and mismatch notifications; re-planning by hand in the web UI; retries of failed sessions.
     - Outbox and inbox on both sides, redelivery limits and failed-delivery alerts; budgets, cancel, drain, pause.
     - *Exit:* killing a worker, the master or the NATS server mid-task loses no task and never runs one task on two workers at once: a short outage resumes the work where it stopped, a re-planned task's old worker is stopped on reconnect (checked by a fault-injection test).
+    - *Status:* begun. Heartbeats every 15 s on core NATS; the master keeps the last one in its database, so a restart of the master does not show every worker offline, and shows a worker online until three are missed.
 7. **Precedent suggestions.**
     - Scope filter, FTS5 search and the LLM judge; the suggestion is pre-filled in the web UI.
     - Accept and reject rates logged per project.

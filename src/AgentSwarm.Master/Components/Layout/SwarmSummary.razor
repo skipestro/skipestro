@@ -11,6 +11,10 @@
         <span>@Count(SwarmTaskStatus.InReview) in review</span>
     }
     <span>@_busy / @_ready workers busy</span>
+    @if (_offline > 0)
+    {
+        <FluentBadge Color="BadgeColor.Danger" Appearance="BadgeAppearance.Tint">@_offline offline</FluentBadge>
+    }
     @if (_withoutClaude > 0)
     {
         <FluentBadge Color="BadgeColor.Warning" Appearance="BadgeAppearance.Tint">@_withoutClaude without Claude</FluentBadge>
@@ -22,14 +26,17 @@
     private int _ready;
     private int _busy;
     private int _withoutClaude;
+    private int _offline;
 
     protected override async Task LoadAsync(CancellationToken cancellationToken)
     {
         _counts = await Store.CountByStatusAsync(cancellationToken);
         var workers = await Registry.ListAsync(cancellationToken);
-        _ready = workers.Count(w => w.AgentAuth != AgentAuth.None);
-        _busy = workers.Count(w => w.CurrentTask is not null);
-        _withoutClaude = workers.Count - _ready;
+        var online = workers.Where(w => w.Online).ToList();
+        _ready = online.Count(w => w.AgentAuth != AgentAuth.None);
+        _busy = online.Count(w => w.CurrentTask is not null);
+        _withoutClaude = online.Count - _ready;
+        _offline = workers.Count - online.Count;
     }
 
     private int Count(params string[] statuses) => statuses.Sum(s => _counts.GetValueOrDefault(s));

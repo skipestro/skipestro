@@ -133,5 +133,11 @@ internal static class MasterSchema
             """
             ALTER TABLE workers DROP COLUMN slots;
             """),
+        new(
+            20,
+            "worker heartbeats",
+            """
+            ALTER TABLE workers ADD COLUMN last_seen_at TEXT;
+            """),
     ];
 }
