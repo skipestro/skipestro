@@ -77,6 +77,10 @@ running task: it becomes `Stopped` at once and `CancelTask` goes to its worker, 
 until it arrives) says the run ended; the worker pushes nothing and keeps the working copy. Only then are Continue
 (`ContinueTask`; queued again if no session started), Back to the queue (`ReleaseTask`, `Queued`) and Cancel
 (`ReleaseTask`, `Cancelled`) possible.
+`TaskDeletion` (`DELETE /tasks/{id}`, a Delete button on the task page) removes a `Done`, `Failed` or `Cancelled` task with its
+events, decisions, changes and repositories in one transaction, and sends `ReleaseTask` if it had a worker; its
+`message_usage` rows stay (no foreign key to `tasks`), so the usage statistics do not change. A task from an issue that is
+still open and assigned to the master's user is imported again.
 
 **Worker flow.** `WorkerCommandApplier` stores an assigned task in `local_tasks` (`Pending`). `TaskExecutor` runs
 pending tasks one at a time, oldest first, builds the working copy (`GitWorkspaceManager`: one bare clone per repository under

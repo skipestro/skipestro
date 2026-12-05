@@ -196,5 +196,33 @@ internal static class MasterSchema
             """
             ALTER TABLE workers ADD COLUMN version TEXT;
             """),
+        new(
+            24,
+            "token usage outlives its task",
+            """
+            -- A deleted task takes its events and decisions with it, but tokens spent stay spent: SQLite cannot
+            -- drop the foreign key to tasks, so the table is made anew without it.
+            CREATE TABLE message_usage_new (
+                task_id               TEXT NOT NULL,
+                message_id            TEXT NOT NULL,
+                at                    TEXT NOT NULL,
+                worker_id             TEXT,
+                model                 TEXT,
+                input_tokens          INTEGER NOT NULL,
+                cache_creation_tokens INTEGER NOT NULL,
+                cache_read_tokens     INTEGER NOT NULL,
+                output_tokens         INTEGER NOT NULL,
+                cost_micro_usd        INTEGER,
+                PRIMARY KEY (task_id, message_id)
+            );
+            INSERT INTO message_usage_new (task_id, message_id, at, worker_id, model, input_tokens,
+                                           cache_creation_tokens, cache_read_tokens, output_tokens, cost_micro_usd)
+            SELECT task_id, message_id, at, worker_id, model, input_tokens,
+                   cache_creation_tokens, cache_read_tokens, output_tokens, cost_micro_usd
+            FROM message_usage;
+            DROP TABLE message_usage;
+            ALTER TABLE message_usage_new RENAME TO message_usage;
+            CREATE INDEX message_usage_at ON message_usage (at);
+            """),
     ];
 }

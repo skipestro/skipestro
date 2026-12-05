@@ -73,6 +73,7 @@ public static class MasterApp
         builder.Services.AddSingleton<TaskStore>();
         builder.Services.AddSingleton<TaskControl>();
         builder.Services.AddSingleton<TaskQuestions>();
+        builder.Services.AddSingleton<TaskDeletion>();
         builder.Services.AddSingleton<TaskAttention>();
         builder.Services.AddSingleton<Scheduler>();
         builder.Services.AddSingleton<WorkerEventApplier>();
@@ -182,6 +183,14 @@ public static class MasterApp
         });
 
         // Stops a queued, assigned or running task; a stopped task is then continued, queued again or cancelled.
+        // Removes a finished task with its events and decisions; its token usage stays in the statistics.
+        tasks.MapDelete("/{id}", async (string id, TaskDeletion deletion, CancellationToken ct) => await deletion.DeleteAsync(id, ct) switch
+        {
+            ControlOutcome.Done => Results.NoContent(),
+            ControlOutcome.NotFound => Results.NotFound(),
+            _ => Results.Conflict(new { error = "Only a task that is done, failed or cancelled can be deleted." }),
+        });
+
         MapControl(tasks, "stop", (control, id, ct) => control.StopAsync(id, ct));
         MapControl(tasks, "continue", (control, id, ct) => control.ContinueAsync(id, ct));
         MapControl(tasks, "requeue", (control, id, ct) => control.RequeueAsync(id, ct));

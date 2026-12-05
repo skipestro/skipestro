@@ -150,6 +150,8 @@ Any state before *Done* can also move to *Cancelled* from the web UI; it is left
 - **Back to the queue** (`POST /tasks/{id}/requeue`): the worker drops the working copy and the session, unpushed commits included (`ReleaseTask`), and the task is planned anew on any worker. What earlier runs pushed stays: the new session starts from the task branch on the forge, and an open pull request stays open, as when a removed worker's task is re-planned.
 - **Cancel** (`POST /tasks/{id}/cancel`): the worker drops the working copy and the task stays *Cancelled* until a person starts it again (retry), deletes it, or its issue is closed.
 
+**Delete.** A done, failed or cancelled task can be deleted for good (a **Delete** button on its page, `DELETE /tasks/{id}`): its events, decisions, changes and repositories go with it, and the worker is told to drop any working copy left. The tokens and cost it ran up stay in the usage statistics. The issue is not touched: while it is open and assigned to the master's user, the task is imported again, so close or reassign the issue to be rid of it.
+
 **Assignment is persistent.** A task stays assigned to its worker until it ends or a human takes it away; nothing expires on its own. A worker that drops off the network for a while picks its tasks up where it left them, instead of the swarm starting them again elsewhere.
 
 - **Heartbeats are for watching, not for leases.** Every 15 s a worker reports that it is alive; the web UI shows it online or offline. A worker offline longer than a threshold (10 minutes to start with) raises a notification listing its tasks, and a human decides whether to wait or to re-plan them, one by one or all at once.

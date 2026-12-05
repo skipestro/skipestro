@@ -19,6 +19,7 @@ public sealed class MasterTests : IAsyncLifetime
     private TestDatabase _db = null!;
     private TaskStore _tasks = null!;
     private TaskControl _control = null!;
+    private TaskDeletion _deletion = null!;
     private TaskQuestions _questions = null!;
     private WorkerRegistry _registry = null!;
     private TaskAttention _attention = null!;
@@ -34,6 +35,7 @@ public sealed class MasterTests : IAsyncLifetime
         var outbox = new Outbox("master", TimeProvider.System);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         _control = new TaskControl(_db.Database, outbox, TimeProvider.System);
+        _deletion = new TaskDeletion(_db.Database, outbox);
         _questions = new TaskQuestions(_db.Database, outbox, TimeProvider.System);
         var options = Options.Create(_options = new MasterOptions
         {
@@ -796,6 +798,73 @@ public sealed class MasterTests : IAsyncLifetime
         await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.AwaitingAnswers, [], "s-1"));
 
         Assert.Equal(SwarmTaskStatus.Failed, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+    }
+
+    [Fact]
+    public async Task Cancelled_task_is_deleted_with_its_events_and_decisions_but_its_usage_stays()
+    {
+        var task = await AwaitingTaskAsync();
+        await ApplyAsync("w1", task.Id, 4, MessageTypes.TaskUsage, new TaskUsage(task.Id, "m1", "claude-haiku-5-5", 1000, 100, 10_000, 200));
+        await _control.CancelAsync(task.Id, Ct);
+        var other = await _tasks.CreateAsync("app", "Other", "", Ct);
+        Assert.NotEmpty(await _tasks.GetEventsAsync(task.Id, Ct));
+        Assert.NotEmpty(await _questions.ListAsync(task.Id, Ct));
+
+        Assert.Equal(ControlOutcome.Done, await _deletion.DeleteAsync(task.Id, Ct));
+
+        Assert.Null(await _tasks.GetAsync(task.Id, Ct));
+        Assert.NotNull(await _tasks.GetAsync(other.Id, Ct));
+        await using var connection = await _db.Database.OpenAsync(Ct);
+        foreach (var table in new[] { "task_events", "task_changes", "task_repositories", "task_questions" })
+        {
+            Assert.Equal(0, await connection.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM {table} WHERE task_id = @id", new { id = task.Id }));
+        }
+
+        Assert.Equal(1, await connection.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM message_usage WHERE task_id = @id", new { id = task.Id }));
+        var release = (await OutboxAsync()).Last();
+        Assert.Equal(MessageTypes.ReleaseTask, release.Envelope.Type);
+        Assert.Equal(Subjects.WorkerCommands("w1"), release.Subject);
+    }
+
+    [Fact]
+    public async Task Done_and_failed_tasks_can_be_deleted_and_an_unknown_one_is_not_found()
+    {
+        var failed = await RunningTaskAsync();
+        var done = await _tasks.CreateAsync("app", "Done", "", Ct);
+        await ApplyAsync("w1", failed.Id, 3, MessageTypes.TaskResult, new TaskResult(failed.Id, TaskOutcome.Failed, [], "s-1", Error: "Broke."));
+        await using (var connection = await _db.Database.OpenAsync(Ct))
+        {
+            await connection.ExecuteAsync("UPDATE tasks SET status = @done WHERE id = @id", new { done = SwarmTaskStatus.Done, id = done.Id });
+        }
+
+        Assert.Equal(ControlOutcome.Done, await _deletion.DeleteAsync(done.Id, Ct));
+        Assert.Equal(ControlOutcome.Done, await _deletion.DeleteAsync(failed.Id, Ct));
+        Assert.Equal(ControlOutcome.NotFound, await _deletion.DeleteAsync(failed.Id, Ct));
+        Assert.Empty(await _tasks.ListAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Task_that_has_not_finished_is_not_deleted()
+    {
+        var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
+        Assert.Equal(ControlOutcome.WrongState, await _deletion.DeleteAsync(task.Id, Ct));
+
+        await _scheduler.AssignQueuedAsync(Ct);
+        Assert.Equal(ControlOutcome.WrongState, await _deletion.DeleteAsync(task.Id, Ct));
+
+        await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.Started));
+        Assert.Equal(ControlOutcome.WrongState, await _deletion.DeleteAsync(task.Id, Ct));
+
+        await ApplyAsync("w1", task.Id, 2, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.AwaitingAnswers, [], "s-1", 2, Questions: Questions()));
+        Assert.Equal(ControlOutcome.WrongState, await _deletion.DeleteAsync(task.Id, Ct));
+
+        var inReview = await RunningTaskAsync();
+        await ApplyAsync("w1", inReview.Id, 3, MessageTypes.TaskResult, new TaskResult(inReview.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/x", "abc")], "s-1"));
+        Assert.Equal(ControlOutcome.WrongState, await _deletion.DeleteAsync(inReview.Id, Ct));
+
+        Assert.NotNull(await _tasks.GetAsync(task.Id, Ct));
+        Assert.NotNull(await _tasks.GetAsync(inReview.Id, Ct));
     }
 
     private static AgentQuestion[] Questions() =>

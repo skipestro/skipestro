@@ -2,6 +2,7 @@
 @inherits LivePage
 @inject TaskStore Store
 @inject TaskControl Control
+@inject TaskDeletion Deletion
 @inject TaskQuestions Questions
 @inject IDialogService Dialogs
 @inject NavigationManager Navigation
@@ -55,6 +56,10 @@ else
                 break;
             case SwarmTaskStatus.Failed or SwarmTaskStatus.Cancelled:
                 <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size20.ArrowClockwise())" OnClick="OpenRetryAsync">Start again</FluentButton>
+                <FluentButton IconStart="@(new Icons.Regular.Size20.Delete())" OnClick="DeleteAsync">Delete</FluentButton>
+                break;
+            case SwarmTaskStatus.Done:
+                <FluentButton IconStart="@(new Icons.Regular.Size20.Delete())" OnClick="DeleteAsync">Delete</FluentButton>
                 break;
         }
     </div>
@@ -199,6 +204,22 @@ else
         if (!answer.Cancelled)
         {
             await ControlAsync(Control.CancelAsync);
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        var fromIssue = _task?.IssueUrl is not null
+            ? " Its issue is not touched: while it is open and assigned to the master's user, it is imported as a new task."
+            : "";
+        var answer = await Dialogs.ShowConfirmationAsync(
+            "The task is deleted for good, with its events and decisions. The tokens it spent stay in the usage statistics." + fromIssue,
+            "Delete the task?",
+            "Delete the task",
+            "Keep it");
+        if (!answer.Cancelled && await Deletion.DeleteAsync(Id, CancellationToken.None) == ControlOutcome.Done)
+        {
+            Navigation.NavigateTo("ui/tasks");
         }
     }
 
