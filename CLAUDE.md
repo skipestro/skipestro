@@ -84,7 +84,9 @@ issue is closed; one closed unmerged → `Cancelled` + `ReleaseTask`, with what 
 changes-requested reviews → `ContinueTask` to the same worker's session, grouped by repository, or back to the queue
 with the reviews in the prompt if the worker was removed), and tell each issue of its task's state by comments.
 The state lives in SQLite only, no labels carry it; a failed or cancelled task is queued again by
-`TaskStore.RetryAsync` (`POST /tasks/{id}/retry`, a button in the web UI), never from the issue. Forge calls are
+`TaskStore.RetryAsync` (`POST /tasks/{id}/retry`, a button in the web UI), never from the issue; a note given
+with it goes into `tasks.pending_message`, which the scheduler appends to the next session's prompt as it stands
+(a review for a task whose worker is gone goes there too). Forge calls are
 outside transactions and repeatable; `tasks.issue_reported`, `task_changes.pr_number` and `task_changes.pr_body`
 record what is done. `ForgejoAdapter` is the only
 `ITaskSource`/`IForge`; `IForgeRegistry` maps catalog repositories to adapters.

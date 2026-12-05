@@ -423,6 +423,10 @@ public sealed class ForgeSynchronizer(
         logger.LogInformation("Task {TaskId} is {Status}.", task.TaskId, status);
     }
 
+    // Heads a review for a session that starts afresh, since the worker that held the task is gone.
+    internal const string ReviewForNewSession =
+        "An earlier attempt at this task was reviewed; its work is on the task branches. Address this review:\n\n";
+
     private async Task SendBackAsync(ReviewedTaskRow task, IReadOnlyList<RepositoryReview> requests, bool namesRepositories, CancellationToken cancellationToken)
     {
         var message = ReviewMessage(requests, namesRepositories);
@@ -437,7 +441,7 @@ public sealed class ForgeSynchronizer(
                         UPDATE tasks SET status = @queued, pending_message = @message, review_cursor = @cursor, updated_at = @now
                         WHERE id = @TaskId
                         """,
-                        new { queued = SwarmTaskStatus.Queued, message, cursor, now = Now(), task.TaskId },
+                        new { queued = SwarmTaskStatus.Queued, message = ReviewForNewSession + message, cursor, now = Now(), task.TaskId },
                         tx);
                     return;
                 }

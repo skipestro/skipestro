@@ -160,8 +160,8 @@ public sealed class Scheduler(
     private static string? Setting(string? model) => string.IsNullOrWhiteSpace(model) ? null : model.Trim();
 
     /// <summary>
-    /// The task's description, followed for a workspace task by what its working copy holds, and for
-    /// a task sent back by a review whose worker is gone by that review.
+    /// The task's description, followed for a workspace task by what its working copy holds, and by the
+    /// message left for its next session: a review whose worker is gone, or a person's note on a retry.
     /// </summary>
     private string Prompt(QueuedRow task, IReadOnlyList<TaskRepository> repositories)
     {
@@ -176,8 +176,7 @@ public sealed class Scheduler(
 
         if (task.PendingMessage is not null)
         {
-            prompt.Append("\n\nAn earlier attempt at this task was reviewed; its work is on the task branches. Address this review:\n\n")
-                .Append(task.PendingMessage);
+            prompt.Append("\n\n").Append(task.PendingMessage);
         }
 
         return prompt.ToString();

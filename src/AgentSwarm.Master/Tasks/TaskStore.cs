@@ -74,11 +74,16 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         return (await GetAsync(id, cancellationToken))!;
     }
 
+    // Heads a person's note on a retry in the new session's prompt.
+    internal const string RetryNote =
+        "A person started this task again. Work pushed by earlier attempts, if any, is on the task branches. Their note:\n\n";
+
     /// <summary>
-    /// Queues a failed or cancelled task again, as a new session on whichever worker takes it: what it
-    /// pushed before is forgotten, and its issue, if it has one, is told it is taken again.
+    /// Queues a failed or cancelled task again, as a new session on whichever worker takes it: the master
+    /// forgets what it pushed before (the new session starts from the task branches), and its issue, if it
+    /// has one, is told it is taken again. A <paramref name="note"/> goes to the new session with the task.
     /// </summary>
-    public async Task<RetryOutcome> RetryAsync(string id, CancellationToken cancellationToken)
+    public async Task<RetryOutcome> RetryAsync(string id, CancellationToken cancellationToken, string? note = null)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -86,12 +91,13 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
             """
             UPDATE tasks
             SET status = @queued, worker_id = NULL, session_id = NULL, error = NULL, review_cursor = 0,
-                pending_message = NULL, issue_reported = NULL, updated_at = @now
+                pending_message = @message, issue_reported = NULL, updated_at = @now
             WHERE id = @id AND status IN (@failed, @cancelled)
             """,
             new
             {
                 id,
+                message = string.IsNullOrWhiteSpace(note) ? null : RetryNote + note.Trim(),
                 queued = SwarmTaskStatus.Queued,
                 failed = SwarmTaskStatus.Failed,
                 cancelled = SwarmTaskStatus.Cancelled,

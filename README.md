@@ -91,7 +91,9 @@ a review is worked in, and why the task failed or was cancelled. The pull reques
 merging it closes the issue and ends the task. A review that requests changes sends its comments to the same agent session, which pushes to the
 same pull request; closing the pull request without merging cancels the task. A failed or cancelled task is
 started again from the master, with the button on its page or `curl -X POST http://localhost:5080/tasks/<id>/retry`,
-as a new session; the issue stays assigned throughout. Issues are polled every minute and pull requests every two
+as a new session that starts from what earlier attempts pushed; a note typed next to the button (or
+`-H 'Content-Type: application/json' -d '{"message":"..."}'`) is added to that session's prompt. The issue stays
+assigned throughout. Issues are polled every minute and pull requests every two
 minutes (`Master:IssuePollInterval`, `Master:PullRequestPollInterval`).
 
 The agent's commits are by the bot: its full name (its login if it has none) with the worker's id added, such as
@@ -130,7 +132,7 @@ curl http://localhost:5080/tasks/<task id>
 ```
 
 A task goes `Queued` → `Assigned` → `Running` → `InReview` → `Done` (or `Failed`, `Cancelled`, from which
-`POST /tasks/<task id>/retry` queues it again); the details include the repositories
+`POST /tasks/<task id>/retry` queues it again, with an optional `{"message": "..."}` for the agent); the details include the repositories
 of its working copy, the pushed branch and commit per repository, the model (null for the default), the session id,
 turns, tokens, cost and the recorded events. `model` is optional, as for issues.
 

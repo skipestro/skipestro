@@ -21,6 +21,10 @@ else
             <text> · </text><button type="button" @onclick="RetryAsync">Start again</button>
         }
     </p>
+    @if (_task.Status is SwarmTaskStatus.Failed or SwarmTaskStatus.Cancelled)
+    {
+        <p><textarea class="retry-note" rows="3" placeholder="A note for the agent when it starts again (optional)" @bind="_retryNote"></textarea></p>
+    }
 
     @if (_task.Error is not null)
     {
@@ -112,6 +116,7 @@ else
     private IReadOnlyList<TaskChangeView> _changes = [];
     private IReadOnlyList<TaskEventView> _events = [];
     private bool _loaded;
+    private string _retryNote = "";
 
     [Parameter]
     public string Id { get; set; } = "";
@@ -131,7 +136,8 @@ else
 
     private async Task RetryAsync()
     {
-        await Store.RetryAsync(Id, CancellationToken.None);
+        await Store.RetryAsync(Id, CancellationToken.None, _retryNote);
+        _retryNote = "";
         await LoadAsync(CancellationToken.None);
     }
 }

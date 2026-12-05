@@ -163,8 +163,26 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         Assert.Equal(SwarmTaskStatus.Assigned, view.Status);
         Assert.Equal("w2", view.WorkerId);
         var assign = (await CommandsAsync(MessageTypes.AssignTask))[^1].Envelope.PayloadAs<AssignTask>();
+        Assert.StartsWith($"{task.Description}\n\n{ForgeSynchronizer.ReviewForNewSession}", assign.Description, StringComparison.Ordinal);
         Assert.Contains("Rename it.", assign.Description, StringComparison.Ordinal);
         Assert.Null(assign.ResumeSessionId);
+    }
+
+    [Fact]
+    public async Task Note_given_on_a_retry_goes_to_the_next_session_only()
+    {
+        var task = await AssignedFromIssueAsync();
+        await ResultAsync(task.Id, 1, new TaskResult(task.Id, TaskOutcome.Failed, [], Error: "boom"));
+
+        Assert.Equal(RetryOutcome.Queued, await _tasks.RetryAsync(task.Id, Ct, "  Run the integration tests too.  "));
+        await _scheduler.AssignQueuedAsync(Ct);
+        var noted = (await CommandsAsync(MessageTypes.AssignTask))[^1].Envelope.PayloadAs<AssignTask>();
+        Assert.Equal($"{task.Description}\n\n{TaskStore.RetryNote}Run the integration tests too.", noted.Description);
+
+        await ResultAsync(task.Id, 2, new TaskResult(task.Id, TaskOutcome.Failed, [], Error: "boom"));
+        Assert.Equal(RetryOutcome.Queued, await _tasks.RetryAsync(task.Id, Ct, " "));
+        await _scheduler.AssignQueuedAsync(Ct);
+        Assert.Equal(task.Description, (await CommandsAsync(MessageTypes.AssignTask))[^1].Envelope.PayloadAs<AssignTask>().Description);
     }
 
     [Fact]
