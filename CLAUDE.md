@@ -46,10 +46,13 @@ to NATS directly from business code, and never ack before the commit.
 consumer per worker) carries master→worker commands; stream `EVENTS` (`swarm.evt.<workerId>.<taskId>`) carries
 worker→master events to the `master` consumer. Registration is a core NATS request on `swarm.master.register`.
 Subject tokens must match `Subjects.IsValidToken`. The correlation id of task messages is the task id.
+Nothing has been released yet, so messages and contracts change freely without raising `Protocol.Version`: master and
+workers are always built and installed together.
 
 **Master flow.** `POST /tasks` → `Queued`; `TaskTargets` works out the task's working copy from the catalog (a
 repository alone, or a workspace's root with members, defaults and test dependencies) into `task_repositories`.
-`Scheduler` (on a timer) picks a registered worker that serves every one of those repositories and has a free slot,
+`Scheduler` (on a timer) picks a registered worker that serves every one of those repositories, has a free slot
+and reported a way to sign in to Claude (`RegisterRequest.AgentAuth`, worked out by the worker's `AgentCredentials`),
 sets `Assigned` and enqueues `AssignTask` (with the workspace layout appended to the prompt) in one transaction.
 `CatalogValidator` stops the master from starting with a catalog whose workspaces point at nothing. `WorkerEventApplier`
 applies `TaskProgress` / `TaskResult` (ignoring events from a worker that does not own the task) and moves the task

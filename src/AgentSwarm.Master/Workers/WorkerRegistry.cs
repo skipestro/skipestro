@@ -30,12 +30,13 @@ public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timePro
         await using var connection = await database.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
-            INSERT INTO workers (id, protocol_version, slots, repositories, registered_at)
-            VALUES (@WorkerId, @ProtocolVersion, @Slots, @repositories, @now)
+            INSERT INTO workers (id, protocol_version, slots, repositories, agent_auth, registered_at)
+            VALUES (@WorkerId, @ProtocolVersion, @Slots, @repositories, @agentAuth, @now)
             ON CONFLICT (id) DO UPDATE SET
                 protocol_version = excluded.protocol_version,
                 slots = excluded.slots,
-                repositories = excluded.repositories
+                repositories = excluded.repositories,
+                agent_auth = excluded.agent_auth
             """,
             new
             {
@@ -43,6 +44,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timePro
                 request.ProtocolVersion,
                 request.Slots,
                 repositories = JsonSerializer.Serialize(request.Repositories),
+                agentAuth = request.AgentAuth.ToString(),
                 now = timeProvider.GetUtcNow().ToString("O"),
             });
 
@@ -76,17 +78,18 @@ public sealed class WorkerRegistry(SqliteDatabase database, TimeProvider timePro
     public async Task<IReadOnlyList<WorkerView>> ListAsync(CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
-        var rows = await connection.QueryAsync<(string Id, long Slots, string Repositories, string RegisteredAt)>(
-            "SELECT id, slots, repositories, registered_at FROM workers ORDER BY id");
+        var rows = await connection.QueryAsync<(string Id, long Slots, string Repositories, string AgentAuth, string RegisteredAt)>(
+            "SELECT id, slots, repositories, agent_auth, registered_at FROM workers ORDER BY id");
         return rows
             .Select(r => new WorkerView(
                 r.Id,
                 (int)r.Slots,
                 JsonSerializer.Deserialize<List<string>>(r.Repositories) ?? [],
+                Enum.TryParse<AgentAuth>(r.AgentAuth, out var auth) ? auth : AgentAuth.None,
                 DateTimeOffset.Parse(r.RegisteredAt, System.Globalization.CultureInfo.InvariantCulture)))
             .ToList();
     }
 }
 
-/// <summary>A registered worker.</summary>
-public sealed record WorkerView(string Id, int Slots, IReadOnlyList<string> Repositories, DateTimeOffset RegisteredAt);
+/// <summary>A registered worker; one whose agent has no way to sign in to Claude is given no tasks.</summary>
+public sealed record WorkerView(string Id, int Slots, IReadOnlyList<string> Repositories, AgentAuth AgentAuth, DateTimeOffset RegisteredAt);

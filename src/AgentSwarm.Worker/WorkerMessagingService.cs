@@ -1,6 +1,7 @@
 using AgentSwarm.Contracts;
 using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Nats;
+using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Execution;
 using Microsoft.Extensions.Options;
 using NATS.Client.Core;
@@ -17,6 +18,7 @@ public sealed class WorkerMessagingService(
     InboxProcessor inboxProcessor,
     WorkerCommandApplier commandApplier,
     IOptions<WorkerOptions> options,
+    IOptions<SidecarOptions> sidecar,
     TimeProvider timeProvider,
     ILogger<WorkerMessagingService> logger) : BackgroundService
 {
@@ -36,7 +38,23 @@ public sealed class WorkerMessagingService(
 
     private async Task RegisterAsync(WorkerOptions settings, CancellationToken stoppingToken)
     {
-        var request = new RegisterRequest(settings.Id, Protocol.Version, settings.Slots, settings.Repositories.Keys.ToList());
+        var auth = AgentCredentials.Detect(sidecar.Value, Environment.GetEnvironmentVariable, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        if (auth == AgentAuth.None)
+        {
+            logger.LogWarning(
+                "No Claude credentials: set {ApiKey} or {Token} in Sidecar:Environment and restart the worker. The master gives it no tasks until then.",
+                AgentCredentials.ApiKeyVariable,
+                AgentCredentials.TokenVariable);
+        }
+        else if (AgentCredentials.HasKeyAndToken(sidecar.Value, Environment.GetEnvironmentVariable))
+        {
+            logger.LogWarning(
+                "Both {ApiKey} and {Token} are set; the agent signs in with the API key. Remove the one not meant.",
+                AgentCredentials.ApiKeyVariable,
+                AgentCredentials.TokenVariable);
+        }
+
+        var request = new RegisterRequest(settings.Id, Protocol.Version, settings.Slots, settings.Repositories.Keys.ToList(), auth);
         while (true)
         {
             try
@@ -54,7 +72,7 @@ public sealed class WorkerMessagingService(
                     throw new InvalidOperationException($"The master refused worker {settings.Id}: {result.Reason}");
                 }
 
-                logger.LogInformation("Registered with the master as {WorkerId}.", settings.Id);
+                logger.LogInformation("Registered with the master as {WorkerId}; Claude sign-in: {Auth}.", settings.Id, auth);
                 return;
             }
             catch (NatsException ex)

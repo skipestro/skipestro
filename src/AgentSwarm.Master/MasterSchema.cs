@@ -109,5 +109,11 @@ internal static class MasterSchema
                 WHEN '' THEN CASE status WHEN 'Done' THEN 'done' WHEN 'Cancelled' THEN 'cancelled' END
                 ELSE issue_reported END;
             """),
+        new(
+            16,
+            "how workers sign in to Claude",
+            """
+            ALTER TABLE workers ADD COLUMN agent_auth TEXT NOT NULL DEFAULT 'None';
+            """),
     ];
 }

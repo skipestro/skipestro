@@ -10,7 +10,8 @@ using Microsoft.Extensions.Options;
 namespace AgentSwarm.Master.Scheduling;
 
 /// <summary>
-/// Gives queued tasks to registered workers that serve every repository of the task and have a free slot.
+/// Gives queued tasks to registered workers that serve every repository of the task and have a free slot;
+/// a worker whose agent cannot sign in to Claude gets none.
 /// The status change and the AssignTask command are written in one transaction.
 /// </summary>
 public sealed class Scheduler(
@@ -32,9 +33,10 @@ public sealed class Scheduler(
                    w.slots - (SELECT COUNT(*) FROM tasks t
                               WHERE t.worker_id = w.id AND t.status IN @holding) AS FreeSlots
             FROM workers w
+            WHERE w.agent_auth <> @noAuth
             ORDER BY w.registered_at
             """,
-            new { holding = SwarmTaskStatus.HoldingSlot },
+            new { holding = SwarmTaskStatus.HoldingSlot, noAuth = nameof(AgentAuth.None) },
             transaction)).ToList();
 
         var queued = await connection.QueryAsync<QueuedRow>(

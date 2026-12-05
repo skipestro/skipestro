@@ -28,7 +28,10 @@ hooks.
 - Docker (for the local NATS server and the tests that need one)
 - [uv](https://docs.astral.sh/uv/) and Python 3.11 or later, for the sidecar
 - Git
-- An Anthropic API key in `ANTHROPIC_API_KEY`, for real agent runs
+- For real agent runs, a way for the agent to sign in to Claude: an API key in `ANTHROPIC_API_KEY`, a subscription
+  token from `claude setup-token` in `CLAUDE_CODE_OAUTH_TOKEN`, or `claude` signed in to a subscription as the user
+  the worker runs as. The worker tells the master which one it found when it registers; one that has none is
+  listed on the workers page and given no tasks. An API key wins over a token, which wins over a stored sign-in.
 
 ## Running locally
 
@@ -195,6 +198,8 @@ PowerShell 7 as administrator, with the master installed and running:
 ```powershell
 pwsh deploy/publish.ps1                                          # if not built yet; builds the sidecar's sources too
 pwsh deploy/install-worker.ps1 -AnthropicApiKey "<Claude API key>"
+# or, to work on a Claude subscription: make a token with `claude setup-token`, valid for a year, and
+pwsh deploy/install-worker.ps1 -ClaudeOAuthToken "<subscription token>"
 ```
 
 The installer:
@@ -205,7 +210,7 @@ The installer:
    environment of its own, prepared by uv from the sidecar's lock file.
 3. Creates the machine's SSH key in `C:\ProgramData\AgentSwarm\Worker\ssh` and prints its public half.
 4. Writes the settings to `C:\ProgramData\AgentSwarm\Worker\appsettings.json`: the worker's id (the computer's
-   name, or `-WorkerId`), the paths, the key, the sidecar and the API key.
+   name, or `-WorkerId`), the paths, the key, the sidecar and the API key or subscription token.
 5. Starts the service and waits until the worker shows up in the master's `GET /workers`.
 
 The service runs as the virtual account `NT SERVICE\AgentSwarm-Worker`, without administrator rights; the agent and
@@ -219,8 +224,8 @@ Then:
 - List the catalog repositories the worker serves under `Worker:Repositories` in its settings, each as `{}` to use the
   machine's key, and restart it with `Restart-Service AgentSwarm-Worker`.
 
-Running the installer again upgrades the programs and keeps the data, the key and the settings; `-AnthropicApiKey`
-replaces the key in the settings. `-Uninstall` removes the service and the programs; `-Uninstall -RemoveData`
+Running the installer again upgrades the programs and keeps the data, the key and the settings; `-AnthropicApiKey` or
+`-ClaudeOAuthToken` replaces whichever of the two the settings held. `-Uninstall` removes the service and the programs; `-Uninstall -RemoveData`
 removes the data, the key and the settings too. The working copies, the cached clones and the hooks' logs are under
 `C:\ProgramData\AgentSwarm\Worker\workspaces`; the worker logs to the Application event log.
 

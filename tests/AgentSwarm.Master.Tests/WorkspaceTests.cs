@@ -108,8 +108,8 @@ public sealed class WorkspaceTests : IAsyncLifetime
     [Fact]
     public async Task Workspace_task_goes_to_a_worker_serving_all_its_repositories_with_the_layout_in_the_prompt()
     {
-        await _registry.RegisterAsync(new RegisterRequest("partial", Protocol.Version, 1, ["root", "backend"]), Ct);
-        await _registry.RegisterAsync(new RegisterRequest("full", Protocol.Version, 1, ["root", "backend", "frontend", "deploy"]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("partial", Protocol.Version, 1, ["root", "backend"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("full", Protocol.Version, 1, ["root", "backend", "frontend", "deploy"], AgentAuth.ApiKey), Ct);
         var task = await _tasks.CreateAsync("root", "Add a page", "Show the orders.", Ct, TaskTargets.Resolve(_options, "root").Target);
 
         Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));

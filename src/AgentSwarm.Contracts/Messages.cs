@@ -5,7 +5,24 @@ public sealed record RegisterRequest(
     string WorkerId,
     int ProtocolVersion,
     int Slots,
-    IReadOnlyList<string> Repositories);
+    IReadOnlyList<string> Repositories,
+    AgentAuth AgentAuth);
+
+/// <summary>How a worker's agent signs in to Claude, as far as the worker can tell from its settings.</summary>
+public enum AgentAuth
+{
+    /// <summary>No credentials found: the worker cannot run a session, so it is given no tasks.</summary>
+    None,
+
+    /// <summary>An API key, <c>ANTHROPIC_API_KEY</c>.</summary>
+    ApiKey,
+
+    /// <summary>A subscription's long-lived token from <c>claude setup-token</c>, <c>CLAUDE_CODE_OAUTH_TOKEN</c>.</summary>
+    SubscriptionToken,
+
+    /// <summary>A subscription signed in by <c>claude</c> itself, kept in its credentials file.</summary>
+    SubscriptionLogin,
+}
 
 /// <summary>The master's reply to <see cref="RegisterRequest"/>.</summary>
 public sealed record RegisterReply(bool Accepted, string? Reason = null);

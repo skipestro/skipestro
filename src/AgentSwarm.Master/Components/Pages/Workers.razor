@@ -17,7 +17,7 @@ else if (_workers.Count == 0)
 else
 {
     <table>
-        <thead><tr><th>Worker</th><th class="number">Slots</th><th>Repositories</th><th>Registered</th></tr></thead>
+        <thead><tr><th>Worker</th><th class="number">Slots</th><th>Repositories</th><th>Claude</th><th>Registered</th></tr></thead>
         <tbody>
             @foreach (var worker in _workers)
             {
@@ -25,6 +25,7 @@ else
                     <td>@worker.Id</td>
                     <td class="number">@worker.Slots</td>
                     <td>@string.Join(", ", worker.Repositories)</td>
+                    <td class="@(worker.AgentAuth == AgentAuth.None ? "error" : null)">@Format.AgentAuth(worker.AgentAuth)</td>
                     <td>@Format.Time(worker.RegisteredAt)</td>
                 </tr>
             }

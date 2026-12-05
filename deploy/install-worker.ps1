@@ -16,8 +16,8 @@
     What goes where:
       <InstallRoot>\Worker                 the worker, replaced on every upgrade
       <InstallRoot>\Sidecar                the sidecar, its Python and its environment
-      <DataRoot>\Worker\appsettings.json   the worker's settings: its repositories, the Claude API key;
-                                           readable only by the service and administrators
+      <DataRoot>\Worker\appsettings.json   the worker's settings: its repositories, the Claude API key or
+                                           subscription token; readable only by the service and administrators
       <DataRoot>\Worker\ssh                the machine's SSH key, as readable as the settings
       <DataRoot>\Worker\data               the worker's database
       <DataRoot>\Worker\workspaces         cached clones, the tasks' working copies, the hooks' logs
@@ -25,9 +25,18 @@
     The worker runs as the virtual account NT SERVICE\AgentSwarm-Worker, without administrator rights: the
     agent and the repository hooks run commands as that account.
 
+    The agent signs in to Claude with an API key (-AnthropicApiKey) or with a subscription's long-lived token
+    (-ClaudeOAuthToken, made by `claude setup-token` on any machine where claude is signed in). Either one
+    replaces whichever the settings held; without both the settings keep what they have. A worker with
+    neither registers all the same, and the master gives it no tasks.
+
 .EXAMPLE
     pwsh deploy/publish.ps1
     pwsh deploy/install-worker.ps1 -AnthropicApiKey sk-ant-...
+
+.EXAMPLE
+    claude setup-token
+    pwsh deploy/install-worker.ps1 -ClaudeOAuthToken sk-ant-oat01-...
 #>
 [CmdletBinding()]
 param(
@@ -47,8 +56,11 @@ param(
     # The master's address; the installer waits until the worker appears in its list of workers there.
     [string]$MasterUrl = 'http://localhost:5080',
 
-    # The Claude API key the agent works with; written into the settings, replacing the one there.
+    # The Claude API key the agent works with; written into the settings in place of a key or token there.
     [string]$AnthropicApiKey,
+
+    # A Claude subscription token from `claude setup-token`; written into the settings in place of a key or token there.
+    [string]$ClaudeOAuthToken,
 
     [switch]$Uninstall,
 
@@ -67,6 +79,10 @@ $settings = Join-Path $workerData 'appsettings.json'
 $sshFolder = Join-Path $workerData 'ssh'
 $sshKey = Join-Path $sshFolder 'id_ed25519'
 $eventSource = 'AgentSwarm.Worker'
+
+if ($AnthropicApiKey -and $ClaudeOAuthToken) {
+    throw 'Give either -AnthropicApiKey or -ClaudeOAuthToken: the agent signs in one way.'
+}
 
 if ($Uninstall) {
     Remove-NodeService $service
@@ -179,7 +195,7 @@ foreach ($file in @($sshKey, "$sshKey.pub")) {
     Invoke-Icacls $file /setowner '*S-1-5-32-544'
 }
 
-# The settings: written once with what this machine has; the API key replaced whenever one is given.
+# The settings: written once with what this machine has; the Claude credentials replaced whenever some are given.
 if (Test-Path $settings) {
     $values = Get-Content $settings -Raw | ConvertFrom-Json -AsHashtable
 }
@@ -204,10 +220,15 @@ else {
     Write-Host "Writing the settings to fill in: $settings"
 }
 
-if ($AnthropicApiKey) {
-    if (-not $values.ContainsKey('Sidecar')) { $values.Sidecar = @{} }
-    if (-not $values.Sidecar.ContainsKey('Environment')) { $values.Sidecar.Environment = @{} }
-    $values.Sidecar.Environment.ANTHROPIC_API_KEY = $AnthropicApiKey
+if (-not $values.ContainsKey('Sidecar')) { $values.Sidecar = @{} }
+if (-not $values.Sidecar.ContainsKey('Environment')) { $values.Sidecar.Environment = @{} }
+$environment = $values.Sidecar.Environment
+if ($AnthropicApiKey -or $ClaudeOAuthToken) {
+    # An API key wins over a token, so one left behind would keep the new one from being used.
+    $environment.Remove('ANTHROPIC_API_KEY')
+    $environment.Remove('CLAUDE_CODE_OAUTH_TOKEN')
+    if ($AnthropicApiKey) { $environment.ANTHROPIC_API_KEY = $AnthropicApiKey }
+    if ($ClaudeOAuthToken) { $environment.CLAUDE_CODE_OAUTH_TOKEN = $ClaudeOAuthToken }
 }
 
 $values | ConvertTo-Json -Depth 10 | Set-Content -Path $settings -Encoding utf8NoBOM
@@ -225,6 +246,8 @@ Wait-Until { @(Invoke-RestMethod -Uri "$MasterUrl/workers" -TimeoutSec 5) | Wher
 Write-Host "The worker '$id' is running and registered with the master (settings: $settings)."
 Write-Host "Add its public SSH key to the forge account it pushes as:"
 Get-Content "$sshKey.pub" | Write-Host
-if (-not $values.Sidecar.Environment.ANTHROPIC_API_KEY) {
-    Write-Host 'No Claude API key is set yet: run again with -AnthropicApiKey, or set Sidecar:Environment:ANTHROPIC_API_KEY in the settings.'
+if (-not $environment.ANTHROPIC_API_KEY -and -not $environment.CLAUDE_CODE_OAUTH_TOKEN) {
+    Write-Host 'The agent has no way to sign in to Claude yet, so the master gives the worker no tasks: run again with'
+    Write-Host '-AnthropicApiKey or -ClaudeOAuthToken, or set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN under Sidecar:Environment'
+    Write-Host 'in the settings and restart the service.'
 }

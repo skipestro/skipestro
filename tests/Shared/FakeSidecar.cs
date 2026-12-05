@@ -20,5 +20,8 @@ internal static class FakeSidecar
         ["Sidecar:Arguments:0"] = Path.Combine(AppContext.BaseDirectory, "AgentSwarm.FakeSidecar.dll"),
         ["Sidecar:AllowedTools:0"] = "Read",
         ["Sidecar:CancelGracePeriod"] = "00:00:05",
+
+        // The fake needs no credentials, but a worker without any is given no tasks.
+        ["Sidecar:Environment:ANTHROPIC_API_KEY"] = "fake-key",
     };
 }
