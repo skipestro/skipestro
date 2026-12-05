@@ -36,8 +36,10 @@ public sealed class WorkerCommandApplier(TimeProvider timeProvider, ILogger<Work
 
     private async Task AssignAsync(AssignTask assign, IDbTransaction transaction)
     {
-        // A task assigned again after it finished here (re-planned back to this worker) starts over;
-        // one that is still pending or running keeps going.
+        // A task assigned again after it finished here (re-planned back to this worker, or started again
+        // after a failure) starts over, even while its working copy is being released: the executor
+        // releases before it picks pending tasks up, so the task then gets a fresh one. A task that is
+        // still pending or running keeps going.
         var stored = await transaction.Connection!.ExecuteAsync(
             """
             INSERT INTO local_tasks (task_id, repositories, title, description, status, session_id, model, created_at, updated_at)
@@ -46,7 +48,7 @@ public sealed class WorkerCommandApplier(TimeProvider timeProvider, ILogger<Work
                 repositories = excluded.repositories, title = excluded.title, description = excluded.description,
                 status = excluded.status, session_id = excluded.session_id, model = excluded.model, next_message = NULL,
                 updated_at = excluded.updated_at
-            WHERE local_tasks.status = @finished
+            WHERE local_tasks.status IN (@finished, @releasing)
             """,
             new
             {
@@ -58,6 +60,7 @@ public sealed class WorkerCommandApplier(TimeProvider timeProvider, ILogger<Work
                 assign.Model,
                 pending = LocalTaskStatus.Pending,
                 finished = LocalTaskStatus.Finished,
+                releasing = LocalTaskStatus.Releasing,
                 now = Now(),
             },
             transaction);

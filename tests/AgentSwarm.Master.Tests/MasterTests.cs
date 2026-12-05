@@ -37,7 +37,7 @@ public sealed class MasterTests : IAsyncLifetime
         });
         _scheduler = new Scheduler(_db.Database, outbox, options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
-        _events = new WorkerEventApplier(TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
+        _events = new WorkerEventApplier(outbox, TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
     }
 
     public async ValueTask DisposeAsync() => await _db.DisposeAsync();
@@ -188,6 +188,30 @@ public sealed class MasterTests : IAsyncLifetime
         var view = (await _tasks.GetAsync(task.Id, Ct))!;
         Assert.Equal(SwarmTaskStatus.Failed, view.Status);
         Assert.Equal("boom", view.Error);
+    }
+
+    [Theory]
+    [InlineData(TaskOutcome.Failed)]
+    [InlineData(TaskOutcome.Cancelled)]
+    public async Task Task_that_ends_without_review_has_its_working_copy_released(TaskOutcome outcome)
+    {
+        var task = await AssignedTaskAsync();
+
+        await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskResult, new TaskResult(task.Id, outcome, Error: "boom"));
+
+        var release = (await OutboxAsync()).Single(c => c.Envelope.Type == MessageTypes.ReleaseTask);
+        Assert.Equal(Subjects.WorkerCommands("w1"), release.Subject);
+        Assert.Equal(task.Id, release.Envelope.PayloadAs<ReleaseTask>().TaskId);
+    }
+
+    [Fact]
+    public async Task Task_in_review_keeps_its_working_copy()
+    {
+        var task = await AssignedTaskAsync();
+
+        await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/x", "abc123")]));
+
+        Assert.DoesNotContain(await OutboxAsync(), c => c.Envelope.Type == MessageTypes.ReleaseTask);
     }
 
     [Fact]

@@ -54,7 +54,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         _registry = new WorkerRegistry(_db.Database, TimeProvider.System);
         _scheduler = new Scheduler(_db.Database, outbox, options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
-        _events = new WorkerEventApplier(TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
+        _events = new WorkerEventApplier(outbox, TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
         _sync = new ForgeSynchronizer(
             _db.Database,
             outbox,

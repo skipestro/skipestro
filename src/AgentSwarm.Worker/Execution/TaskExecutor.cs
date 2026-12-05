@@ -164,7 +164,7 @@ public sealed class TaskExecutor(
         }
 
         logger.LogInformation("Task {TaskId} left uncommitted changes in {Repositories}; asking the agent to commit.", task.TaskId, dirty);
-        var run = await RunSessionAsync(task, CommitRequest(dirty), workingDirectory, sessionId, cancellationToken);
+        var run = await RunSessionAsync(task, CommitRequest(dirty.Select(r => FolderOf(task, r)).ToList()), workingDirectory, sessionId, cancellationToken);
         usage.Add(run.Final);
         var (outcome, error) = OutcomeOf(run.Final);
         if (outcome != TaskOutcome.Succeeded)
@@ -241,9 +241,22 @@ public sealed class TaskExecutor(
             .Select(p => p[prefix.Length..]);
     }
 
-    internal static string CommitRequest(IReadOnlyList<string> repositories) =>
-        $"These repositories have uncommitted changes: {string.Join(", ", repositories)}. " +
-        "Commit them, following each repository's own commit conventions.";
+    /// <summary>
+    /// The turn that asks for the commits a session left out. It names the folders inside the working
+    /// copy rather than the repositories alone, which an agent once went looking for elsewhere on the
+    /// machine, and keeps it inside the working copy.
+    /// </summary>
+    internal static string CommitRequest(IReadOnlyList<string> folders) =>
+        $"Your changes are not all committed: these folders of your working copy have uncommitted changes: {string.Join(", ", folders.Select(f => $"`{f}`"))}. " +
+        "Commit them there, following each repository's own commit conventions. Stay inside the current working directory: " +
+        "other folders on this machine, such as the working copies of other tasks or the repository caches, are not part of this task, " +
+        "so do not look into or change them.";
+
+    /// <summary>A repository's folder inside the task's working copy, as the agent sees it: <c>./</c> for the root.</summary>
+    private static string FolderOf(LocalTask task, string repository) =>
+        task.Repositories.FirstOrDefault(r => r.Name == repository) is { Path.Length: > 0 } member
+            ? member.Path.Replace('\\', '/').TrimEnd('/') + "/"
+            : "./";
 
     private async Task ReleaseFinishedAsync(CancellationToken cancellationToken)
     {

@@ -56,7 +56,8 @@ and reported a way to sign in to Claude (`RegisterRequest.AgentAuth`, worked out
 sets `Assigned` and enqueues `AssignTask` (with the workspace layout appended to the prompt) in one transaction.
 `CatalogValidator` stops the master from starting with a catalog whose workspaces point at nothing. `WorkerEventApplier`
 applies `TaskProgress` / `TaskResult` (ignoring events from a worker that does not own the task) and moves the task
-to `Running`, then `InReview` / `Failed` / `Cancelled`.
+to `Running`, then `InReview` / `Failed` / `Cancelled`; a failed or cancelled result also sends `ReleaseTask`, so
+the worker drops that working copy and a retry starts afresh.
 
 **Worker flow.** `WorkerCommandApplier` stores an assigned task in `local_tasks` (`Pending`). `TaskExecutor` picks
 pending tasks up to `Slots`, builds the working copy (`GitWorkspaceManager`: one bare clone per repository under

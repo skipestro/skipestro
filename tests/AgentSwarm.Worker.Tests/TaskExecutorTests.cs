@@ -59,7 +59,8 @@ public sealed class TaskExecutorTests : IDisposable
         Assert.Equal(2, runtime.Requests.Count);
         Assert.All(runtime.Requests, r => Assert.Equal("haiku", r.Model));
         Assert.Equal("s-1", runtime.Requests[1].ResumeSessionId);
-        Assert.Equal(TaskExecutor.CommitRequest(["app"]), runtime.Requests[1].Prompt);
+        Assert.Equal(TaskExecutor.CommitRequest(["./"]), runtime.Requests[1].Prompt);
+        Assert.Contains("`./`", runtime.Requests[1].Prompt, StringComparison.Ordinal);
         var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
         Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
         Assert.Single(result.Changes!);

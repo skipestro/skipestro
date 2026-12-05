@@ -2,14 +2,17 @@ using System.Data;
 using System.Globalization;
 using AgentSwarm.Contracts;
 using AgentSwarm.Master.Tasks;
+using AgentSwarm.Messaging;
 using Dapper;
 
 namespace AgentSwarm.Master.Events;
 
 /// <summary>
-/// Applies events from workers to the master's task state. Runs inside the inbox transaction.
+/// Applies events from workers to the master's task state. Runs inside the inbox transaction. A task
+/// that failed or was cancelled on its worker gets its working copy released there, so that nothing of
+/// it lingers on the machine and a retry starts from a clean one.
 /// </summary>
-public sealed class WorkerEventApplier(TimeProvider timeProvider, ILogger<WorkerEventApplier> logger)
+public sealed class WorkerEventApplier(Outbox outbox, TimeProvider timeProvider, ILogger<WorkerEventApplier> logger)
 {
     /// <summary>Longest summary stored per event; agent messages can be long.</summary>
     public const int MaxSummaryLength = 2000;
@@ -125,6 +128,11 @@ public sealed class WorkerEventApplier(TimeProvider timeProvider, ILogger<Worker
                 id = envelope.CorrelationId,
             },
             transaction);
+
+        if (status is SwarmTaskStatus.Failed or SwarmTaskStatus.Cancelled)
+        {
+            await outbox.EnqueueAsync(transaction, Subjects.WorkerCommands(envelope.Sender), MessageTypes.ReleaseTask, envelope.CorrelationId, new ReleaseTask(envelope.CorrelationId));
+        }
     }
 
     // Cost is stored as text to keep the decimal exact, so it is summed here rather than in SQL.
