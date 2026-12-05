@@ -2,7 +2,7 @@
 
 /* Layout. Colours come from the Fluent theme's tokens, so the light and the dark theme both apply. */
 .app-header { display: flex; align-items: center; gap: 1.5rem; padding: 0 1rem; }
-.app-version { font-size: var(--fontSizeBase200); }
+.app-version { font-size: var(--fontSizeBase200); color: inherit; opacity: 0.85; }
 .app-name { font-size: var(--fontSizeBase500); font-weight: var(--fontWeightSemibold); color: inherit; text-decoration: none; }
 .swarm-summary { display: flex; align-items: center; gap: 1rem; font-size: var(--fontSizeBase200); white-space: nowrap; }
 @media (max-width: 900px) {
