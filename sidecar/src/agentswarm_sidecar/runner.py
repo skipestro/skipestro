@@ -35,9 +35,15 @@ def build_options(request: StartRequest) -> ClaudeAgentOptions:
 async def run_session(request: StartRequest, emit: Emit, query_fn: QueryFn = query) -> None:
     """Streams the session's events to ``emit``; ends with ``result`` or ``error``."""
     got_result = False
+    last_usage: Event | None = None
     try:
         async for message in query_fn(prompt=request.prompt, options=build_options(request)):
             for event in translate(message):
+                if event["type"] == "usage":
+                    # The messages of one response repeat its usage; one copy is enough.
+                    if event == last_usage:
+                        continue
+                    last_usage = event
                 got_result = got_result or event["type"] == "result"
                 emit(event)
     except Exception as exc:  # noqa: BLE001 - every failure is reported to the worker

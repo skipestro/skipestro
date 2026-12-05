@@ -3,6 +3,7 @@ using AgentSwarm.Master.Events;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Scheduling;
 using AgentSwarm.Master.Tasks;
+using AgentSwarm.Master.Usage;
 using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging;
 using System.Text.Json.Serialization;
@@ -67,6 +68,7 @@ public static class MasterApp
         builder.Services.AddSingleton<TaskAttention>();
         builder.Services.AddSingleton<Scheduler>();
         builder.Services.AddSingleton<WorkerEventApplier>();
+        builder.Services.AddSingleton<UsagePricing>();
         builder.Services.AddSingleton<WorkerRegistry>();
         builder.Services.AddHostedService<MasterMessagingService>();
         builder.Services.AddHostedService<SchedulerService>();

@@ -3,6 +3,7 @@ using AgentSwarm.Master.Events;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Scheduling;
 using AgentSwarm.Master.Tasks;
+using AgentSwarm.Master.Usage;
 using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Tests;
@@ -55,7 +56,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         var forges = new FakeForges([.. _forges.Select(f => new ForgeRepository(f.Key, options.Value.Repositories[f.Key], f.Value.Project, f.Value, f.Value))]);
         _scheduler = new Scheduler(_db.Database, outbox, forges, options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
-        _events = new WorkerEventApplier(outbox, TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
+        _events = new WorkerEventApplier(outbox, new UsagePricing(options), TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
         _sync = new ForgeSynchronizer(
             _db.Database,
             outbox,

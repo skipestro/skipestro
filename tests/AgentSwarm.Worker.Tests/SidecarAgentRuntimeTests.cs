@@ -15,12 +15,14 @@ public sealed class SidecarAgentRuntimeTests : IDisposable
         var events = await RunAsync("success", TestContext.Current.CancellationToken);
 
         Assert.Equal(
-            [AgentEvent.SessionStarted, AgentEvent.AgentMessage, AgentEvent.ToolUse, AgentEvent.Result],
+            [AgentEvent.SessionStarted, AgentEvent.AgentMessage, AgentEvent.ToolUse, AgentEvent.Usage, AgentEvent.Usage, AgentEvent.Result],
             events.Select(e => e.Type));
+        var usage = events[3];
+        Assert.NotNull(usage.MessageId);
+        Assert.Equal("fake-model", usage.Model);
+        Assert.Equal((1000L, 100L, 100L, 300L), (usage.InputTokens, usage.CacheCreationTokens, usage.CacheReadTokens, usage.OutputTokens));
         var result = events[^1];
         Assert.Equal("fake-session", result.SessionId);
-        Assert.Equal(0.25m, result.CostUsd);
-        Assert.Equal(1200, result.InputTokens);
         Assert.Equal(2, result.NumTurns);
         Assert.Equal("Fix the bug\n", await File.ReadAllTextAsync(Path.Combine(_workDir, "fake-agent.txt"), TestContext.Current.CancellationToken));
     }

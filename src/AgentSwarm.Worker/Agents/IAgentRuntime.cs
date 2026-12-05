@@ -4,8 +4,9 @@ namespace AgentSwarm.Worker.Agents;
 public sealed record AgentRunRequest(string Prompt, string WorkingDirectory, string? ResumeSessionId = null, string? Model = null);
 
 /// <summary>
-/// One line from the sidecar. <see cref="Type"/> is session_started, message, tool_use,
-/// result, error or cancelled; the other fields are set as the type needs.
+/// One line from the sidecar. <see cref="Type"/> is session_started, message, tool_use, usage,
+/// result, error or cancelled; the other fields are set as the type needs. A usage event carries
+/// the tokens of one model response, keyed by its <see cref="MessageId"/>.
 /// </summary>
 public sealed record AgentEvent(
     string Type,
@@ -15,14 +16,18 @@ public sealed record AgentEvent(
     bool? IsError = null,
     string? Subtype = null,
     int? NumTurns = null,
-    decimal? CostUsd = null,
+    string? Message = null,
+    string? MessageId = null,
+    string? Model = null,
     long? InputTokens = null,
-    long? OutputTokens = null,
-    string? Message = null)
+    long? CacheCreationTokens = null,
+    long? CacheReadTokens = null,
+    long? OutputTokens = null)
 {
     public const string SessionStarted = "session_started";
     public const string AgentMessage = "message";
     public const string ToolUse = "tool_use";
+    public const string Usage = "usage";
     public const string Result = "result";
     public const string Error = "error";
     public const string Cancelled = "cancelled";

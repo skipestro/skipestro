@@ -110,7 +110,7 @@ Five seams keep the MVP's choices replaceable; each has one implementation in th
 
 **Commits are the agent's.** The agent commits by the rules of each repository (its own conventions and commit hooks, read from the repository's agent instructions). If a successful session leaves uncommitted changes, the worker resumes it once with a message naming the dirty folders of the working copy (`./` for the root, a member's path for a member), asking for the commits and telling the agent to stay inside the working copy; if changes remain after that, the task fails with that reason. The worker never commits on the agent's behalf, so no commit in a foreign style reaches the history. Each session runs on Claude Code's own system prompt with AgentSwarm's rules appended: nobody answers questions, the agent stays inside its working copy, and it commits but never pushes or opens pull requests. It cannot reach the remote either, so it does not fetch: the worker fetched every repository just before the run, and the agent rebases onto those `origin/*` branches. It reads the repository's own instructions (CLAUDE.md, project settings) and none of the settings of the account the worker runs as. It does choose the author: the forge user the master acts as, which the master sends with each repository of a task, with the worker's id added to the name (`AgentSwarm bot [worker-1]`); the email stays the account's, so the forge links the commits to it.
 
-**IAgentRuntime** — `Start(task, workspace)`, `Resume(sessionId, message)`, `Cancel(sessionId)`, a stream of events (progress, question, permission request, result, cost).
+**IAgentRuntime** — `Start(task, workspace)`, `Resume(sessionId, message)`, `Cancel(sessionId)`, a stream of events (progress, question, permission request, the tokens of each model response, result).
 
 ## Task and session lifecycle
 
@@ -211,9 +211,10 @@ Registration and heartbeats need no persistence and use core NATS: `Register` is
 | Master → Worker | `AssignTask` | `COMMANDS` | Task, assignment number, resume flag and session id |
 | Master → Worker | `CancelTask` | `COMMANDS` | Stop a session and release the workspace |
 | Master → Worker | `Answer` | `COMMANDS` | The answer, its source (human or precedent); whether it is needed at all is an open question, see below |
-| Worker → Master | `TaskProgress` | `EVENTS` | Status, short summary, token and cost counters |
+| Worker → Master | `TaskProgress` | `EVENTS` | Status, short summary |
+| Worker → Master | `TaskUsage` | `EVENTS` | Tokens of one model response by kind (input, cache write, cache read, output) and its model, sent as the response comes; the master prices it from its own price table |
 | Worker → Master | `Question` | `EVENTS` | A question or permission request from the agent, with context |
-| Worker → Master | `TaskResult` | `EVENTS` | Outcome, branch, PR link, final cost |
+| Worker → Master | `TaskResult` | `EVENTS` | Outcome, branch, PR link, turns |
 
 **Versioning.** `Register` carries the protocol version; the master refuses a worker outside the supported range, so workers and master can be upgraded separately.
 

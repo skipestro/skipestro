@@ -60,6 +60,19 @@ switch (mode)
         }
 
         Emit(new { type = "tool_use", name = "Write" });
+        // One model response, its usage repeated as the SDK does for the messages of a response.
+        var usage = new
+        {
+            type = "usage",
+            message_id = Guid.NewGuid().ToString("N"),
+            model = "fake-model",
+            input_tokens = 1000,
+            cache_creation_tokens = 100,
+            cache_read_tokens = 100,
+            output_tokens = 300,
+        };
+        Emit(usage);
+        Emit(usage);
         var repositories = WorkingTrees(cwd).ToList();
         foreach (var folder in repositories.DefaultIfEmpty(cwd))
         {
@@ -86,9 +99,6 @@ switch (mode)
             is_error = false,
             subtype = "success",
             num_turns = 2,
-            cost_usd = 0.25,
-            input_tokens = 1200,
-            output_tokens = 300,
             text = "Done.",
         });
         return 0;

@@ -1,7 +1,7 @@
 using System.Data;
-using System.Globalization;
 using AgentSwarm.Contracts;
 using AgentSwarm.Master.Tasks;
+using AgentSwarm.Master.Usage;
 using AgentSwarm.Messaging;
 using Dapper;
 
@@ -12,7 +12,7 @@ namespace AgentSwarm.Master.Events;
 /// that failed or was cancelled on its worker gets its working copy released there, so that nothing of
 /// it lingers on the machine and a retry starts from a clean one.
 /// </summary>
-public sealed class WorkerEventApplier(Outbox outbox, TimeProvider timeProvider, ILogger<WorkerEventApplier> logger)
+public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, TimeProvider timeProvider, ILogger<WorkerEventApplier> logger)
 {
     public async Task HandleAsync(Envelope envelope, IDbTransaction transaction, CancellationToken cancellationToken)
     {
@@ -20,10 +20,18 @@ public sealed class WorkerEventApplier(Outbox outbox, TimeProvider timeProvider,
         ArgumentNullException.ThrowIfNull(transaction);
         var connection = transaction.Connection!;
 
+        // Tokens spent are spent: they count even when the task has since left the worker.
+        if (envelope.Type == MessageTypes.TaskUsage)
+        {
+            await ApplyUsageAsync(envelope, envelope.PayloadAs<TaskUsage>(), transaction);
+            return;
+        }
+
         var owner = await connection.ExecuteScalarAsync<string?>(
             "SELECT worker_id FROM tasks WHERE id = @id",
             new { id = envelope.CorrelationId },
             transaction);
+
         if (owner is null || !string.Equals(owner, envelope.Sender, StringComparison.Ordinal))
         {
             // A worker reports only on tasks assigned to it; anything else is dropped as handled.
@@ -111,15 +119,12 @@ public sealed class WorkerEventApplier(Outbox outbox, TimeProvider timeProvider,
                 transaction);
         }
 
-        // Counters add up over the runs of a task: a continued session reports only its own run.
+        // Turns add up over the runs of a task: a continued session reports only its own run.
         await connection.ExecuteAsync(
             """
             UPDATE tasks
             SET status = @status, session_id = COALESCE(@SessionId, session_id),
                 turns = COALESCE(turns, 0) + COALESCE(@Turns, 0),
-                cost_usd = @cost,
-                input_tokens = COALESCE(input_tokens, 0) + COALESCE(@InputTokens, 0),
-                output_tokens = COALESCE(output_tokens, 0) + COALESCE(@OutputTokens, 0),
                 error = @error, stop_pending = 0, updated_at = @now
             WHERE id = @id
             """,
@@ -128,9 +133,6 @@ public sealed class WorkerEventApplier(Outbox outbox, TimeProvider timeProvider,
                 status,
                 result.SessionId,
                 result.Turns,
-                cost = await TotalCostAsync(envelope.CorrelationId, result.CostUsd, transaction),
-                result.InputTokens,
-                result.OutputTokens,
                 error,
                 now = Now(),
                 id = envelope.CorrelationId,
@@ -143,16 +145,39 @@ public sealed class WorkerEventApplier(Outbox outbox, TimeProvider timeProvider,
         }
     }
 
-    // Cost is stored as text to keep the decimal exact, so it is summed here rather than in SQL.
-    private static async Task<string?> TotalCostAsync(string taskId, decimal? cost, IDbTransaction transaction)
-    {
-        var stored = await transaction.Connection!.ExecuteScalarAsync<string?>(
-            "SELECT cost_usd FROM tasks WHERE id = @taskId",
-            new { taskId },
+    // The messages of one response repeat its usage, the later ones with the full output, so the larger count of
+    // each kind is kept.
+    private async Task ApplyUsageAsync(Envelope envelope, TaskUsage usage, IDbTransaction transaction) =>
+        await transaction.Connection!.ExecuteAsync(
+            """
+            INSERT INTO message_usage (task_id, message_id, at, worker_id, model, input_tokens, cache_creation_tokens,
+                                       cache_read_tokens, output_tokens, cost_micro_usd)
+            SELECT @taskId, @MessageId, @at, @workerId, @Model, @InputTokens, @CacheCreationTokens,
+                   @CacheReadTokens, @OutputTokens, @cost
+            WHERE EXISTS (SELECT 1 FROM tasks WHERE id = @taskId)
+            ON CONFLICT (task_id, message_id) DO UPDATE SET
+                input_tokens = MAX(input_tokens, excluded.input_tokens),
+                cache_creation_tokens = MAX(cache_creation_tokens, excluded.cache_creation_tokens),
+                cache_read_tokens = MAX(cache_read_tokens, excluded.cache_read_tokens),
+                output_tokens = MAX(output_tokens, excluded.output_tokens),
+                cost_micro_usd = CASE
+                    WHEN cost_micro_usd IS NULL OR excluded.cost_micro_usd IS NULL THEN COALESCE(excluded.cost_micro_usd, cost_micro_usd)
+                    ELSE MAX(cost_micro_usd, excluded.cost_micro_usd) END
+            """,
+            new
+            {
+                taskId = envelope.CorrelationId,
+                usage.MessageId,
+                at = envelope.CreatedAt.ToUniversalTime().ToString("O"),
+                workerId = envelope.Sender,
+                usage.Model,
+                usage.InputTokens,
+                usage.CacheCreationTokens,
+                usage.CacheReadTokens,
+                usage.OutputTokens,
+                cost = pricing.CostMicroUsd(usage),
+            },
             transaction);
-        var total = (stored is null ? 0m : decimal.Parse(stored, CultureInfo.InvariantCulture)) + (cost ?? 0m);
-        return stored is null && cost is null ? null : total.ToString(CultureInfo.InvariantCulture);
-    }
 
     private static Task InsertEventAsync(Envelope envelope, string kind, string? summary, IDbTransaction transaction) =>
         TaskEvents.InsertAsync(transaction, envelope.CorrelationId, envelope.MessageId.ToString(), kind, summary, envelope.CreatedAt);

@@ -139,5 +139,36 @@ internal static class MasterSchema
             """
             ALTER TABLE workers ADD COLUMN last_seen_at TEXT;
             """),
+        new(
+            21,
+            "token usage of every model response",
+            """
+            CREATE TABLE message_usage (
+                task_id               TEXT NOT NULL REFERENCES tasks (id),
+                message_id            TEXT NOT NULL,
+                at                    TEXT NOT NULL,
+                worker_id             TEXT,
+                model                 TEXT,
+                input_tokens          INTEGER NOT NULL,
+                cache_creation_tokens INTEGER NOT NULL,
+                cache_read_tokens     INTEGER NOT NULL,
+                output_tokens         INTEGER NOT NULL,
+                cost_micro_usd        INTEGER,
+                PRIMARY KEY (task_id, message_id)
+            );
+            CREATE INDEX message_usage_at ON message_usage (at);
+
+            -- What tasks ran up before: one row each, its input tokens not told apart by kind.
+            INSERT INTO message_usage (task_id, message_id, at, worker_id, model, input_tokens,
+                                       cache_creation_tokens, cache_read_tokens, output_tokens, cost_micro_usd)
+            SELECT id, 'before-usage-by-message', updated_at, worker_id, model, COALESCE(input_tokens, 0), 0, 0,
+                   COALESCE(output_tokens, 0), CAST(ROUND(CAST(cost_usd AS REAL) * 1000000) AS INTEGER)
+            FROM tasks
+            WHERE cost_usd IS NOT NULL OR input_tokens IS NOT NULL OR output_tokens IS NOT NULL;
+
+            ALTER TABLE tasks DROP COLUMN cost_usd;
+            ALTER TABLE tasks DROP COLUMN input_tokens;
+            ALTER TABLE tasks DROP COLUMN output_tokens;
+            """),
     ];
 }

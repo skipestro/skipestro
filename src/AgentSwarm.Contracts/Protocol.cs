@@ -19,4 +19,5 @@ public static class MessageTypes
     public const string CancelTask = "cancel_task";
     public const string TaskProgress = "task_progress";
     public const string TaskResult = "task_result";
+    public const string TaskUsage = "task_usage";
 }

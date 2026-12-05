@@ -24,24 +24,27 @@ public sealed class TaskExecutorTests : IDisposable
     public async Task Committed_work_is_pushed_and_reported()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        var runtime = new ScriptedRuntime(Run.Committing(new AgentEvent(AgentEvent.AgentMessage, Text: new string('x', 5000))));
+        var runtime = new ScriptedRuntime(Run.Committing(
+            new AgentEvent(AgentEvent.AgentMessage, Text: new string('x', 5000)),
+            new AgentEvent(AgentEvent.Usage, MessageId: "msg-1", Model: "claude-haiku-5-5", InputTokens: 10, CacheCreationTokens: 20, CacheReadTokens: 30, OutputTokens: 40)));
         await InsertTaskAsync(db, "t1");
 
         await Executor(db, runtime).RunAsync(Task("t1"), Ct);
 
         var messages = await OutboxAsync(db);
         Assert.Equal(
-            [MessageTypes.TaskProgress, MessageTypes.TaskProgress, MessageTypes.TaskProgress, MessageTypes.TaskResult],
+            [MessageTypes.TaskProgress, MessageTypes.TaskProgress, MessageTypes.TaskProgress, MessageTypes.TaskUsage, MessageTypes.TaskResult],
             messages.Select(m => m.Type));
-        Assert.Equal([1L, 2L, 3L, 4L], messages.Select(m => m.Seq));
+        Assert.Equal([1L, 2L, 3L, 4L, 5L], messages.Select(m => m.Seq));
         Assert.Equal(TaskExecutor.MaxSummaryLength, messages[2].PayloadAs<TaskProgress>().Summary!.Length);
+        Assert.Equal(new TaskUsage("t1", "msg-1", "claude-haiku-5-5", 10, 20, 30, 40), messages[3].PayloadAs<TaskUsage>());
 
         var result = messages[^1].PayloadAs<TaskResult>();
         Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
         var change = Assert.Single(result.Changes!);
         Assert.Equal(new RepositoryChange("app", "agent/t1", _remote.Git("rev-parse", "agent/t1")), change);
         Assert.Equal("s-1", result.SessionId);
-        Assert.Equal(1.5m, result.CostUsd);
+        Assert.Equal(4, result.Turns);
         Assert.Equal("feat: agent work", _remote.Git("log", "-1", "--format=%s", "agent/t1"));
         Assert.Equal(LocalTaskStatus.Finished, await StatusAsync(db, "t1"));
         Assert.Null(runtime.Requests[0].ResumeSessionId);
@@ -64,7 +67,6 @@ public sealed class TaskExecutorTests : IDisposable
         var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
         Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
         Assert.Single(result.Changes!);
-        Assert.Equal(3.0m, result.CostUsd);
         Assert.Equal(8, result.Turns);
     }
 
@@ -488,7 +490,7 @@ public sealed class TaskExecutorTests : IDisposable
                 }
             }
 
-            yield return new AgentEvent(AgentEvent.Result, SessionId: "s-1", IsError: false, NumTurns: 4, CostUsd: 1.5m, InputTokens: 10, OutputTokens: 20);
+            yield return new AgentEvent(AgentEvent.Result, SessionId: "s-1", IsError: false, NumTurns: 4);
         }
 
         private static IEnumerable<string> WorkingTrees(string folder) =>

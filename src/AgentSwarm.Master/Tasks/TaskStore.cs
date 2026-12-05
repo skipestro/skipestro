@@ -185,8 +185,11 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         """
         SELECT id AS Id, repository AS Repository, title AS Title, description AS Description,
                status AS Status, worker_id AS WorkerId, session_id AS SessionId,
-               turns AS Turns, cost_usd AS CostUsd, input_tokens AS InputTokens,
-               output_tokens AS OutputTokens, error AS Error, issue_url AS IssueUrl, workspace AS Workspace, model AS Model, created_at AS CreatedAt, updated_at AS UpdatedAt
+               turns AS Turns,
+               (SELECT SUM(cost_micro_usd) FROM message_usage u WHERE u.task_id = tasks.id) AS CostMicroUsd,
+               (SELECT SUM(input_tokens + cache_creation_tokens + cache_read_tokens) FROM message_usage u WHERE u.task_id = tasks.id) AS InputTokens,
+               (SELECT SUM(output_tokens) FROM message_usage u WHERE u.task_id = tasks.id) AS OutputTokens,
+               error AS Error, issue_url AS IssueUrl, workspace AS Workspace, model AS Model, created_at AS CreatedAt, updated_at AS UpdatedAt
         FROM tasks
         """;
 
@@ -200,7 +203,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         public string? WorkerId { get; init; }
         public string? SessionId { get; init; }
         public long? Turns { get; init; }
-        public string? CostUsd { get; init; }
+        public long? CostMicroUsd { get; init; }
         public long? InputTokens { get; init; }
         public long? OutputTokens { get; init; }
         public string? Error { get; init; }
@@ -219,7 +222,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
             WorkerId,
             SessionId,
             (int?)Turns,
-            CostUsd is null ? null : decimal.Parse(CostUsd, System.Globalization.CultureInfo.InvariantCulture),
+            CostMicroUsd / 1_000_000m,
             InputTokens,
             OutputTokens,
             Error,

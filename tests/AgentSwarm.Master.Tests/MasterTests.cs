@@ -2,8 +2,10 @@ using AgentSwarm.Contracts;
 using AgentSwarm.Master.Events;
 using AgentSwarm.Master.Scheduling;
 using AgentSwarm.Master.Tasks;
+using AgentSwarm.Master.Usage;
 using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging;
+using AgentSwarm.Messaging.Sqlite;
 using AgentSwarm.Messaging.Tests;
 using AgentSwarm.Tests.Shared;
 using Dapper;
@@ -38,12 +40,17 @@ public sealed class MasterTests : IAsyncLifetime
                 ["app"] = new CatalogRepository { Url = "ssh://git@forge/app.git", BaseBranch = "main" },
                 ["docs"] = new CatalogRepository { Url = "ssh://git@forge/docs.git" },
             },
+            Pricing =
+            {
+                ["claude-haiku"] = new ModelPrice { Input = 1m, CacheWrite = 1.25m, CacheRead = 0.1m, Output = 5m },
+                ["claude-haiku-5-5"] = new ModelPrice { Input = 0.1m, CacheWrite = 0.125m, CacheRead = 0.01m, Output = 0.5m },
+            },
         });
         _registry = new WorkerRegistry(_db.Database, options, _clock);
         _attention = new TaskAttention(_db.Database, options, _clock);
         _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), options, _clock, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
-        _events = new WorkerEventApplier(outbox, TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
+        _events = new WorkerEventApplier(outbox, new UsagePricing(options), TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
     }
 
     public async ValueTask DisposeAsync() => await _db.DisposeAsync();
@@ -298,13 +305,12 @@ public sealed class MasterTests : IAsyncLifetime
             task.Id,
             3,
             MessageTypes.TaskResult,
-            new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/x", "abc123")], "s-1", 4, 0.75m, 100, 50));
+            new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/x", "abc123")], "s-1", 4));
 
         var view = (await _tasks.GetAsync(task.Id, Ct))!;
         Assert.Equal(SwarmTaskStatus.InReview, view.Status);
         Assert.Equal([new TaskChangeView("app", "agent/x", "abc123")], await _tasks.GetChangesAsync(task.Id, Ct));
         Assert.Equal("s-1", view.SessionId);
-        Assert.Equal(0.75m, view.CostUsd);
         Assert.Equal(
             [("Assigned", "w1"), ("Started", null), ("SessionStarted", "s-1"), ("Result:Succeeded", null)],
             (await _tasks.GetEventsAsync(task.Id, Ct)).Select(e => (e.Kind, e.Summary)));
@@ -335,19 +341,77 @@ public sealed class MasterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Counters_add_up_over_the_runs_of_a_task()
+    public async Task Turns_add_up_over_the_runs_of_a_task()
     {
         var task = await AssignedTaskAsync();
         var change = new RepositoryChange("app", "agent/x", "abc123");
 
-        await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [change], "s-1", 4, 0.75m, 100, 50));
-        await ApplyAsync("w1", task.Id, 2, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [change with { CommitSha = "def456" }], "s-1", 2, 0.5m, 10, 5));
+        await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [change], "s-1", 4));
+        await ApplyAsync("w1", task.Id, 2, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [change with { CommitSha = "def456" }], "s-1", 2));
 
         var view = (await _tasks.GetAsync(task.Id, Ct))!;
         Assert.Equal(6, view.Turns);
-        Assert.Equal(1.25m, view.CostUsd);
-        Assert.Equal(110, view.InputTokens);
         Assert.Equal("def456", Assert.Single(await _tasks.GetChangesAsync(task.Id, Ct)).CommitSha);
+    }
+
+    [Fact]
+    public async Task Tokens_of_each_model_response_count_as_they_come_with_their_cost()
+    {
+        var task = await AssignedTaskAsync();
+        Assert.Null((await _tasks.GetAsync(task.Id, Ct))!.CostUsd);
+
+        // One response reported twice, the second time with its full output; priced by its exact id.
+        await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskUsage, new TaskUsage(task.Id, "m1", "claude-haiku-5-5", 1000, 100, 10_000, 200));
+        await ApplyAsync("w1", task.Id, 2, MessageTypes.TaskUsage, new TaskUsage(task.Id, "m1", "claude-haiku-5-5", 1000, 100, 10_000, 2000));
+        // A dated id finds its family's price; a model without one counts its tokens but no cost.
+        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskUsage, new TaskUsage(task.Id, "m2", "claude-haiku-4-5-20251001", 1000, 0, 0, 1000));
+        await ApplyAsync("w1", task.Id, 4, MessageTypes.TaskUsage, new TaskUsage(task.Id, "m3", "unknown-model", 1, 0, 0, 1));
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal(1000 + 100 + 10_000 + 1000 + 1, view.InputTokens);
+        Assert.Equal(2000 + 1000 + 1, view.OutputTokens);
+        // m1: 1000 × 0.1 + 100 × 0.125 + 10000 × 0.01 + 2000 × 0.5 = 1212.5 → 1213 µ$; m2: 1000 × 1 + 1000 × 5.
+        Assert.Equal(0.007213m, view.CostUsd);
+        Assert.Equal(SwarmTaskStatus.Assigned, view.Status);
+        Assert.Equal(["Assigned"], (await _tasks.GetEventsAsync(task.Id, Ct)).Select(e => e.Kind));
+    }
+
+    [Fact]
+    public async Task Tokens_count_even_from_a_worker_the_task_has_left()
+    {
+        var task = await AssignedTaskAsync();
+        await using (var connection = await _db.Database.OpenAsync(Ct))
+        {
+            await connection.ExecuteAsync("UPDATE tasks SET worker_id = NULL, status = 'Queued' WHERE id = @id", new { id = task.Id });
+        }
+
+        await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskUsage, new TaskUsage(task.Id, "m1", "claude-haiku-5-5", 10, 0, 0, 10));
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal((10L, 10L), (view.InputTokens, view.OutputTokens));
+    }
+
+    [Fact]
+    public async Task Totals_of_tasks_before_usage_by_message_are_kept()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. MasterSchema.Migrations.Where(m => m.Version < 21)]);
+        await using (var connection = await db.Database.OpenAsync(Ct))
+        {
+            await connection.ExecuteAsync(
+                """
+                INSERT INTO tasks (id, repository, title, description, status, cost_usd, input_tokens, output_tokens, created_at, updated_at)
+                VALUES ('old', 'app', 'Fix', '', 'Done', '1.234567', 100, 50, '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'),
+                       ('idle', 'app', 'Fix', '', 'Queued', NULL, NULL, NULL, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
+                """);
+        }
+
+        await SchemaMigrator.MigrateAsync(db.Database, [.. MasterSchema.Migrations], Ct);
+
+        var tasks = new TaskStore(db.Database, TimeProvider.System);
+        var old = (await tasks.GetAsync("old", Ct))!;
+        Assert.Equal((1.234567m, 100L, 50L), (old.CostUsd, old.InputTokens, old.OutputTokens));
+        var idle = (await tasks.GetAsync("idle", Ct))!;
+        Assert.Equal(((decimal?)null, (long?)null), (idle.CostUsd, idle.InputTokens));
     }
 
     [Fact]
@@ -456,12 +520,11 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.Equal(ControlOutcome.StillStopping, await _control.RequeueAsync(task.Id, Ct));
         Assert.Equal(ControlOutcome.StillStopping, await _control.CancelAsync(task.Id, Ct));
 
-        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1", 2, 0.5m, Error: "The session was cancelled."));
+        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1", 2, Error: "The session was cancelled."));
 
         view = (await _tasks.GetAsync(task.Id, Ct))!;
         Assert.Equal(SwarmTaskStatus.Stopped, view.Status);
         Assert.Null(view.Error);
-        Assert.Equal(0.5m, view.CostUsd);
         Assert.False(await _control.IsStoppingAsync(task.Id, Ct));
         Assert.DoesNotContain(await OutboxAsync(), c => c.Envelope.Type == MessageTypes.ReleaseTask);
     }

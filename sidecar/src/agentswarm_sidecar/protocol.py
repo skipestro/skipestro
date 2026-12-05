@@ -1,8 +1,9 @@
 """Messages between the worker and the sidecar: JSON objects, one per line.
 
 The worker writes a ``start`` request first and may later write ``cancel``. The
-sidecar writes events: ``session_started``, ``message``, ``tool_use``, then
-exactly one of ``result``, ``error`` or ``cancelled``, and exits.
+sidecar writes events: ``session_started``, ``message``, ``tool_use`` and ``usage``
+(the tokens of one model response), then exactly one of ``result``, ``error`` or
+``cancelled``, and exits.
 """
 
 from __future__ import annotations
@@ -77,14 +78,11 @@ def translate(message: Any) -> list[Event]:
                 events.append({"type": "message", "text": block.text})
             elif isinstance(block, ToolUseBlock):
                 events.append({"type": "tool_use", "name": block.name})
+        if usage := usage_of(message):
+            events.append(usage)
         return events
 
     if isinstance(message, ResultMessage):
-        usage = message.usage or {}
-        input_tokens = sum(
-            int(usage.get(key) or 0)
-            for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
-        )
         return [
             {
                 "type": "result",
@@ -92,11 +90,26 @@ def translate(message: Any) -> list[Event]:
                 "is_error": message.is_error,
                 "subtype": message.subtype,
                 "num_turns": message.num_turns,
-                "cost_usd": message.total_cost_usd,
-                "input_tokens": input_tokens,
-                "output_tokens": int(usage.get("output_tokens") or 0),
                 "text": message.result,
             }
         ]
 
     return []
+
+
+def usage_of(message: AssistantMessage) -> Event | None:
+    """The tokens of the model response a message belongs to. One response can arrive as several
+    messages with the same id, so the master keys usage by it; a message without an id
+    cannot be told apart from its siblings and is left out."""
+    usage = message.usage
+    if not usage or not message.message_id:
+        return None
+    return {
+        "type": "usage",
+        "message_id": message.message_id,
+        "model": message.model,
+        "input_tokens": int(usage.get("input_tokens") or 0),
+        "cache_creation_tokens": int(usage.get("cache_creation_input_tokens") or 0),
+        "cache_read_tokens": int(usage.get("cache_read_input_tokens") or 0),
+        "output_tokens": int(usage.get("output_tokens") or 0),
+    }

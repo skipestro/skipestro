@@ -143,7 +143,7 @@ public sealed class TaskExecutor(
         await InTransactionAsync(tx => SetStatusAndReportAsync(task, LocalTaskStatus.Running, tx, new TaskProgress(task.TaskId, ProgressKind.Started)), cancellationToken);
 
         var sessionId = task.SessionId;
-        var usage = new Usage();
+        var turns = new TurnCount();
         try
         {
             // Programs installed since the worker started, by a hook of an earlier task among others.
@@ -166,12 +166,12 @@ public sealed class TaskExecutor(
             var workingDirectory = workspaces.TaskPath(task.TaskId);
             var run = await RunSessionAsync(task, task.NextMessage ?? Prompt(task), workingDirectory, sessionId, cancellationToken, shutdown);
             sessionId = run.SessionId;
-            usage.Add(run.Final);
+            turns.Add(run.Final);
             var (outcome, error) = OutcomeOf(run.Final);
 
             if (outcome == TaskOutcome.Succeeded && !stop.IsCancellationRequested)
             {
-                (outcome, error, sessionId) = await EnsureCommittedAsync(task, prepared, workingDirectory, sessionId, usage, cancellationToken, shutdown);
+                (outcome, error, sessionId) = await EnsureCommittedAsync(task, prepared, workingDirectory, sessionId, turns, cancellationToken, shutdown);
             }
 
             // Once stopped, nothing is pushed, whatever the session made of the cancellation.
@@ -194,7 +194,7 @@ public sealed class TaskExecutor(
 
             await FinishAsync(
                 task,
-                new TaskResult(task.TaskId, outcome, changes, sessionId, usage.Turns, usage.CostUsd, usage.InputTokens, usage.OutputTokens, error),
+                new TaskResult(task.TaskId, outcome, changes, sessionId, turns.Value, error),
                 cancellationToken);
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
@@ -214,7 +214,7 @@ public sealed class TaskExecutor(
 
             await FinishAsync(
                 task,
-                new TaskResult(task.TaskId, TaskOutcome.Cancelled, [], sessionId, usage.Turns, usage.CostUsd, usage.InputTokens, usage.OutputTokens, StoppedMessage),
+                new TaskResult(task.TaskId, TaskOutcome.Cancelled, [], sessionId, turns.Value, StoppedMessage),
                 CancellationToken.None);
         }
         catch (Exception ex)
@@ -222,7 +222,7 @@ public sealed class TaskExecutor(
             logger.LogError(ex, "Task {TaskId} failed.", task.TaskId);
             await FinishAsync(
                 task,
-                new TaskResult(task.TaskId, TaskOutcome.Failed, [], sessionId, usage.Turns, usage.CostUsd, usage.InputTokens, usage.OutputTokens, ex.Message),
+                new TaskResult(task.TaskId, TaskOutcome.Failed, [], sessionId, turns.Value, ex.Message),
                 CancellationToken.None);
         }
     }
@@ -236,7 +236,7 @@ public sealed class TaskExecutor(
         IReadOnlyList<Workspace> prepared,
         string workingDirectory,
         string? sessionId,
-        Usage usage,
+        TurnCount turns,
         CancellationToken cancellationToken,
         CancellationToken shutdown)
     {
@@ -253,7 +253,7 @@ public sealed class TaskExecutor(
 
         logger.LogInformation("Task {TaskId} left uncommitted changes in {Repositories}; asking the agent to commit.", task.TaskId, dirty);
         var run = await RunSessionAsync(task, CommitRequest(dirty.Select(r => FolderOf(task, r)).ToList()), workingDirectory, sessionId, cancellationToken, shutdown);
-        usage.Add(run.Final);
+        turns.Add(run.Final);
         var (outcome, error) = OutcomeOf(run.Final);
         if (outcome != TaskOutcome.Succeeded)
         {
@@ -292,6 +292,10 @@ public sealed class TaskExecutor(
             if (ToProgress(task.TaskId, agentEvent) is { } progress)
             {
                 await InTransactionAsync(tx => ReportProgressAsync(task, progress, tx), cancellationToken);
+            }
+            else if (ToUsage(task.TaskId, agentEvent) is { } usage)
+            {
+                await InTransactionAsync(tx => outbox.EnqueueAsync(tx, Subject(task), MessageTypes.TaskUsage, task.TaskId, usage), cancellationToken);
             }
         }
 
@@ -510,6 +514,18 @@ public sealed class TaskExecutor(
         _ => null,
     };
 
+    private static TaskUsage? ToUsage(string taskId, AgentEvent agentEvent) =>
+        agentEvent is { Type: AgentEvent.Usage, MessageId: { } messageId }
+            ? new TaskUsage(
+                taskId,
+                messageId,
+                agentEvent.Model,
+                agentEvent.InputTokens ?? 0,
+                agentEvent.CacheCreationTokens ?? 0,
+                agentEvent.CacheReadTokens ?? 0,
+                agentEvent.OutputTokens ?? 0)
+            : null;
+
     private static string? ErrorOf(AgentEvent? final) => final switch
     {
         null => "The agent ended without a result.",
@@ -542,30 +558,21 @@ internal sealed class LocalTask
     public string? Model { get; init; }
 }
 
-/// <summary>Token and cost counters summed over the sessions of one run.</summary>
-internal sealed class Usage
+/// <summary>
+/// The turns of the sessions of one run. Tokens are not counted here: each model response is
+/// reported as it comes, by a <see cref="TaskUsage"/>.
+/// </summary>
+internal sealed class TurnCount
 {
-    public int? Turns { get; private set; }
-    public decimal? CostUsd { get; private set; }
-    public long? InputTokens { get; private set; }
-    public long? OutputTokens { get; private set; }
+    public int? Value { get; private set; }
 
     public void Add(AgentEvent? final)
     {
-        if (final is null)
+        if (final?.NumTurns is { } turns)
         {
-            return;
+            Value = (Value ?? 0) + turns;
         }
-
-        Turns = Sum(Turns, final.NumTurns);
-        CostUsd = Sum(CostUsd, final.CostUsd);
-        InputTokens = Sum(InputTokens, final.InputTokens);
-        OutputTokens = Sum(OutputTokens, final.OutputTokens);
     }
-
-    private static T? Sum<T>(T? total, T? value)
-        where T : struct, System.Numerics.INumber<T> =>
-        value is null ? total : (total ?? T.Zero) + value.Value;
 }
 
 internal sealed class LocalTaskRow

@@ -1,3 +1,5 @@
+using AgentSwarm.Master.Usage;
+
 namespace AgentSwarm.Master;
 
 /// <summary>Settings of the master node, section "Master".</summary>
@@ -69,6 +71,12 @@ public sealed class MasterOptions
 
     /// <summary>How often open pull requests are checked for merges and reviews.</summary>
     public TimeSpan PullRequestPollInterval { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// Token prices by model id, which the cost of every model response is reckoned by as it is recorded. A
+    /// model missing here gets no cost. On a subscription the cost is only what the tokens would have cost.
+    /// </summary>
+    public Dictionary<string, ModelPrice> Pricing { get; set; } = [];
 }
 
 /// <summary>One forge: where it is and how the master's bot user signs in.</summary>

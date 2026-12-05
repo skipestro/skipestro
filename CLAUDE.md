@@ -60,7 +60,10 @@ the forge user the master acts as, `IForge.GetCommitAuthorAsync`, as the author 
 transaction.
 `CatalogValidator` stops the master from starting with a catalog whose workspaces point at nothing. `WorkerEventApplier`
 applies `TaskProgress` / `TaskResult` (ignoring events from a worker that does not own the task) and moves the task
-to `Running`, then `InReview` / `Failed` / `Cancelled`; a failed or cancelled result also sends `ReleaseTask`, so
+to `Running`, then `InReview` / `Failed` / `Cancelled`; a `TaskUsage` (one model response's tokens, from any worker,
+since tokens spent stay spent) goes into `message_usage`, keyed by task and message id and keeping the larger count
+of each kind, with its cost in millionths of a dollar reckoned by `UsagePricing` from `Master:Pricing` (per model id,
+else the longest id it starts with; none, no cost), and a task's tokens and cost are summed from there; a failed or cancelled result also sends `ReleaseTask`, so
 the worker drops that working copy and a retry starts afresh. What the worker reports and every step the master
 takes with a task (assignment, stop, continue, requeue, cancel, retry, review sent back, merge) go into
 `task_events` through `TaskEvents`, in the transaction of the change they record.
@@ -77,7 +80,7 @@ the given author with the worker id added to its name, set in the cache's config
 inside the root's worktree and are listed in the root cache's `info/exclude`), runs each repository's
 `provision-worker` hook (`RepositoryHooks`: read from the base branch in the cache, run by `pwsh` one at a time with
 `Worker:HookTimeout`, skipped while its blob id matches `provisioned_hooks`; a failure fails the task before the
-session), streams `IAgentRuntime` events as progress, gives the session one more turn if it left changes uncommitted, pushes the
+session), streams `IAgentRuntime` events as progress and each model response's tokens as `TaskUsage` at once, gives the session one more turn if it left changes uncommitted, pushes the
 branches that moved past their base (a rewritten one with `--force-with-lease` against the cache's
 remote-tracking ref, so only a branch nobody else moved is replaced) and reports the result with the pushed changes — all via
 the outbox. Tasks left `Running` by a shutdown are reset to `Pending` at start. A released working copy that
@@ -127,7 +130,8 @@ environment it started with. `deploy/publish.ps1` builds both nodes and copies t
 administrator rights, so they are checked by hand on this machine, not by the tests.
 
 **Sidecar protocol.** One JSON line on stdin starts the session (snake_case options); stdout carries JSON-line events
-(`session_started`, `message`, `tool_use`, then one final `result` / `error` / `cancelled`); a `cancel` line or stdin
+(`session_started`, `message`, `tool_use`, `usage` with one model response's tokens by kind, sent once per change of
+them since the messages of a response repeat its usage, then one final `result` / `error` / `cancelled`); a `cancel` line or stdin
 EOF stops it; logs go to stderr. `SidecarAgentRuntime` turns an exit without a final event into an error. The session
 runs on Claude Code's own system prompt with `AgentRules.SystemPrompt` appended (unattended, stay in the working copy,
 commit but never push, no fetch: `origin/*` is as fresh as the run's start) and loads project settings only (`setting_sources=["project"]`), so the repository's CLAUDE.md

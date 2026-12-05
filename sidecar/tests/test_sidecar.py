@@ -100,7 +100,7 @@ def test_sdk_messages_become_events():
     assert translate(SystemMessage(subtype="compact_boundary", data={})) == []
 
 
-def test_result_sums_all_input_tokens():
+def test_result_carries_the_outcome():
     [event] = translate(result_message())
 
     assert event == {
@@ -109,11 +109,57 @@ def test_result_sums_all_input_tokens():
         "is_error": False,
         "subtype": "success",
         "num_turns": 3,
-        "cost_usd": 0.12,
-        "input_tokens": 125,
-        "output_tokens": 40,
         "text": "Done.",
     }
+
+
+USAGE = {
+    "input_tokens": 100,
+    "cache_creation_input_tokens": 20,
+    "cache_read_input_tokens": 5,
+    "output_tokens": 40,
+}
+
+
+def assistant(text="Hi", message_id="msg-1", usage=None):
+    return AssistantMessage(
+        content=[TextBlock(text=text)],
+        model="claude-opus-5-5",
+        usage=USAGE if usage is None else usage,
+        message_id=message_id,
+    )
+
+
+def test_assistant_message_reports_its_responses_tokens_by_kind():
+    assert translate(assistant()) == [
+        {"type": "message", "text": "Hi"},
+        {
+            "type": "usage",
+            "message_id": "msg-1",
+            "model": "claude-opus-5-5",
+            "input_tokens": 100,
+            "cache_creation_tokens": 20,
+            "cache_read_tokens": 5,
+            "output_tokens": 40,
+        },
+    ]
+
+
+def test_message_without_an_id_reports_no_usage():
+    assert [e["type"] for e in translate(assistant(message_id=None))] == ["message"]
+
+
+def test_usage_repeated_by_the_messages_of_one_response_is_reported_once():
+    async def fake_query(prompt, options):
+        yield assistant("First block")
+        yield assistant("Second block")
+        yield assistant("Final block", usage={**USAGE, "output_tokens": 90})
+        yield assistant("Next response", message_id="msg-2")
+        yield result_message()
+
+    usage = [(e["message_id"], e["output_tokens"]) for e in run(fake_query) if e["type"] == "usage"]
+
+    assert usage == [("msg-1", 40), ("msg-1", 90), ("msg-2", 40)]
 
 
 def run(query_fn):

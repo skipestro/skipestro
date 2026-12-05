@@ -114,7 +114,18 @@ public sealed record TaskResult(
     IReadOnlyList<RepositoryChange>? Changes = null,
     string? SessionId = null,
     int? Turns = null,
-    decimal? CostUsd = null,
-    long? InputTokens = null,
-    long? OutputTokens = null,
     string? Error = null);
+
+/// <summary>
+/// Worker to master: the tokens of one model response in a task's session, by kind. The messages
+/// of one response share <paramref name="MessageId"/>, and a later report of it supersedes an
+/// earlier one.
+/// </summary>
+public sealed record TaskUsage(
+    string TaskId,
+    string MessageId,
+    string? Model,
+    long InputTokens,
+    long CacheCreationTokens,
+    long CacheReadTokens,
+    long OutputTokens);

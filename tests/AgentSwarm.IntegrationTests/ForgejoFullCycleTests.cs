@@ -245,6 +245,9 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
     private Dictionary<string, string?> MasterSettings(string token, string project) => new()
     {
         ["Master:NatsUrl"] = _nats.Url,
+        // The fake sidecar's response: 1000 input and 300 output tokens make $0.25.
+        ["Master:Pricing:fake-model:Input"] = "100",
+        ["Master:Pricing:fake-model:Output"] = "500",
         ["Master:DatabasePath"] = Path.Combine(_root, "master.db"),
         ["Master:SchedulerInterval"] = "00:00:00.200",
         ["Master:ForgeSyncInterval"] = "00:00:00.200",

@@ -46,6 +46,9 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
                 ["Master:SchedulerInterval"] = "00:00:00.200",
                 ["Master:Repositories:app:Url"] = _repo.RepositoryPath,
                 ["Master:Repositories:app:BaseBranch"] = _repo.DefaultBranch,
+                // The fake sidecar's response: 1000 input and 300 output tokens make $0.25.
+                ["Master:Pricing:fake-model:Input"] = "100",
+                ["Master:Pricing:fake-model:Output"] = "500",
             });
         });
         await master.StartAsync(ct);
