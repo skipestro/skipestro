@@ -31,7 +31,6 @@ public sealed class MasterTests : IAsyncLifetime
         var outbox = new Outbox("master", TimeProvider.System);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         _control = new TaskControl(_db.Database, outbox, TimeProvider.System);
-        _attention = new TaskAttention(_db.Database, TimeProvider.System);
         var options = Options.Create(_options = new MasterOptions
         {
             Repositories =
@@ -41,7 +40,8 @@ public sealed class MasterTests : IAsyncLifetime
             },
         });
         _registry = new WorkerRegistry(_db.Database, options, _clock);
-        _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
+        _attention = new TaskAttention(_db.Database, options, _clock);
+        _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), options, _clock, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(outbox, TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
     }
@@ -195,6 +195,40 @@ public sealed class MasterTests : IAsyncLifetime
 
         Assert.False(await _registry.RecordHeartbeatAsync("w1", Ct));
         Assert.Empty(await _registry.ListAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Offline_worker_gets_no_task_until_its_heartbeats_come_again()
+    {
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
+        var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
+        _clock.Now += _options.WorkerOfflineAfter + TimeSpan.FromSeconds(1);
+
+        Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
+        Assert.Contains("every worker that serves app is offline", Assert.Single(await _attention.ListAsync(Ct)).Reason, StringComparison.Ordinal);
+
+        await _registry.RecordHeartbeatAsync("w1", Ct);
+        Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
+        Assert.Equal("w1", (await _tasks.GetAsync(task.Id, Ct))!.WorkerId);
+    }
+
+    [Fact]
+    public async Task Worker_offline_for_long_with_tasks_needs_attention()
+    {
+        var running = await RunningTaskAsync();
+        await _registry.RegisterAsync(new RegisterRequest("idle", Protocol.Version, ["docs"], AgentAuth.ApiKey), Ct);
+        var lastSeen = _clock.Now;
+
+        _clock.Now += _options.WorkerLostAfter - TimeSpan.FromSeconds(1);
+        Assert.Empty(await _attention.LostWorkersAsync(Ct));
+
+        _clock.Now += TimeSpan.FromSeconds(2);
+        var lost = Assert.Single(await _attention.LostWorkersAsync(Ct));
+        Assert.Equal(("w1", lastSeen), (lost.WorkerId, lost.LastSeenAt));
+        Assert.Equal([new HeldTask(running.Id, "Fix", SwarmTaskStatus.Running)], lost.Tasks);
+
+        await _registry.RecordHeartbeatAsync("w1", Ct);
+        Assert.Empty(await _attention.LostWorkersAsync(Ct));
     }
 
     [Fact]

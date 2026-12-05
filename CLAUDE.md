@@ -53,7 +53,7 @@ workers are always built and installed together.
 
 **Master flow.** `POST /tasks` → `Queued`; `TaskTargets` works out the task's working copy from the catalog (a
 repository alone, or a workspace's root with members, defaults and test dependencies) into `task_repositories`.
-`Scheduler` (on a timer) picks a registered worker that serves every one of those repositories, runs no other
+`Scheduler` (on a timer) picks a registered, online worker that serves every one of those repositories, runs no other
 task and reported a way to sign in to Claude (`RegisterRequest.AgentAuth`, worked out by the worker's `AgentCredentials`),
 sets `Assigned` and enqueues `AssignTask` (with the workspace layout appended to the prompt, and per repository
 the forge user the master acts as, `IForge.GetCommitAuthorAsync`, as the author of the agent's commits) in one
@@ -106,7 +106,8 @@ record what is done. `ForgejoAdapter` is the only
 redirects there) so they never shadow an API route. `MainLayout` is a `FluentLayout`: a header with the swarm's
 counts (`SwarmSummary`) and the theme switch, a `FluentNav` menu, the page. Pages and live parts derive from
 `LivePage`, which reloads their data once a second after the first interactive render. The dashboard (`/ui`)
-lists the tasks that wait for a person (`TaskAttention`) and shows a `WorkerCard` per worker from `WorkerRegistry.ListAsync` (online or not, its `WorkerState`, current task, that task's
+lists the tasks that wait for a person and the workers offline past `Master:WorkerLostAfter` that hold tasks
+(`TaskAttention`) and shows a `WorkerCard` per worker from `WorkerRegistry.ListAsync` (online or not, its `WorkerState`, current task, that task's
 latest event, the tasks it holds in review or stopped). The task list (`/ui/tasks`) filters by
 `TaskFilter` (kept in `?filter=`); the task page offers the stop, continue, requeue, cancel and retry actions of
 `TaskControl` and `TaskStore`, and shows the task's events by run (`EventRuns`, the run kept in `?run=`, the latest

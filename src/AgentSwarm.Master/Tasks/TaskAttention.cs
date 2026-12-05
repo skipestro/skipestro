@@ -2,17 +2,25 @@ using System.Text.Json;
 using AgentSwarm.Contracts;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
+using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master.Tasks;
 
 /// <summary>A task that waits for a person, and why.</summary>
 public sealed record AttentionItem(string TaskId, string Title, string Status, string Reason, DateTimeOffset UpdatedAt);
 
+/// <summary>A worker offline for long that still holds tasks, which wait for it.</summary>
+public sealed record LostWorker(string WorkerId, DateTimeOffset? LastSeenAt, IReadOnlyList<HeldTask> Tasks);
+
+/// <summary>A task a worker holds: one it runs or was given, or one whose working copy and session it keeps.</summary>
+public sealed record HeldTask(string Id, string Title, string Status);
+
 /// <summary>
-/// Finds the tasks that go nowhere until a person acts: stopped ones, recently failed ones, and queued ones that
-/// no registered worker able to sign in to Claude can take, because none serves all of their repositories.
+/// Finds what goes nowhere until a person acts: stopped tasks, recently failed ones, queued ones that no online
+/// worker able to sign in to Claude can take, because none serves all of their repositories, and workers offline
+/// for long with tasks that wait for them.
 /// </summary>
-public sealed class TaskAttention(SqliteDatabase database, TimeProvider timeProvider)
+public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOptions> options, TimeProvider timeProvider)
 {
     /// <summary>How long a failed task stays on the list; it stays failed until someone starts it again.</summary>
     public static readonly TimeSpan RecentFailures = TimeSpan.FromDays(7);
@@ -36,10 +44,13 @@ public sealed class TaskAttention(SqliteDatabase database, TimeProvider timeProv
                 failed = SwarmTaskStatus.Failed,
                 since,
             });
-        var workers = (await connection.QueryAsync<string>(
-                "SELECT repositories FROM workers WHERE agent_auth <> @noAuth",
+        var onlineSince = timeProvider.GetUtcNow() - options.Value.WorkerOfflineAfter;
+        var workers = (await connection.QueryAsync<(string Repositories, string? LastSeenAt)>(
+                "SELECT repositories, last_seen_at FROM workers WHERE agent_auth <> @noAuth",
                 new { noAuth = nameof(AgentAuth.None) }))
-            .Select(r => (JsonSerializer.Deserialize<List<string>>(r) ?? []).ToHashSet(StringComparer.Ordinal))
+            .Select(r => new SigningWorker(
+                (JsonSerializer.Deserialize<List<string>>(r.Repositories) ?? []).ToHashSet(StringComparer.Ordinal),
+                r.LastSeenAt is not null && Parse(r.LastSeenAt) >= onlineSince))
             .ToList();
         var repositories = (await connection.QueryAsync<(string TaskId, string Repository)>(
                 """
@@ -61,20 +72,65 @@ public sealed class TaskAttention(SqliteDatabase database, TimeProvider timeProv
             };
             if (reason is not null)
             {
-                items.Add(new AttentionItem(task.Id, task.Title, task.Status, reason, DateTimeOffset.Parse(task.UpdatedAt, System.Globalization.CultureInfo.InvariantCulture)));
+                items.Add(new AttentionItem(task.Id, task.Title, task.Status, reason, Parse(task.UpdatedAt)));
             }
         }
 
         return items;
     }
 
+    /// <summary>
+    /// The workers offline for longer than <see cref="MasterOptions.WorkerLostAfter"/> that hold tasks, the
+    /// longest silent first, each with its tasks.
+    /// </summary>
+    public async Task<IReadOnlyList<LostWorker>> LostWorkersAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        var rows = await connection.QueryAsync<(string WorkerId, string? LastSeenAt, string TaskId, string Title, string Status)>(
+            """
+            SELECT w.id, w.last_seen_at, t.id, t.title, t.status
+            FROM workers w JOIN tasks t ON t.worker_id = w.id
+            WHERE (w.last_seen_at IS NULL OR w.last_seen_at < @lostSince) AND t.status IN @held
+            ORDER BY w.last_seen_at, w.id, t.updated_at
+            """,
+            new
+            {
+                lostSince = (timeProvider.GetUtcNow() - options.Value.WorkerLostAfter).ToString("O"),
+                held = Held,
+            });
+        return rows
+            .GroupBy(r => (r.WorkerId, r.LastSeenAt))
+            .Select(g => new LostWorker(
+                g.Key.WorkerId,
+                g.Key.LastSeenAt is null ? null : Parse(g.Key.LastSeenAt),
+                g.Select(r => new HeldTask(r.TaskId, r.Title, r.Status)).ToList()))
+            .ToList();
+    }
+
+    /// <summary>States in which a task waits for its worker: given or running there, or kept there for later.</summary>
+    private static readonly string[] Held =
+    [
+        SwarmTaskStatus.Assigned, SwarmTaskStatus.Running, SwarmTaskStatus.Stopped, SwarmTaskStatus.InReview,
+    ];
+
     /// <summary>Why no worker can take a queued task with these repositories, or null if one can.</summary>
-    private static string? NoWorkerFor(List<string> repositories, List<HashSet<string>> workers) =>
-        workers.Any(w => repositories.All(w.Contains))
-            ? null
-            : workers.Count == 0
-                ? "Queued: no worker that can sign in to Claude has registered."
-                : $"Queued: no worker that can sign in to Claude serves {string.Join(", ", repositories)}.";
+    private static string? NoWorkerFor(List<string> repositories, List<SigningWorker> workers)
+    {
+        var capable = workers.Where(w => repositories.All(w.Repositories.Contains)).ToList();
+        var names = string.Join(", ", repositories);
+        return capable switch
+        {
+            _ when capable.Any(w => w.Online) => null,
+            [] when workers.Count == 0 => "Queued: no worker that can sign in to Claude has registered.",
+            [] => $"Queued: no worker that can sign in to Claude serves {names}.",
+            _ => $"Queued: every worker that serves {names} is offline.",
+        };
+    }
+
+    private static DateTimeOffset Parse(string time) => DateTimeOffset.Parse(time, System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>A registered worker able to sign in to Claude, with what it serves.</summary>
+    private sealed record SigningWorker(HashSet<string> Repositories, bool Online);
 
     private sealed class TaskRow
     {

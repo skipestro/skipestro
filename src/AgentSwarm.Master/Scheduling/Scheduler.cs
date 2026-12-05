@@ -12,7 +12,8 @@ namespace AgentSwarm.Master.Scheduling;
 
 /// <summary>
 /// Gives queued tasks to registered workers that serve every repository of the task and run no other task;
-/// a worker whose agent cannot sign in to Claude gets none.
+/// a worker whose agent cannot sign in to Claude gets none, nor does one that is offline, since its command would
+/// wait in its queue while another worker could take the task.
 /// The status change and the AssignTask command are written in one transaction.
 /// </summary>
 public sealed class Scheduler(
@@ -38,10 +39,15 @@ public sealed class Scheduler(
                    NOT EXISTS (SELECT 1 FROM tasks t
                                WHERE t.worker_id = w.id AND t.status IN @occupying) AS Idle
             FROM workers w
-            WHERE w.agent_auth <> @noAuth
+            WHERE w.agent_auth <> @noAuth AND w.last_seen_at >= @onlineSince
             ORDER BY w.registered_at
             """,
-            new { occupying = SwarmTaskStatus.OccupyingWorker, noAuth = nameof(AgentAuth.None) },
+            new
+            {
+                occupying = SwarmTaskStatus.OccupyingWorker,
+                noAuth = nameof(AgentAuth.None),
+                onlineSince = (timeProvider.GetUtcNow() - options.Value.WorkerOfflineAfter).ToString("O"),
+            },
             transaction)).ToList();
 
         var queued = await connection.QueryAsync<QueuedRow>(

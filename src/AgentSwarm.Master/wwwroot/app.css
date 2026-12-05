@@ -21,6 +21,7 @@ h1 { font-size: var(--fontSizeBase600); font-weight: var(--fontWeightSemibold); 
 .attention ul { list-style: none; padding: 0; margin: 0; }
 .attention li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; padding: 0.4rem 0 0.4rem 0.75rem; border-left: 3px solid var(--colorPaletteMarigoldBorderActive, var(--colorNeutralStroke1)); border-bottom: 1px solid var(--colorNeutralStroke2); }
 .attention-reason { flex-basis: 100%; font-size: var(--fontSizeBase200); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attention-reason.attention-wrap { white-space: normal; }
 .worker-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); gap: 1rem; align-items: stretch; }
 .worker-card { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
 .worker-head { display: flex; align-items: center; gap: 0.5rem; }

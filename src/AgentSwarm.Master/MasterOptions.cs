@@ -18,6 +18,12 @@ public sealed class MasterOptions
     /// </summary>
     public TimeSpan WorkerOfflineAfter { get; set; } = TimeSpan.FromSeconds(45);
 
+    /// <summary>
+    /// How long a worker may be offline before the dashboard asks a person about the tasks it holds: to wait for
+    /// it, or to take it out of the swarm so that they go to other workers.
+    /// </summary>
+    public TimeSpan WorkerLostAfter { get; set; } = TimeSpan.FromMinutes(10);
+
     /// <summary>How often the scheduler looks for queued tasks.</summary>
     public TimeSpan SchedulerInterval { get; set; } = TimeSpan.FromSeconds(1);
 
