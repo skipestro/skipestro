@@ -1,10 +1,30 @@
 @page "/ui"
 @inherits LivePage
 @inject WorkerRegistry Registry
+@inject TaskAttention Attention
+@inject TimeProvider Clock
 
 <PageTitle>Dashboard · AgentSwarm</PageTitle>
 
 <h1>Dashboard</h1>
+
+@if (_attention is { Count: > 0 })
+{
+    <section class="attention">
+        <h2>Needs attention (@_attention.Count)</h2>
+        <ul>
+            @foreach (var item in _attention)
+            {
+                <li @key="item.TaskId">
+                    <StatusBadge Status="@item.Status" />
+                    <a href="ui/task/@item.TaskId" class="task-link">@item.Title</a>
+                    <span class="muted" title="@Format.Time(item.UpdatedAt)">@Format.Ago(item.UpdatedAt, Clock.GetUtcNow())</span>
+                    <div class="attention-reason" title="@item.Reason">@item.Reason</div>
+                </li>
+            }
+        </ul>
+    </section>
+}
 
 @if (_workers is null)
 {
@@ -34,7 +54,11 @@ else
 
 @code {
     private IReadOnlyList<WorkerView>? _workers;
+    private IReadOnlyList<AttentionItem>? _attention;
 
-    protected override async Task LoadAsync(CancellationToken cancellationToken) =>
+    protected override async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        _attention = await Attention.ListAsync(cancellationToken);
         _workers = await Registry.ListAsync(cancellationToken);
+    }
 }

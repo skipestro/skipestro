@@ -14,7 +14,7 @@
             <a href="ui/task/@task.Id" class="task-link">@task.Title</a>
             @if (task.TakenAt is { } taken)
             {
-                <span class="muted" title="@Format.Time(taken)">· for @Format.Duration(Clock.GetUtcNow() - taken)</span>
+                <span class="muted worker-taken" title="@Format.Time(taken)">· for @Format.Duration(Clock.GetUtcNow() - taken)</span>
             }
         </div>
         @if (task.LastEvent is { } last)

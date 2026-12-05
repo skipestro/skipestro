@@ -64,6 +64,7 @@ public static class MasterApp
         builder.Services.AddSwarmMessaging(options.NodeId, options.DatabasePath, options.NatsUrl, MasterSchema.Migrations);
         builder.Services.AddSingleton<TaskStore>();
         builder.Services.AddSingleton<TaskControl>();
+        builder.Services.AddSingleton<TaskAttention>();
         builder.Services.AddSingleton<Scheduler>();
         builder.Services.AddSingleton<WorkerEventApplier>();
         builder.Services.AddSingleton<WorkerRegistry>();

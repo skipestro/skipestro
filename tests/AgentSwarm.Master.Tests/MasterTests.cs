@@ -17,6 +17,7 @@ public sealed class MasterTests : IAsyncLifetime
     private TaskStore _tasks = null!;
     private TaskControl _control = null!;
     private WorkerRegistry _registry = null!;
+    private TaskAttention _attention = null!;
     private Scheduler _scheduler = null!;
     private InboxProcessor _inbox = null!;
     private WorkerEventApplier _events = null!;
@@ -29,6 +30,7 @@ public sealed class MasterTests : IAsyncLifetime
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         _control = new TaskControl(_db.Database, outbox, TimeProvider.System);
         _registry = new WorkerRegistry(_db.Database, TimeProvider.System);
+        _attention = new TaskAttention(_db.Database, TimeProvider.System);
         var options = Options.Create(_options = new MasterOptions
         {
             Repositories =
@@ -122,6 +124,47 @@ public sealed class MasterTests : IAsyncLifetime
         await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.None), Ct);
 
         Assert.Equal(WorkerState.NoClaude, Assert.Single(await _registry.ListAsync(Ct)).State);
+    }
+
+    [Fact]
+    public async Task Queued_task_needs_attention_while_no_worker_able_to_sign_in_serves_its_repositories()
+    {
+        var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
+        Assert.Contains("no worker that can sign in to Claude has registered", Assert.Single(await _attention.ListAsync(Ct)).Reason, StringComparison.Ordinal);
+
+        await _registry.RegisterAsync(new RegisterRequest("docs-only", Protocol.Version, ["docs"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("unsigned", Protocol.Version, ["app"], AgentAuth.None), Ct);
+        var item = Assert.Single(await _attention.ListAsync(Ct));
+        Assert.Equal((task.Id, SwarmTaskStatus.Queued), (item.TaskId, item.Status));
+        Assert.Contains("serves app", item.Reason, StringComparison.Ordinal);
+
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app", "docs"], AgentAuth.ApiKey), Ct);
+        Assert.Empty(await _attention.ListAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Stopped_and_recently_failed_tasks_need_attention()
+    {
+        var stopped = await StoppedTaskAsync();
+        var failed = await _tasks.CreateAsync("app", "Broken", "", Ct);
+        await _scheduler.AssignQueuedAsync(Ct);
+        await ApplyAsync("w1", failed.Id, 1, MessageTypes.TaskResult, new TaskResult(failed.Id, TaskOutcome.Failed, [], "s-2", Error: "Broke."));
+        var old = await _tasks.CreateAsync("app", "Old", "", Ct);
+        await _scheduler.AssignQueuedAsync(Ct);
+        await ApplyAsync("w1", old.Id, 1, MessageTypes.TaskResult, new TaskResult(old.Id, TaskOutcome.Failed, [], "s-3", Error: "Long ago."));
+        await using (var connection = await _db.Database.OpenAsync(Ct))
+        {
+            await connection.ExecuteAsync(
+                "UPDATE tasks SET updated_at = @at WHERE id = @id",
+                new { at = (DateTimeOffset.UtcNow - TaskAttention.RecentFailures - TimeSpan.FromHours(1)).ToString("O"), id = old.Id });
+        }
+
+        var items = await _attention.ListAsync(Ct);
+
+        Assert.Equal(
+            [(stopped.Id, SwarmTaskStatus.Stopped), (failed.Id, SwarmTaskStatus.Failed)],
+            items.Select(i => (i.TaskId, i.Status)));
+        Assert.Equal("Broke.", items[1].Reason);
     }
 
     [Fact]

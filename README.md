@@ -68,7 +68,8 @@ uncommitted, the worker asks it once more to commit them, and fails the task if 
 worker pushes the task branch, and only it: a history the agent rewrote, such as a rebase onto the base branch,
 replaces the pushed one with `--force-with-lease`, so a task branch someone else moved is never overwritten.
 
-Open `http://localhost:5080/` for the web UI: a dashboard with a card per registered worker (its state, the task
+Open `http://localhost:5080/` for the web UI: a dashboard with the tasks that wait for a person (stopped ones,
+ones failed in the last week, queued ones that no worker able to sign in to Claude can take) and a card per registered worker (its state, the task
 it runs and for how long, that task's latest event, and the tasks in review or stopped it still holds), the task
 list, filtered to open, in review, finished or all tasks,
 each task's details with its pull requests, cost and events split by run, the latest shown first (a run of tool
