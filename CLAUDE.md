@@ -105,7 +105,7 @@ record what is done. `ForgejoAdapter` is the only
 `ITaskSource`/`IForge`; `IForgeRegistry` maps catalog repositories to adapters.
 
 **Web UI** (`Components/`). Blazor with interactive server rendering on Fluent UI Blazor v5
-(`Microsoft.FluentUI.AspNetCore.Components`, MIT, listed in `THIRD-PARTY-NOTICES.md`), pages under `/ui` (`/`
+(`Microsoft.FluentUI.AspNetCore.Components`, and its `.Charts` package, MIT, listed in `THIRD-PARTY-NOTICES.md`), pages under `/ui` (`/`
 redirects there) so they never shadow an API route. `MainLayout` is a `FluentLayout`: a header with the swarm's
 counts (`SwarmSummary`) and the theme switch, a `FluentNav` menu, the page. Pages and live parts derive from
 `LivePage`, which reloads their data once a second after the first interactive render. The dashboard (`/ui`)
@@ -114,7 +114,10 @@ lists the tasks that wait for a person and the workers offline past `Master:Work
 latest event, the tasks it holds in review or stopped). The task list (`/ui/tasks`) filters by
 `TaskFilter` (kept in `?filter=`); the task page offers the stop, continue, requeue, cancel and retry actions of
 `TaskControl` and `TaskStore`, and shows the task's events by run (`EventRuns`, the run kept in `?run=`, the latest
-followed when none is chosen). Styling uses the theme's tokens in `wwwroot/app.css`, so both themes apply.
+followed when none is chosen). The usage page (`/ui/usage`) shows `UsageReport`'s summary of `message_usage` for a
+`UsagePeriod` (`?period=`) by hour or day (`?by=`): SQL sums per UTC hour and model, the hours land in the master's
+time zone, and `UsageChart` makes the stacked bars of tokens by kind with the cost as a line; its period and
+grouping switches are plain links, since `FluentTabs` calls back while it is torn down. Styling uses the theme's tokens in `wwwroot/app.css`, so both themes apply.
 `MasterApp` pins `ApplicationName` to the master assembly so that `MapStaticAssets` finds its manifest when a test
 host builds the app.
 

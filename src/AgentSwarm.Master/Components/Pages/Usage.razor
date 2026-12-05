@@ -1,0 +1,115 @@
+@page "/ui/usage"
+@using AgentSwarm.Master.Usage
+@using Microsoft.FluentUI.AspNetCore.Components.Charts
+@inherits LivePage
+@inject UsageReport Report
+@inject NavigationManager Navigation
+
+<PageTitle>Usage · AgentSwarm</PageTitle>
+
+<h1>Usage</h1>
+
+<div class="toolbar">
+    <nav class="segments" aria-label="Period">
+        @foreach (var period in UsagePeriod.Each)
+        {
+            <a href="@Link(period, null)" class="@(period == Period ? "segment active" : "segment")"
+               aria-current="@(period == Period ? "page" : null)">@period.Title</a>
+        }
+    </nav>
+    <nav class="segments" aria-label="Bars">
+        @foreach (var grouping in Enum.GetValues<UsageGrouping>())
+        {
+            <a href="@Link(Period, grouping)" class="@(grouping == Grouping ? "segment active" : "segment")"
+               aria-current="@(grouping == Grouping ? "page" : null)">By @grouping.ToString().ToLowerInvariant()</a>
+        }
+    </nav>
+</div>
+
+@if (_summary is null)
+{
+    <FluentProgressBar />
+}
+else
+{
+    var totals = _summary.Totals;
+    <div class="usage-totals">
+        <div><span class="muted">Cost</span><strong class="number">@Format.Cost(totals.CostUsd)</strong></div>
+        <div><span class="muted">Tokens</span><strong class="number">@Format.Count(totals.Tokens)</strong></div>
+        <div><span class="muted">Input</span><span class="number">@Format.Count(totals.Input)</span></div>
+        <div><span class="muted">Cache write</span><span class="number">@Format.Count(totals.CacheWrite)</span></div>
+        <div><span class="muted">Cache read</span><span class="number">@Format.Count(totals.CacheRead)</span></div>
+        <div><span class="muted">Output</span><span class="number">@Format.Count(totals.Output)</span></div>
+        <div><span class="muted">Responses</span><span class="number">@Format.Count(totals.Responses)</span></div>
+    </div>
+    @if (totals.UnpricedResponses > 0)
+    {
+        <p class="muted">
+            @Format.Count(totals.UnpricedResponses) responses are of a model without a price in <code>Master:Pricing</code>;
+            their tokens count, their cost does not.
+        </p>
+    }
+
+    @if (totals.Responses == 0)
+    {
+        <p class="muted">No model responses in the last @Period.Title.</p>
+    }
+    else
+    {
+        <FluentVerticalStackedBarChart ChartTitle="@($"Tokens by {Grouping.ToString().ToLowerInvariant()}")"
+                                       ChartData="@_chart" Width="100%" Height="360px"
+                                       YAxisTitle="Tokens" SecondaryYAxisTitle="Cost, USD"
+                                       HideLabels="true" RotateXAxisLabels="@(_chart.Count > 12)" />
+
+        <h2 class="usage-heading">By model</h2>
+        <FluentDataGrid Items="@_summary.Models.AsQueryable()" TGridItem="ModelUsage"
+                        GridTemplateColumns="minmax(12rem, 2fr) repeat(6, minmax(6rem, 1fr))">
+            <PropertyColumn Title="Model" Property="@(m => m.Model ?? "–")" />
+            <TemplateColumn Title="Input" Align="DataGridCellAlignment.End"><span class="number">@Format.Count(context.Totals.Input)</span></TemplateColumn>
+            <TemplateColumn Title="Cache write" Align="DataGridCellAlignment.End"><span class="number">@Format.Count(context.Totals.CacheWrite)</span></TemplateColumn>
+            <TemplateColumn Title="Cache read" Align="DataGridCellAlignment.End"><span class="number">@Format.Count(context.Totals.CacheRead)</span></TemplateColumn>
+            <TemplateColumn Title="Output" Align="DataGridCellAlignment.End"><span class="number">@Format.Count(context.Totals.Output)</span></TemplateColumn>
+            <TemplateColumn Title="Responses" Align="DataGridCellAlignment.End"><span class="number">@Format.Count(context.Totals.Responses)</span></TemplateColumn>
+            <TemplateColumn Title="Cost" Align="DataGridCellAlignment.End"><span class="number">@Format.Cost(context.Totals.CostUsd)</span></TemplateColumn>
+        </FluentDataGrid>
+    }
+}
+
+@code {
+    private UsageSummary? _summary;
+    private IReadOnlyList<VerticalStackedBarChartData> _chart = [];
+
+    /// <summary>The period shown, kept in the address so that it can be shared.</summary>
+    [SupplyParameterFromQuery(Name = "period")]
+    public string? PeriodKey { get; set; }
+
+    /// <summary>Hour or day bars; without one, the period's own.</summary>
+    [SupplyParameterFromQuery(Name = "by")]
+    public string? GroupingKey { get; set; }
+
+    private UsagePeriod Period => UsagePeriod.Find(PeriodKey);
+
+    private UsageGrouping Grouping => Enum.TryParse<UsageGrouping>(GroupingKey, ignoreCase: true, out var grouping) ? grouping : Period.Grouping;
+
+    protected override async Task LoadAsync(CancellationToken cancellationToken)
+    {
+        // The master runs where its pages are opened, so its time zone is the viewer's.
+        var summary = await Report.GetAsync(Period, Grouping, TimeZoneInfo.Local, cancellationToken);
+
+        // The chart is drawn by script in the browser; it is handed new data only when there is some.
+        if (_summary is null || _summary.Grouping != summary.Grouping || !_summary.Buckets.SequenceEqual(summary.Buckets))
+        {
+            _chart = UsageChart.Bars(summary);
+        }
+
+        _summary = summary;
+    }
+
+    /// <summary>The address of a period with its grouping, leaving out what is the default.</summary>
+    private string Link(UsagePeriod period, UsageGrouping? grouping) =>
+        Navigation.GetUriWithQueryParameters(new Dictionary<string, object?>
+        {
+            ["period"] = period == UsagePeriod.Day ? null : period.Key,
+            ["by"] = grouping is null || grouping == period.Grouping ? null : grouping.ToString()!.ToLowerInvariant(),
+        });
+}

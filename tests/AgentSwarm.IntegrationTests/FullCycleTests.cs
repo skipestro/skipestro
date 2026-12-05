@@ -106,6 +106,9 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             var page = await client.GetStringAsync(new Uri($"/ui/task/{task.Id}", UriKind.Relative), TestContext.Current.CancellationToken);
             Assert.Contains(change.Branch, page, StringComparison.Ordinal);
             Assert.Contains("$0.25", page, StringComparison.Ordinal);
+            var usage = await client.GetStringAsync(new Uri("/ui/usage", UriKind.Relative), TestContext.Current.CancellationToken);
+            Assert.Contains("$0.25", usage, StringComparison.Ordinal);
+            Assert.Contains("fake-model", usage, StringComparison.Ordinal);
             var dashboard = await client.GetStringAsync(new Uri("/ui", UriKind.Relative), TestContext.Current.CancellationToken);
             Assert.Contains("worker-1", dashboard, StringComparison.Ordinal);
             Assert.Contains("API key", dashboard, StringComparison.Ordinal);

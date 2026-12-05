@@ -10,6 +10,7 @@ licenses.
 | Package | Copyright |
 |---|---|
 | Microsoft.FluentUI.AspNetCore.Components | Copyright (c) Microsoft Corporation |
+| Microsoft.FluentUI.AspNetCore.Components.Charts | Copyright (c) Microsoft Corporation |
 | Microsoft.FluentUI.AspNetCore.Components.Icons (Fluent UI System Icons) | Copyright (c) Microsoft Corporation |
 | Microsoft.Data.Sqlite | Copyright (c) .NET Foundation and Contributors |
 | Microsoft.Extensions.Configuration.Json, Microsoft.Extensions.Hosting, Microsoft.Extensions.Hosting.WindowsServices | Copyright (c) .NET Foundation and Contributors |

@@ -75,7 +75,10 @@ it runs and for how long, that task's latest event, and the tasks in review or s
 list, filtered to open, in review, finished or all tasks,
 each task's details with its pull requests, cost and events split by run, the latest shown first (a run of tool
 calls shows as one line, such as `Bash ×3, Read`, and the master's own steps, a review sent back or a retry with its
-note, show among them). It updates live, follows the system's
+note, show among them), and the token usage of the last 24 hours, 7 or 30 days by hour or day, with its cost and a
+breakdown by model. Tokens are counted per model response as the sessions run; their cost comes from the price table
+in `Master:Pricing` (US dollars per million tokens of input, cache write, cache read and output, by model id), so
+on a subscription it shows what the tokens would have cost, and a model missing there counts its tokens only. It updates live, follows the system's
 light or dark theme until switched, and a task's page has its actions: stop a running task, then continue it, queue
 it again or cancel it, and start a failed or cancelled one again; like the API it listens on localhost only and has
 no sign-in.

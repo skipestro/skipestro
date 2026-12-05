@@ -69,6 +69,7 @@ public static class MasterApp
         builder.Services.AddSingleton<Scheduler>();
         builder.Services.AddSingleton<WorkerEventApplier>();
         builder.Services.AddSingleton<UsagePricing>();
+        builder.Services.AddSingleton<UsageReport>();
         builder.Services.AddSingleton<WorkerRegistry>();
         builder.Services.AddHostedService<MasterMessagingService>();
         builder.Services.AddHostedService<SchedulerService>();
