@@ -280,6 +280,16 @@ Running the installer again upgrades the programs and keeps the data, the key an
 removes the data, the key and the settings too. The working copies, the cached clones and the hooks' logs are under
 `C:\ProgramData\AgentSwarm\Worker\workspaces`; the worker logs to the Application event log.
 
+A variable the worker and everything it runs (the hooks, the agent's commands) should see goes into the service's own
+environment, once: running the installer again keeps it. For example, with Docker Desktop, whose pipe only its own
+user may open, expose its daemon on `tcp://localhost:2375` in its settings and point the worker there:
+
+```powershell
+$key = 'HKLM:\SYSTEM\CurrentControlSet\Services\AgentSwarm-Worker'
+Set-ItemProperty $key Environment (@((Get-ItemProperty $key).Environment) + 'DOCKER_HOST=tcp://localhost:2375') -Type MultiString
+Restart-Service AgentSwarm-Worker
+```
+
 ## Tests
 
 ```shell

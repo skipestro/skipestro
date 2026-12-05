@@ -40,9 +40,13 @@ function Set-NodeService([string]$Name, [string]$DisplayName, [string]$Command, 
     sc.exe failure $Name reset= 86400 actions= restart/10000/restart/60000/restart/60000 | Out-Null
 }
 
-# Names the file the service reads its settings from, in the service's own environment.
+# Names the file the service reads its settings from, in the service's own environment. Any other variable set
+# there by hand (DOCKER_HOST, say) is kept, so installing again does not lose it.
 function Set-NodeSettingsVariable([string]$Service, [string]$Settings) {
-    Set-ItemProperty -Path "HKLM:\SYSTEM\CurrentControlSet\Services\$Service" -Name Environment -Type MultiString -Value @("AGENTSWARM_CONFIG=$Settings")
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$Service"
+    $others = @((Get-ItemProperty -Path $key -Name Environment -ErrorAction SilentlyContinue).Environment |
+        Where-Object { $_ -and $_ -notlike 'AGENTSWARM_CONFIG=*' })
+    Set-ItemProperty -Path $key -Name Environment -Type MultiString -Value (@("AGENTSWARM_CONFIG=$Settings") + $others)
 }
 
 function Invoke-Icacls {
