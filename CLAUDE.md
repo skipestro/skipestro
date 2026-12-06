@@ -142,8 +142,11 @@ host builds the app.
 **MCP server** (`Mcp/SwarmTools.cs`). `/mcp` serves the same operations to an agent such as Claude Code over
 Streamable HTTP, stateless, without authentication like the API (`Master:Mcp:Enabled`, on by default):
 `list_tasks`, `get_task`, `get_task_log` (paged by event id), `create_task` (through `TaskCreation`, as `POST /tasks`),
-`control_task` (stop, continue, requeue, cancel, retry, delete), `answer_questions` and `list_workers`; a refusal is
-an `McpException` carrying the API's reason. It is registered for interactive sessions in user scope outside this
+`control_task` (stop, continue, requeue, cancel, retry, delete), `answer_questions`, `list_workers`, and
+`wait_for_task`, which polls the task every `Master:Mcp:WaitPollInterval` until it reaches one of the given states or
+its timeout (at most 10 minutes, so a client's own call timeout is not hit; the caller calls again), reporting progress
+meanwhile, and returns it with the log events after the caller's cursor; a refusal is an `McpException` carrying the
+API's reason. It is registered for interactive sessions in user scope outside this
 repository, never in a committed `.mcp.json`, which AgentSwarm's own agents would load.
 
 **Installed nodes.** `MasterApp` and `WorkerApp` run as the Windows services `AgentSwarm-Master` and

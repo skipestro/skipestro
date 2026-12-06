@@ -36,7 +36,7 @@ public sealed class McpServerTests : IAsyncLifetime, IDisposable
 
             var tools = await client.ListToolsAsync(cancellationToken: ct);
             Assert.Equal(
-                ["answer_questions", "control_task", "create_task", "get_task", "get_task_log", "list_tasks", "list_workers"],
+                ["answer_questions", "control_task", "create_task", "get_task", "get_task_log", "list_tasks", "list_workers", "wait_for_task"],
                 tools.Select(t => t.Name).Order(StringComparer.Ordinal));
 
             var created = await client.CallToolAsync(
@@ -49,6 +49,14 @@ public sealed class McpServerTests : IAsyncLifetime, IDisposable
 
             var details = await client.CallToolAsync("get_task", new Dictionary<string, object?> { ["id"] = task.Id }, cancellationToken: ct);
             Assert.Equal(task.Id, Read<JsonElement>(details).GetProperty("task").GetProperty("id").GetString());
+
+            var waited = await client.CallToolAsync(
+                "wait_for_task",
+                new Dictionary<string, object?> { ["id"] = task.Id, ["until"] = new List<string> { "Running" }, ["timeoutSeconds"] = 1 },
+                cancellationToken: ct);
+            var wait = Read<JsonElement>(waited);
+            Assert.True(wait.GetProperty("timedOut").GetBoolean());
+            Assert.Equal(SwarmTaskStatus.Queued, wait.GetProperty("task").GetProperty("status").GetString());
 
             var missing = await client.CallToolAsync("get_task", new Dictionary<string, object?> { ["id"] = "missing" }, cancellationToken: ct);
             Assert.True(missing.IsError);

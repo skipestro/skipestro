@@ -30,6 +30,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
         var options = Options.Create(new MasterOptions
         {
             Repositories = { ["app"] = new CatalogRepository { Url = "ssh://git@forge/app.git", BaseBranch = "main" } },
+            Mcp = { WaitPollInterval = TimeSpan.FromMilliseconds(20) },
         });
         _store = new TaskStore(_db.Database, TimeProvider.System);
         _registry = new WorkerRegistry(_db.Database, options, TimeProvider.System);
@@ -42,7 +43,8 @@ public sealed class SwarmToolsTests : IAsyncLifetime
             new TaskControl(_db.Database, outbox, TimeProvider.System),
             new TaskQuestions(_db.Database, outbox, TimeProvider.System),
             new TaskDeletion(_db.Database, outbox),
-            _registry);
+            _registry,
+            options);
     }
 
     public async ValueTask DisposeAsync() => await _db.DisposeAsync();
@@ -148,6 +150,61 @@ public sealed class SwarmToolsTests : IAsyncLifetime
         var worker = Assert.Single(await _tools.ListWorkersAsync(Ct));
 
         Assert.Equal(("w1", task.Id), (worker.Id, worker.CurrentTask?.Id));
+    }
+
+    [Fact]
+    public async Task Wait_returns_at_once_for_a_task_already_settled_with_the_events_after_the_given_one()
+    {
+        var task = await RunningTaskAsync();
+        await _tools.ControlTaskAsync(task.Id, "stop", cancellationToken: Ct);
+        var events = await _store.GetEventsAsync(task.Id, Ct);
+
+        var waited = await _tools.WaitForTaskAsync(task.Id, afterEventId: events[1].Id, timeoutSeconds: 600, cancellationToken: Ct);
+
+        Assert.Equal((SwarmTaskStatus.Stopped, false), (waited.Task.Status, waited.TimedOut));
+        Assert.Equal(events.Skip(2).Select(e => e.Id), waited.NewEvents.Select(e => e.Id));
+        Assert.Equal((events[^1].Id, false), (waited.NextAfterEventId, waited.MoreEvents));
+    }
+
+    [Fact]
+    public async Task Wait_times_out_while_the_task_stays_as_it_is()
+    {
+        var task = await _tools.CreateTaskAsync("app", "Fix", "", cancellationToken: Ct);
+
+        var now = await _tools.WaitForTaskAsync(task.Id, timeoutSeconds: 0, cancellationToken: Ct);
+        var later = await _tools.WaitForTaskAsync(task.Id, ["Running"], timeoutSeconds: 1, cancellationToken: Ct);
+
+        Assert.Equal((SwarmTaskStatus.Queued, true), (now.Task.Status, now.TimedOut));
+        Assert.Equal((SwarmTaskStatus.Queued, true), (later.Task.Status, later.TimedOut));
+        Assert.Empty(later.NewEvents);
+        Assert.Equal(0, later.NextAfterEventId);
+    }
+
+    [Fact]
+    public async Task Wait_returns_once_the_task_reaches_a_state_waited_for()
+    {
+        var task = await _tools.CreateTaskAsync("app", "Fix", "", cancellationToken: Ct);
+
+        var waiting = _tools.WaitForTaskAsync(task.Id, ["Stopped", "Cancelled"], timeoutSeconds: 60, cancellationToken: Ct);
+        await Task.Delay(200, Ct);
+        Assert.False(waiting.IsCompleted);
+        await _tools.ControlTaskAsync(task.Id, "stop", cancellationToken: Ct);
+        var waited = await waiting.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        Assert.Equal((SwarmTaskStatus.Stopped, false), (waited.Task.Status, waited.TimedOut));
+        Assert.Equal(TaskEvents.Stopped, Assert.Single(waited.NewEvents).Kind);
+    }
+
+    [Fact]
+    public async Task Wait_refuses_unknown_states_and_timeouts_out_of_range()
+    {
+        var task = await _tools.CreateTaskAsync("app", "Fix", "", cancellationToken: Ct);
+
+        var state = await Assert.ThrowsAsync<McpException>(() => _tools.WaitForTaskAsync(task.Id, ["Merged"], cancellationToken: Ct));
+        await Assert.ThrowsAsync<McpException>(() => _tools.WaitForTaskAsync(task.Id, timeoutSeconds: 601, cancellationToken: Ct));
+        await Assert.ThrowsAsync<McpException>(() => _tools.WaitForTaskAsync("missing", cancellationToken: Ct));
+
+        Assert.Contains("Unknown state 'Merged'", state.Message, StringComparison.Ordinal);
     }
 
     private async Task<TaskView> RunningTaskAsync()

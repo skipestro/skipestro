@@ -87,6 +87,9 @@ public sealed class McpOptions
 {
     /// <summary>Whether /mcp is served; like the HTTP API it has no authentication.</summary>
     public bool Enabled { get; set; } = true;
+
+    /// <summary>How often wait_for_task looks at the task it waits for.</summary>
+    public TimeSpan WaitPollInterval { get; set; } = TimeSpan.FromSeconds(1);
 }
 
 /// <summary>One forge: where it is and how the master's bot user signs in.</summary>

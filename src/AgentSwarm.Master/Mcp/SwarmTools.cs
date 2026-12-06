@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using AgentSwarm.Master.Components;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Master.Workers;
+using Microsoft.Extensions.Options;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 
@@ -21,6 +22,12 @@ public sealed record McpTaskDetails(
 public sealed record McpTaskLog(IReadOnlyList<TaskEventView> Events, long NextAfterEventId, bool More);
 
 /// <summary>
+/// What wait_for_task saw last: the task, whether the wait ran out before the task reached a state waited for, and
+/// the page of its log after the event the caller had read.
+/// </summary>
+public sealed record McpTaskWait(TaskView Task, bool TimedOut, IReadOnlyList<TaskEventView> NewEvents, long NextAfterEventId, bool MoreEvents);
+
+/// <summary>
 /// The master's MCP tools: the same operations as the HTTP API and the web UI, over the same services, for an
 /// agent that drives tasks end to end. A refusal comes back as a tool error with the API's reason.
 /// </summary>
@@ -31,13 +38,26 @@ public sealed class SwarmTools(
     TaskControl control,
     TaskQuestions questions,
     TaskDeletion deletion,
-    WorkerRegistry workers)
+    WorkerRegistry workers,
+    IOptions<MasterOptions> options)
 {
     /// <summary>How the tools read arguments and write results: the SDK's defaults, with enumerations by name as the API has them.</summary>
     public static readonly JsonSerializerOptions Json = new(McpJsonUtilities.DefaultOptions) { Converters = { new JsonStringEnumConverter() } };
 
     /// <summary>The most events get_task_log returns at once.</summary>
     public const int MaxLogPage = 200;
+
+    /// <summary>The longest wait_for_task waits in one call.</summary>
+    public const int MaxWaitSeconds = 600;
+
+    /// <summary>The states wait_for_task waits for unless told otherwise: those where the task needs a person, or has ended.</summary>
+    public static readonly IReadOnlyList<string> SettledStates =
+    [
+        SwarmTaskStatus.AwaitingAnswer, SwarmTaskStatus.InReview, SwarmTaskStatus.Stopped,
+        SwarmTaskStatus.Done, SwarmTaskStatus.Failed, SwarmTaskStatus.Cancelled,
+    ];
+
+    private static readonly TimeSpan ProgressInterval = TimeSpan.FromSeconds(10);
 
     [McpServerTool(Name = "list_tasks", ReadOnly = true)]
     [Description("Lists tasks, newest first.")]
@@ -87,6 +107,62 @@ public sealed class SwarmTools(
         var events = await store.GetEventsAsync(id, afterEventId, limit + 1, cancellationToken);
         var page = events.Take(limit).ToList();
         return new McpTaskLog(page, page.Count > 0 ? page[^1].Id : afterEventId, events.Count > limit);
+    }
+
+    [McpServerTool(Name = "wait_for_task", ReadOnly = true)]
+    [Description("Waits until a task reaches one of the given states, or until the timeout, and returns the task with the log " +
+        "events after afterEventId. Returns at once if the task is already in such a state. On timedOut, call it again to " +
+        "keep waiting; pass nextAfterEventId as afterEventId to get only newer events.")]
+    public async Task<McpTaskWait> WaitForTaskAsync(
+        [Description("The task id.")] string id,
+        [Description("The states to wait for; by default AwaitingAnswer, InReview, Stopped, Done, Failed and Cancelled. " +
+            "Others: Queued, Assigned, Running.")]
+        IReadOnlyList<string>? until = null,
+        [Description("Return only log events after this id; 0 for the start.")] long afterEventId = 0,
+        [Description("How long to wait at most, in seconds, up to 600.")] int timeoutSeconds = 120,
+        IProgress<ProgressNotificationValue>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (timeoutSeconds is < 0 or > MaxWaitSeconds)
+        {
+            throw new McpException($"The timeout must be between 0 and {MaxWaitSeconds} seconds.");
+        }
+
+        var states = until is { Count: > 0 } ? until : SettledStates;
+        if (states.FirstOrDefault(s => !SwarmTaskStatus.All.Contains(s)) is { } unknown)
+        {
+            throw new McpException($"Unknown state '{unknown}'; use any of: {string.Join(", ", SwarmTaskStatus.All)}.");
+        }
+
+        var started = TimeProvider.System.GetTimestamp();
+        var timeout = TimeSpan.FromSeconds(timeoutSeconds);
+        var reported = TimeSpan.Zero;
+        while (true)
+        {
+            var task = await FindAsync(id, cancellationToken);
+            var elapsed = TimeProvider.System.GetElapsedTime(started);
+            var settled = states.Contains(task.Status);
+            if (settled || elapsed >= timeout)
+            {
+                var events = await store.GetEventsAsync(id, afterEventId, MaxLogPage + 1, cancellationToken);
+                var page = events.Take(MaxLogPage).ToList();
+                return new McpTaskWait(task, !settled, page, page.Count > 0 ? page[^1].Id : afterEventId, events.Count > MaxLogPage);
+            }
+
+            if (elapsed - reported >= ProgressInterval)
+            {
+                reported = elapsed;
+                progress?.Report(new ProgressNotificationValue
+                {
+                    Progress = (float)elapsed.TotalSeconds,
+                    Total = timeoutSeconds,
+                    Message = $"The task is {task.Status}.",
+                });
+            }
+
+            var left = timeout - elapsed;
+            await Task.Delay(left < options.Value.Mcp.WaitPollInterval ? left : options.Value.Mcp.WaitPollInterval, cancellationToken);
+        }
     }
 
     [McpServerTool(Name = "create_task")]
