@@ -1,0 +1,30 @@
+---
+title: Installed Nodes
+---
+
+## Windows services
+
+`MasterApp` and `WorkerApp` run as the Windows services `AgentSwarm-Master` and `AgentSwarm-Worker` when started as
+one (content root then = their own folder); the master serves `GET /health` and `GET /version`.
+
+## Configuration
+
+`NodeConfiguration` (in Messaging) adds the JSON file named by `AGENTSWARM_CONFIG` (the installer's settings outside
+the program folder) after `appsettings.json`, below environment variables. The worker's `appsettings.json` holds
+what an installed node needs; `dotnet run` uses the Development environment (`Properties/launchSettings.json`),
+whose `appsettings.Development.json` starts the sidecar through `uv` from the source tree.
+
+## Versions
+
+`NodeVersion` (in Messaging) is the build's informational version, which a worker sends in
+`RegisterRequest.Version` and the master keeps in `workers.version`. `deploy/publish.ps1` builds both nodes and
+copies the sidecar's sources, stamped with the commit's version from GitVersion (`GitVersion.yml`: trunk-based, no
+tags, every commit on master raises it by its Conventional Commits type; the tool is pinned in
+`.config/dotnet-tools.json`); ordinary builds stay `1.0.0`.
+
+## Install scripts
+
+`deploy/install-master.ps1` and `deploy/install-worker.ps1` (helpers in `deploy/NodeSetup.ps1`, dot-sourced) need
+administrator rights, so they are checked by hand on this machine, not by the tests. The worker's installer
+rebuilds the sidecar's package in its environment on every run (`--reinstall-package`): uv keeps a built copy of an
+unchanged version, new sources or not.
