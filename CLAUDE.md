@@ -139,6 +139,13 @@ grouping switches are plain links, since `FluentTabs` calls back while it is tor
 `MasterApp` pins `ApplicationName` to the master assembly so that `MapStaticAssets` finds its manifest when a test
 host builds the app.
 
+**MCP server** (`Mcp/SwarmTools.cs`). `/mcp` serves the same operations to an agent such as Claude Code over
+Streamable HTTP, stateless, without authentication like the API (`Master:Mcp:Enabled`, on by default):
+`list_tasks`, `get_task`, `get_task_log` (paged by event id), `create_task` (through `TaskCreation`, as `POST /tasks`),
+`control_task` (stop, continue, requeue, cancel, retry, delete), `answer_questions` and `list_workers`; a refusal is
+an `McpException` carrying the API's reason. It is registered for interactive sessions in user scope outside this
+repository, never in a committed `.mcp.json`, which AgentSwarm's own agents would load.
+
 **Installed nodes.** `MasterApp` and `WorkerApp` run as the Windows services `AgentSwarm-Master` and
 `AgentSwarm-Worker` when started as one (content root then = their own folder); the master serves `GET /health` and
 `GET /version`. `NodeVersion` (in Messaging) is the build's informational version, which a worker sends in

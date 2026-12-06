@@ -157,15 +157,19 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         return row?.ToView();
     }
 
-    public async Task<IReadOnlyList<TaskEventView>> GetEventsAsync(string taskId, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<TaskEventView>> GetEventsAsync(string taskId, CancellationToken cancellationToken) =>
+        GetEventsAsync(taskId, 0, int.MaxValue, cancellationToken);
+
+    /// <summary>At most <paramref name="limit"/> events of a task recorded after the one with id <paramref name="afterId"/>, oldest first.</summary>
+    public async Task<IReadOnlyList<TaskEventView>> GetEventsAsync(string taskId, long afterId, int limit, CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<EventRow>(
             """
             SELECT id AS Id, kind AS Kind, summary AS Summary, occurred_at AS OccurredAt
-            FROM task_events WHERE task_id = @taskId ORDER BY id
+            FROM task_events WHERE task_id = @taskId AND id > @afterId ORDER BY id LIMIT @limit
             """,
-            new { taskId });
+            new { taskId, afterId, limit });
         return rows.Select(r => new TaskEventView(r.Id, r.Kind, r.Summary, DateTimeOffset.Parse(r.OccurredAt, System.Globalization.CultureInfo.InvariantCulture))).ToList();
     }
 

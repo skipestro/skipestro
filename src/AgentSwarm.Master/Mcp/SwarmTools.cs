@@ -1,0 +1,203 @@
+using System.ComponentModel;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using AgentSwarm.Master.Components;
+using AgentSwarm.Master.Tasks;
+using AgentSwarm.Master.Workers;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+
+namespace AgentSwarm.Master.Mcp;
+
+/// <summary>A task as get_task shows it: its working copy, pushed changes and questions, and the id of its latest event.</summary>
+public sealed record McpTaskDetails(
+    TaskView Task,
+    IReadOnlyList<TaskRepositoryView> Repositories,
+    IReadOnlyList<TaskChangeView> Changes,
+    IReadOnlyList<QuestionView> Questions,
+    long LastEventId);
+
+/// <summary>A page of a task's log; <see cref="NextAfterEventId"/> asks for the page after it.</summary>
+public sealed record McpTaskLog(IReadOnlyList<TaskEventView> Events, long NextAfterEventId, bool More);
+
+/// <summary>
+/// The master's MCP tools: the same operations as the HTTP API and the web UI, over the same services, for an
+/// agent that drives tasks end to end. A refusal comes back as a tool error with the API's reason.
+/// </summary>
+[McpServerToolType]
+public sealed class SwarmTools(
+    TaskStore store,
+    TaskCreation creation,
+    TaskControl control,
+    TaskQuestions questions,
+    TaskDeletion deletion,
+    WorkerRegistry workers)
+{
+    /// <summary>How the tools read arguments and write results: the SDK's defaults, with enumerations by name as the API has them.</summary>
+    public static readonly JsonSerializerOptions Json = new(McpJsonUtilities.DefaultOptions) { Converters = { new JsonStringEnumConverter() } };
+
+    /// <summary>The most events get_task_log returns at once.</summary>
+    public const int MaxLogPage = 200;
+
+    [McpServerTool(Name = "list_tasks", ReadOnly = true)]
+    [Description("Lists tasks, newest first.")]
+    public async Task<IReadOnlyList<TaskView>> ListTasksAsync(
+        [Description("Which tasks: open (not finished, the default), review (in review), finished (done, failed or cancelled) or all.")]
+        string filter = "open",
+        CancellationToken cancellationToken = default)
+    {
+        var found = TaskFilter.Each.FirstOrDefault(f => f.Key == filter)
+            ?? throw new McpException($"Unknown filter '{filter}'; use one of: {string.Join(", ", TaskFilter.Each.Select(f => f.Key))}.");
+        return [.. (await store.ListAsync(cancellationToken)).Where(t => found.Matches(t.Status))];
+    }
+
+    [McpServerTool(Name = "get_task", ReadOnly = true)]
+    [Description("Shows a task: its state, error, working copy, pushed changes with their pull requests, tokens and cost, " +
+        "every round of questions its agent asked (open ones have no answeredAt), and the id of its latest log event.")]
+    public async Task<McpTaskDetails> GetTaskAsync(
+        [Description("The task id.")] string id,
+        CancellationToken cancellationToken = default)
+    {
+        var task = await FindAsync(id, cancellationToken);
+        var events = await store.GetEventsAsync(id, cancellationToken);
+        return new McpTaskDetails(
+            task,
+            await store.GetRepositoriesAsync(id, cancellationToken),
+            await store.GetChangesAsync(id, cancellationToken),
+            await questions.ListAsync(id, cancellationToken),
+            events.Count > 0 ? events[^1].Id : 0);
+    }
+
+    [McpServerTool(Name = "get_task_log", ReadOnly = true)]
+    [Description("Reads a task's log, oldest first: what its worker reported (progress, the agent's tool calls and messages, " +
+        "results) and every step taken with it. Summaries are cut at 2000 characters; the session's full transcript is not kept here. " +
+        "Pass nextAfterEventId of one page as afterEventId to read the next.")]
+    public async Task<McpTaskLog> GetTaskLogAsync(
+        [Description("The task id.")] string id,
+        [Description("Return only events after this id; 0 for the start.")] long afterEventId = 0,
+        [Description("The most events to return, up to 200.")] int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        if (limit is < 1 or > MaxLogPage)
+        {
+            throw new McpException($"The limit must be between 1 and {MaxLogPage}.");
+        }
+
+        await FindAsync(id, cancellationToken);
+        var events = await store.GetEventsAsync(id, afterEventId, limit + 1, cancellationToken);
+        var page = events.Take(limit).ToList();
+        return new McpTaskLog(page, page.Count > 0 ? page[^1].Id : afterEventId, events.Count > limit);
+    }
+
+    [McpServerTool(Name = "create_task")]
+    [Description("Queues a task for an agent. A repository of a workspace runs in that workspace with the members named here " +
+        "or its default members.")]
+    public async Task<TaskView> CreateTaskAsync(
+        [Description("The catalog repository to work on.")] string repository,
+        [Description("A short title.")] string title,
+        [Description("What the agent is to do.")] string description,
+        [Description("For a workspace task: the member repositories to check out; omit for the workspace's defaults.")]
+        IReadOnlyList<string>? members = null,
+        [Description("Per repository, a base branch other than the catalog's.")]
+        IReadOnlyDictionary<string, string>? baseBranches = null,
+        [Description("The model to run on; omit for the master's default.")] string? model = null,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await creation.CreateAsync(new CreateTaskRequest(repository, title, description, members, baseBranches, model), cancellationToken);
+        return result.Task ?? throw new McpException(string.Join(" ", result.Errors.Select(e => $"{e.Key}: {string.Join(" ", e.Value)}")));
+    }
+
+    [McpServerTool(Name = "control_task", Destructive = true)]
+    [Description("Acts on a task as the buttons of its page do. stop: a queued, assigned or running task. continue, requeue, cancel: " +
+        "a stopped task once its worker confirmed the stop. retry: a failed or cancelled task, with an optional note for the agent. " +
+        "delete: a done, failed or cancelled task, for good. Returns the task as it is afterwards; null after delete.")]
+    public async Task<TaskView?> ControlTaskAsync(
+        [Description("The task id.")] string id,
+        [Description("One of: stop, continue, requeue, cancel, retry, delete.")] string action,
+        [Description("For retry only: a note the agent gets with the task.")] string? note = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (note is not null && action != "retry")
+        {
+            throw new McpException("A note goes with retry only.");
+        }
+
+        switch (action)
+        {
+            case "retry":
+                switch (await store.RetryAsync(id, cancellationToken, note))
+                {
+                    case RetryOutcome.NotFound:
+                        throw NotFound(id);
+                    case RetryOutcome.NotEnded:
+                        throw new McpException("Only a failed or cancelled task can be started again.");
+                }
+
+                break;
+            case "delete":
+                Check(id, action, await deletion.DeleteAsync(id, cancellationToken), "Only a task that is done, failed or cancelled can be deleted.");
+                return null;
+            case "stop":
+                Check(id, action, await control.StopAsync(id, cancellationToken));
+                break;
+            case "continue":
+                Check(id, action, await control.ContinueAsync(id, cancellationToken));
+                break;
+            case "requeue":
+                Check(id, action, await control.RequeueAsync(id, cancellationToken));
+                break;
+            case "cancel":
+                Check(id, action, await control.CancelAsync(id, cancellationToken));
+                break;
+            default:
+                throw new McpException($"Unknown action '{action}'; use one of: stop, continue, requeue, cancel, retry, delete.");
+        }
+
+        return await FindAsync(id, cancellationToken);
+    }
+
+    [McpServerTool(Name = "answer_questions")]
+    [Description("Answers the open questions of a task awaiting answers, which carries it on. Give an answer to every open " +
+        "question: the ids of the chosen options (exactly one unless the question is multiSelect) and an optional note.")]
+    public async Task<TaskView> AnswerQuestionsAsync(
+        [Description("The task id.")] string id,
+        [Description("One answer per open question.")] IReadOnlyList<QuestionAnswer> answers,
+        CancellationToken cancellationToken = default)
+    {
+        switch (await questions.AnswerAsync(id, answers, cancellationToken))
+        {
+            case { Outcome: AnswerOutcome.NotFound }:
+                throw NotFound(id);
+            case { Outcome: AnswerOutcome.Invalid, Error: var error }:
+                throw new McpException(error ?? "The answers do not fit the questions.");
+            case { Outcome: AnswerOutcome.NotAwaiting }:
+                throw new McpException("The task waits for no answers.");
+        }
+
+        return await FindAsync(id, cancellationToken);
+    }
+
+    [McpServerTool(Name = "list_workers", ReadOnly = true)]
+    [Description("Lists the registered workers: online or not, their state, the repositories they serve, the task each runs " +
+        "and its latest event, and the version each registered with.")]
+    public Task<IReadOnlyList<WorkerView>> ListWorkersAsync(CancellationToken cancellationToken = default) =>
+        workers.ListAsync(cancellationToken);
+
+    private async Task<TaskView> FindAsync(string id, CancellationToken cancellationToken) =>
+        await store.GetAsync(id, cancellationToken) ?? throw NotFound(id);
+
+    private static McpException NotFound(string id) => new($"There is no task '{id}'.");
+
+    private static void Check(string id, string action, ControlOutcome outcome, string? wrongState = null)
+    {
+        switch (outcome)
+        {
+            case ControlOutcome.NotFound:
+                throw NotFound(id);
+            case ControlOutcome.StillStopping:
+                throw new McpException("The worker has not confirmed the stop yet.");
+            case ControlOutcome.WrongState:
+                throw new McpException(wrongState ?? $"The task is not in a state to {action}.");
+        }
+    }
+}

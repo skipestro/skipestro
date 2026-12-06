@@ -1,6 +1,7 @@
 using AgentSwarm.Master.Components;
 using AgentSwarm.Master.Events;
 using AgentSwarm.Master.Forges;
+using AgentSwarm.Master.Mcp;
 using AgentSwarm.Master.Scheduling;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Master.Usage;
@@ -71,6 +72,7 @@ public static class MasterApp
 
         builder.Services.AddSwarmMessaging(options.NodeId, options.DatabasePath, options.NatsUrl, MasterSchema.Migrations);
         builder.Services.AddSingleton<TaskStore>();
+        builder.Services.AddSingleton<TaskCreation>();
         builder.Services.AddSingleton<TaskControl>();
         builder.Services.AddSingleton<TaskQuestions>();
         builder.Services.AddSingleton<TaskDeletion>();
@@ -91,6 +93,13 @@ public static class MasterApp
         // The API names enumerations, as it does the task states, rather than numbering them.
         builder.Services.ConfigureHttpJsonOptions(json => json.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         builder.Services.AddHealthChecks();
+        if (options.Mcp.Enabled)
+        {
+            // Stateless: every call stands alone, so a client survives a restart of the master.
+            builder.Services.AddMcpServer(server => server.ServerInfo = new() { Name = "agentswarm", Version = NodeVersion.Current })
+                .WithHttpTransport(http => http.Stateless = true)
+                .WithTools<SwarmTools>(SwarmTools.Json);
+        }
 
         var app = builder.Build();
         app.UseAntiforgery();
@@ -102,6 +111,11 @@ public static class MasterApp
         app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
         MapTaskApi(app);
         MapWorkerApi(app);
+        if (options.Mcp.Enabled)
+        {
+            app.MapMcp("/mcp");
+        }
+
         return app;
     }
 
@@ -119,38 +133,12 @@ public static class MasterApp
     {
         var tasks = app.MapGroup("/tasks");
 
-        tasks.MapPost("/", async (CreateTaskRequest request, TaskStore store, IOptions<MasterOptions> options, CancellationToken ct) =>
-        {
-            var errors = new Dictionary<string, string[]>();
-            TaskTarget? target = null;
-            if (string.IsNullOrWhiteSpace(request.Repository))
+        tasks.MapPost("/", async (CreateTaskRequest request, TaskCreation creation, CancellationToken ct) =>
+            await creation.CreateAsync(request, ct) switch
             {
-                errors["repository"] = ["Required."];
-            }
-            else
-            {
-                var resolved = TaskTargets.Resolve(options.Value, request.Repository.Trim(), request.Members, request.BaseBranches);
-                target = resolved.Target;
-                if (resolved.Errors.Count > 0)
-                {
-                    errors["repository"] = [.. resolved.Errors];
-                }
-            }
-
-            if (string.IsNullOrWhiteSpace(request.Title))
-            {
-                errors["title"] = ["Required."];
-            }
-
-            if (errors.Count > 0)
-            {
-                return Results.ValidationProblem(errors);
-            }
-
-            var model = string.IsNullOrWhiteSpace(request.Model) ? null : request.Model.Trim();
-            var task = await store.CreateAsync(request.Repository.Trim(), request.Title.Trim(), request.Description ?? "", ct, target, model);
-            return Results.Created($"/tasks/{task.Id}", task);
-        });
+                { Task: { } task } => Results.Created($"/tasks/{task.Id}", task),
+                var invalid => Results.ValidationProblem(invalid.Errors),
+            });
 
         tasks.MapGet("/", (TaskStore store, CancellationToken ct) => store.ListAsync(ct));
 

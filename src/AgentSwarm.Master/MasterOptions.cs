@@ -77,6 +77,16 @@ public sealed class MasterOptions
     /// model missing here gets no cost. On a subscription the cost is only what the tokens would have cost.
     /// </summary>
     public Dictionary<string, ModelPrice> Pricing { get; set; } = [];
+
+    /// <summary>The MCP server at /mcp, through which an agent such as Claude Code drives tasks.</summary>
+    public McpOptions Mcp { get; set; } = new();
+}
+
+/// <summary>The master's MCP server.</summary>
+public sealed class McpOptions
+{
+    /// <summary>Whether /mcp is served; like the HTTP API it has no authentication.</summary>
+    public bool Enabled { get; set; } = true;
 }
 
 /// <summary>One forge: where it is and how the master's bot user signs in.</summary>

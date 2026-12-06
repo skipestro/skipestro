@@ -14,6 +14,7 @@ licenses.
 | Microsoft.FluentUI.AspNetCore.Components.Icons (Fluent UI System Icons) | Copyright (c) Microsoft Corporation |
 | Microsoft.Data.Sqlite | Copyright (c) .NET Foundation and Contributors |
 | Microsoft.Extensions.Configuration.Json, Microsoft.Extensions.Hosting, Microsoft.Extensions.Hosting.WindowsServices | Copyright (c) .NET Foundation and Contributors |
+| Microsoft.Extensions.AI.Abstractions (used by the MCP SDK) | Copyright (c) .NET Foundation and Contributors |
 
 ```text
 MIT License
@@ -42,6 +43,7 @@ SOFTWARE.
 | Package | Copyright |
 |---|---|
 | Dapper | Copyright (c) 2019 Stack Exchange, Inc. |
+| ModelContextProtocol, ModelContextProtocol.Core, ModelContextProtocol.AspNetCore | © Model Context Protocol a Series of LF Projects, LLC. |
 | NATS.Net | Copyright (c) The NATS Authors |
 
 These are used under the Apache License, Version 2.0: <https://www.apache.org/licenses/LICENSE-2.0>.

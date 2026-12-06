@@ -62,6 +62,7 @@ Arrows to NATS point the way the connection is opened: both the master and the w
 | Forge adapter | Master | Keeps the repository catalog, opens pull requests and follows their review state |
 | Decision service | Master | Stores questions and answers, finds similar past decisions, routes the rest to a human |
 | Human channel | Master | Web UI for escalated questions, review of decisions, task and node status |
+| Agent channel | Master | MCP server with the same task operations as the web UI, so that an agent can drive and check tasks end to end |
 | Node registry | Master | Known workers, their capabilities, heartbeats and online state, protocol version; reconciles a worker's tasks when it reconnects |
 | NATS server | Master host | Durable streams for commands and events, delivery acks, redelivery, deduplication |
 | Node agent | Worker | Holds the NATS connection, accepts tasks, reports progress, keeps the local outbox and inbox |

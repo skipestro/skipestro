@@ -1,0 +1,170 @@
+using AgentSwarm.Contracts;
+using AgentSwarm.Master.Events;
+using AgentSwarm.Master.Mcp;
+using AgentSwarm.Master.Scheduling;
+using AgentSwarm.Master.Tasks;
+using AgentSwarm.Master.Usage;
+using AgentSwarm.Master.Workers;
+using AgentSwarm.Messaging;
+using AgentSwarm.Messaging.Tests;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using ModelContextProtocol;
+
+namespace AgentSwarm.Master.Tests;
+
+public sealed class SwarmToolsTests : IAsyncLifetime
+{
+    private TestDatabase _db = null!;
+    private TaskStore _store = null!;
+    private Scheduler _scheduler = null!;
+    private WorkerRegistry _registry = null!;
+    private InboxProcessor _inbox = null!;
+    private WorkerEventApplier _events = null!;
+    private SwarmTools _tools = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        _db = await TestDatabase.CreateAsync([.. MasterSchema.Migrations]);
+        var outbox = new Outbox("master", TimeProvider.System);
+        var options = Options.Create(new MasterOptions
+        {
+            Repositories = { ["app"] = new CatalogRepository { Url = "ssh://git@forge/app.git", BaseBranch = "main" } },
+        });
+        _store = new TaskStore(_db.Database, TimeProvider.System);
+        _registry = new WorkerRegistry(_db.Database, options, TimeProvider.System);
+        _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
+        _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
+        _events = new WorkerEventApplier(outbox, new UsagePricing(options), TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
+        _tools = new SwarmTools(
+            _store,
+            new TaskCreation(_store, options),
+            new TaskControl(_db.Database, outbox, TimeProvider.System),
+            new TaskQuestions(_db.Database, outbox, TimeProvider.System),
+            new TaskDeletion(_db.Database, outbox),
+            _registry);
+    }
+
+    public async ValueTask DisposeAsync() => await _db.DisposeAsync();
+
+    [Fact]
+    public async Task Create_task_queues_it_or_names_what_is_wrong()
+    {
+        var error = await Assert.ThrowsAsync<McpException>(() => _tools.CreateTaskAsync("nope", " ", "", cancellationToken: Ct));
+        Assert.Contains("repository:", error.Message, StringComparison.Ordinal);
+        Assert.Contains("title: Required.", error.Message, StringComparison.Ordinal);
+
+        var task = await _tools.CreateTaskAsync(" app ", " Fix ", "Do it.", model: "haiku", cancellationToken: Ct);
+
+        Assert.Equal(("app", "Fix", "Do it.", "haiku", SwarmTaskStatus.Queued), (task.Repository, task.Title, task.Description, task.Model, task.Status));
+        Assert.Equal(task.Id, Assert.Single(await _store.ListAsync(Ct)).Id);
+    }
+
+    [Fact]
+    public async Task List_tasks_filters_by_the_task_lists_groups()
+    {
+        var queued = await _tools.CreateTaskAsync("app", "Queued", "", cancellationToken: Ct);
+        var cancelled = await _tools.CreateTaskAsync("app", "Cancelled", "", cancellationToken: Ct);
+        await _tools.ControlTaskAsync(cancelled.Id, "stop", cancellationToken: Ct);
+        await _tools.ControlTaskAsync(cancelled.Id, "cancel", cancellationToken: Ct);
+
+        Assert.Equal([queued.Id], (await _tools.ListTasksAsync(cancellationToken: Ct)).Select(t => t.Id));
+        Assert.Equal([cancelled.Id], (await _tools.ListTasksAsync("finished", Ct)).Select(t => t.Id));
+        Assert.Equal(2, (await _tools.ListTasksAsync("all", Ct)).Count);
+        var error = await Assert.ThrowsAsync<McpException>(() => _tools.ListTasksAsync("later", Ct));
+        Assert.Contains("open, review, finished, all", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Task_log_is_read_page_by_page()
+    {
+        var task = await RunningTaskAsync();
+        var details = await _tools.GetTaskAsync(task.Id, Ct);
+        var all = await _store.GetEventsAsync(task.Id, Ct);
+        Assert.Equal(3, all.Count);
+        Assert.Equal(all[^1].Id, details.LastEventId);
+
+        var first = await _tools.GetTaskLogAsync(task.Id, limit: 2, cancellationToken: Ct);
+        var second = await _tools.GetTaskLogAsync(task.Id, first.NextAfterEventId, 2, Ct);
+        var after = await _tools.GetTaskLogAsync(task.Id, second.NextAfterEventId, 2, Ct);
+
+        Assert.Equal((2, true), (first.Events.Count, first.More));
+        Assert.Equal((1, false), (second.Events.Count, second.More));
+        Assert.Equal(all.Select(e => e.Id), first.Events.Concat(second.Events).Select(e => e.Id));
+        Assert.Equal((0, second.NextAfterEventId), (after.Events.Count, after.NextAfterEventId));
+        await Assert.ThrowsAsync<McpException>(() => _tools.GetTaskLogAsync(task.Id, limit: 0, cancellationToken: Ct));
+        await Assert.ThrowsAsync<McpException>(() => _tools.GetTaskLogAsync("missing", cancellationToken: Ct));
+    }
+
+    [Fact]
+    public async Task Control_task_does_what_the_task_pages_buttons_do_and_says_why_it_cannot()
+    {
+        var task = await _tools.CreateTaskAsync("app", "Fix", "", cancellationToken: Ct);
+
+        Assert.Equal("Only a failed or cancelled task can be started again.", (await Assert.ThrowsAsync<McpException>(() => _tools.ControlTaskAsync(task.Id, "retry", cancellationToken: Ct))).Message);
+        Assert.Equal("The task is not in a state to cancel.", (await Assert.ThrowsAsync<McpException>(() => _tools.ControlTaskAsync(task.Id, "cancel", cancellationToken: Ct))).Message);
+        Assert.Equal("A note goes with retry only.", (await Assert.ThrowsAsync<McpException>(() => _tools.ControlTaskAsync(task.Id, "stop", "now", Ct))).Message);
+        await Assert.ThrowsAsync<McpException>(() => _tools.ControlTaskAsync(task.Id, "pause", cancellationToken: Ct));
+        await Assert.ThrowsAsync<McpException>(() => _tools.ControlTaskAsync("missing", "stop", cancellationToken: Ct));
+
+        Assert.Equal(SwarmTaskStatus.Stopped, (await _tools.ControlTaskAsync(task.Id, "stop", cancellationToken: Ct))!.Status);
+        Assert.Equal(SwarmTaskStatus.Cancelled, (await _tools.ControlTaskAsync(task.Id, "cancel", cancellationToken: Ct))!.Status);
+        var retried = await _tools.ControlTaskAsync(task.Id, "retry", "Try the other way.", Ct);
+        Assert.Equal(SwarmTaskStatus.Queued, retried!.Status);
+
+        await _tools.ControlTaskAsync(task.Id, "stop", cancellationToken: Ct);
+        await _tools.ControlTaskAsync(task.Id, "cancel", cancellationToken: Ct);
+        Assert.Null(await _tools.ControlTaskAsync(task.Id, "delete", cancellationToken: Ct));
+        Assert.Null(await _store.GetAsync(task.Id, Ct));
+    }
+
+    [Fact]
+    public async Task Answers_carry_a_task_awaiting_them_on()
+    {
+        var task = await RunningTaskAsync();
+        await Assert.ThrowsAsync<McpException>(() => _tools.AnswerQuestionsAsync(task.Id, [], Ct));
+        await ApplyAsync(task.Id, 3, MessageTypes.TaskResult, new TaskResult(
+            task.Id,
+            TaskOutcome.AwaitingAnswers,
+            [],
+            "s-1",
+            Questions: [new AgentQuestion("format", "Which format?", [new QuestionOption("md", "Markdown", Recommended: true), new QuestionOption("txt", "Plain text")])]));
+        var open = Assert.Single((await _tools.GetTaskAsync(task.Id, Ct)).Questions);
+        Assert.True(open.IsOpen);
+
+        var invalid = await Assert.ThrowsAsync<McpException>(() => _tools.AnswerQuestionsAsync(task.Id, [new QuestionAnswer("format", ["pdf"])], Ct));
+        var answered = await _tools.AnswerQuestionsAsync(task.Id, [new QuestionAnswer("format", ["md"], "Short.")], Ct);
+
+        Assert.NotEmpty(invalid.Message);
+        Assert.Equal(SwarmTaskStatus.Assigned, answered.Status);
+        Assert.False(Assert.Single((await _tools.GetTaskAsync(task.Id, Ct)).Questions).IsOpen);
+    }
+
+    [Fact]
+    public async Task Workers_are_listed_with_their_task()
+    {
+        var task = await RunningTaskAsync();
+
+        var worker = Assert.Single(await _tools.ListWorkersAsync(Ct));
+
+        Assert.Equal(("w1", task.Id), (worker.Id, worker.CurrentTask?.Id));
+    }
+
+    private async Task<TaskView> RunningTaskAsync()
+    {
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
+        var task = await _tools.CreateTaskAsync("app", "Fix", "", cancellationToken: Ct);
+        await _scheduler.AssignQueuedAsync(Ct);
+        await ApplyAsync(task.Id, 1, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.Started));
+        await ApplyAsync(task.Id, 2, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.SessionStarted, SessionId: "s-1"));
+        return task;
+    }
+
+    private Task<InboxDecision> ApplyAsync<T>(string taskId, long seq, string type, T payload) =>
+        _inbox.ProcessAsync(
+            new Envelope(Guid.NewGuid(), "w1", taskId, seq, type, Protocol.Version, DateTimeOffset.UtcNow, ProtocolJson.ToElement(payload)),
+            _events.HandleAsync,
+            Ct);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+}
