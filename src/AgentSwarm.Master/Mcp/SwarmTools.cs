@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AgentSwarm.Master.Components;
@@ -41,8 +42,15 @@ public sealed class SwarmTools(
     WorkerRegistry workers,
     IOptions<MasterOptions> options)
 {
-    /// <summary>How the tools read arguments and write results: the SDK's defaults, with enumerations by name as the API has them.</summary>
-    public static readonly JsonSerializerOptions Json = new(McpJsonUtilities.DefaultOptions) { Converters = { new JsonStringEnumConverter() } };
+    /// <summary>
+    /// How the tools read arguments and write results: the SDK's defaults, with enumerations by name as the API has them,
+    /// and text left as it is rather than escaped to \uXXXX, since the result is text a model reads, not HTML.
+    /// </summary>
+    public static readonly JsonSerializerOptions Json = new(McpJsonUtilities.DefaultOptions)
+    {
+        Converters = { new JsonStringEnumConverter() },
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     /// <summary>The most events get_task_log returns at once.</summary>
     public const int MaxLogPage = 200;

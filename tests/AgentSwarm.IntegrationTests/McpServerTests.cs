@@ -41,9 +41,11 @@ public sealed class McpServerTests : IAsyncLifetime, IDisposable
 
             var created = await client.CallToolAsync(
                 "create_task",
-                new Dictionary<string, object?> { ["repository"] = "app", ["title"] = "Add a file", ["description"] = "Write it.", ["model"] = "haiku" },
+                new Dictionary<string, object?> { ["repository"] = "app", ["title"] = "Добавить файл + тест", ["description"] = "Write it.", ["model"] = "haiku" },
                 cancellationToken: ct);
             Assert.NotEqual(true, created.IsError);
+            // A model reads the text as it is: neither the Cyrillic nor the plus is escaped to \uXXXX.
+            Assert.Contains("\"title\":\"Добавить файл + тест\"", Text(created), StringComparison.Ordinal);
             var task = Read<TaskView>(created);
             Assert.Equal((SwarmTaskStatus.Queued, "haiku"), (task.Status, task.Model));
 
