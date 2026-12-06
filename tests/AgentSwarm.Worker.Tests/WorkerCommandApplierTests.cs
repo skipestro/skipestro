@@ -183,6 +183,38 @@ public sealed class WorkerCommandApplierTests
         Assert.Equal(LocalTaskStatus.Releasing, await StatusAsync(db));
     }
 
+    [Theory]
+    [InlineData(LocalTaskStatus.Running)]
+    [InlineData(LocalTaskStatus.Stopping)]
+    public async Task Newer_assignment_arriving_during_a_run_stops_it_and_is_kept_for_when_it_ends(string status)
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var assign = new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", "", Assignment: 1);
+        await ApplyAsync(db, MessageTypes.AssignTask, assign);
+        await SetStatusAsync(db, status);
+
+        await ApplyAsync(db, MessageTypes.AssignTask, assign with { Assignment = 2, Title = "Fix again" });
+
+        Assert.Equal(LocalTaskStatus.Stopping, await StatusAsync(db));
+        await using var connection = await db.Database.OpenAsync(Ct);
+        Assert.Equal((1, "Fix"), await connection.QuerySingleAsync<(int, string)>("SELECT assignment, title FROM local_tasks"));
+        Assert.Contains("Fix again", await connection.ExecuteScalarAsync<string>("SELECT replacement FROM local_tasks"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Assignment_that_is_not_newer_than_a_run_is_not_kept()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var assign = new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", "", Assignment: 2);
+        await ApplyAsync(db, MessageTypes.AssignTask, assign);
+        await SetStatusAsync(db, LocalTaskStatus.Running);
+
+        await ApplyAsync(db, MessageTypes.AssignTask, assign);
+
+        Assert.Equal(LocalTaskStatus.Running, await StatusAsync(db));
+        await using var connection = await db.Database.OpenAsync(Ct);
+        Assert.Null(await connection.ExecuteScalarAsync<string?>("SELECT replacement FROM local_tasks"));
+    }
     private Task AssignAsync(TestDatabase db) =>
         ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", ""));
 

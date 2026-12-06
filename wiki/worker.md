@@ -51,7 +51,9 @@ changes — all via the outbox.
 `local_tasks` row (except those `Releasing`) with its assignment number. A `ReleaseTask` that arrives while a run is
 still being stopped (the master's answer to a task it replaced) is kept in `release_pending`: the run's end then
 leaves the row `Releasing` instead of `Finished`, and the executor drops the working copy. A pending task is released
-at once. A pending task is replaced by a newer assignment of itself; a running one is not.
+at once. A newer assignment of a task that is pending replaces it; one that arrives during a run stops the run and is kept in
+`replacement`, and starts (`Pending`) when the run ends, overriding a release. One that is not newer is logged and
+dropped.
 
 ## Releasing
 

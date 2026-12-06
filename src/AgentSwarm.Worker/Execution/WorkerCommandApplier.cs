@@ -74,7 +74,30 @@ public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> 
         if (stored > 0)
         {
             logger.LogInformation("Accepted task {TaskId}: {Title}", assign.TaskId, assign.Title);
+            return;
         }
+
+        // A run that is going on is stopped for a newer assignment of its task, which starts when the run ends.
+        var held = await transaction.Connection!.QuerySingleOrDefaultAsync<StateRow>(
+            "SELECT status AS Status, assignment AS Assignment FROM local_tasks WHERE task_id = @TaskId",
+            new { assign.TaskId },
+            transaction);
+        if (held is { Status: LocalTaskStatus.Running or LocalTaskStatus.Stopping } && assign.Assignment > held.Assignment)
+        {
+            await transaction.Connection!.ExecuteAsync(
+                "UPDATE local_tasks SET status = @stopping, replacement = @replacement, next_message = NULL, updated_at = @now WHERE task_id = @TaskId",
+                new { assign.TaskId, stopping = LocalTaskStatus.Stopping, replacement = JsonSerializer.Serialize(assign, ProtocolJson.Options), now = Now() },
+                transaction);
+            logger.LogInformation("Task {TaskId} is assigned again as {Assignment} while assignment {Held} runs; stopping it first.", assign.TaskId, assign.Assignment, held.Assignment);
+            return;
+        }
+
+        logger.LogWarning(
+            "Assignment {Assignment} of task {TaskId} not taken: the worker holds it as {Status} under assignment {Held}.",
+            assign.Assignment,
+            assign.TaskId,
+            held?.Status ?? "nothing",
+            held?.Assignment);
     }
 
     private async Task ContinueAsync(ContinueTask command, IDbTransaction transaction)

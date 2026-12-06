@@ -528,8 +528,41 @@ public sealed class TaskExecutor(
                     new { status = LocalTaskStatus.Finished, releasing = LocalTaskStatus.Releasing, sessionId = result.SessionId, now = Now(), taskId = task.TaskId },
                     tx);
                 await outbox.EnqueueAsync(tx, Subject(task), MessageTypes.TaskResult, task.TaskId, result);
+                await StartReplacementAsync(task.TaskId, tx);
             },
             cancellationToken);
+
+    /// <summary>A newer assignment that arrived during the run starts now that the run has ended.</summary>
+    private async Task StartReplacementAsync(string taskId, IDbTransaction tx)
+    {
+        var json = await tx.Connection!.ExecuteScalarAsync<string?>("SELECT replacement FROM local_tasks WHERE task_id = @taskId", new { taskId }, tx);
+        if (json is null)
+        {
+            return;
+        }
+
+        var assign = JsonSerializer.Deserialize<AssignTask>(json, ProtocolJson.Options)!;
+        await tx.Connection!.ExecuteAsync(
+            """
+            UPDATE local_tasks
+            SET repositories = @repositories, title = @Title, description = @Description, status = @pending, session_id = @ResumeSessionId,
+                model = @Model, assignment = @Assignment, next_message = NULL, release_pending = 0, replacement = NULL, updated_at = @now
+            WHERE task_id = @taskId
+            """,
+            new
+            {
+                taskId,
+                repositories = JsonSerializer.Serialize(assign.Repositories, ProtocolJson.Options),
+                assign.Title,
+                assign.Description,
+                assign.ResumeSessionId,
+                assign.Model,
+                assign.Assignment,
+                pending = LocalTaskStatus.Pending,
+                now = Now(),
+            },
+            tx);
+    }
 
     private async Task SetStatusAndReportAsync(LocalTask task, string status, IDbTransaction tx, TaskProgress progress)
     {

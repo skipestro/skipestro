@@ -70,6 +70,13 @@ internal static class WorkerSchema
             ALTER TABLE local_tasks ADD COLUMN assignment INTEGER NOT NULL DEFAULT 0;
             ALTER TABLE local_tasks ADD COLUMN release_pending INTEGER NOT NULL DEFAULT 0;
             """),
+        new(
+            15,
+            "a newer assignment waiting for the run to stop",
+            """
+            -- The AssignTask (JSON) of a newer assignment that arrived during a run; it starts when the run ends.
+            ALTER TABLE local_tasks ADD COLUMN replacement TEXT;
+            """),
     ];
 }
 

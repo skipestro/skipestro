@@ -142,7 +142,9 @@ public sealed class ReconciliationTests : IAsyncLifetime
 
         await _reconciler.ReconcileAsync("w1", [new HeldAssignment(task, 1)], Ct);
 
-        await AssertStoppedAndDroppedAsync(task, 1);
+        var commands = await CommandsAsync();
+        Assert.Equal(new ReleaseTask(task, 1), Assert.Single(commands).PayloadAs<ReleaseTask>());
+        Assert.Single(await ReconciledAsync(task));
     }
 
     [Fact]
@@ -176,6 +178,19 @@ public sealed class ReconciliationTests : IAsyncLifetime
         var commands = await CommandsAsync();
         Assert.Equal([MessageTypes.CancelTask, MessageTypes.ReleaseTask], commands.Select(c => c.Type));
         Assert.All(commands, c => Assert.Equal("no-such-task", c.CorrelationId));
+    }
+
+    [Fact]
+    public async Task Task_its_forge_ended_while_it_was_stopping_ends_as_decided_instead_of_being_queued_again()
+    {
+        var task = await TaskAsync(SwarmTaskStatus.Stopped);
+        await ExecuteAsync("UPDATE tasks SET end_status = @end, end_reason = 'The pull request was merged.' WHERE id = @id", new { end = SwarmTaskStatus.Done, id = task });
+
+        await _reconciler.ReconcileAsync("w1", [], Ct);
+
+        Assert.Equal(SwarmTaskStatus.Done, await StatusAsync(task));
+        Assert.Empty(await CommandsAsync());
+        Assert.Contains((await _tasks.GetEventsAsync(task, Ct)).Select(e => e.Kind), k => k == TaskEvents.Done);
     }
 
     [Fact]

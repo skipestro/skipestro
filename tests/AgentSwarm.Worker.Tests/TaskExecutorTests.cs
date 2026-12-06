@@ -477,6 +477,32 @@ public sealed class TaskExecutorTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_remote.WorkspaceRoot, "tasks", "t1")));
     }
 
+    [Fact]
+    public async Task Newer_assignment_that_arrived_during_a_run_starts_when_the_run_has_stopped()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var runtime = new HangingRuntime(committed: false);
+        var executor = Executor(db, runtime);
+        await InsertTaskAsync(db, "t1");
+        var run = executor.RunAsync(Task("t1", assignment: 1), Ct);
+        await runtime.Started.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        var next = new AssignTask("t1", [_remote.AsTaskRepository("app")], "Again", "Redo it.", Assignment: 2);
+        await using (var connection = await db.Database.OpenAsync(Ct))
+        {
+            await connection.ExecuteAsync(
+                "UPDATE local_tasks SET status = @stopping, replacement = @json",
+                new { stopping = LocalTaskStatus.Stopping, json = System.Text.Json.JsonSerializer.Serialize(next, ProtocolJson.Options) });
+        }
+
+        await executor.CancelStoppingAsync(Ct);
+        await run.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        // The old run's result still names its own assignment; the task is pending again under the new one.
+        Assert.Equal(1, (await OutboxAsync(db))[^1].PayloadAs<TaskResult>().Assignment);
+        Assert.Equal(LocalTaskStatus.Pending, await StatusAsync(db, "t1"));
+        await using var check = await db.Database.OpenAsync(Ct);
+        Assert.Equal((2, "Again"), await check.QuerySingleAsync<(int, string)>("SELECT assignment, title FROM local_tasks"));
+    }
     public void Dispose() => _remote.Dispose();
 
     /// <summary>A session that commits if asked to and then works until it is cancelled.</summary>

@@ -32,7 +32,7 @@ public sealed class WorkerReconciler(SqliteDatabase database, Outbox outbox, Tim
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         var records = (await connection.QueryAsync<TaskRecord>(
             """
-            SELECT t.id AS Id, t.status AS Status, t.worker_id AS WorkerId, t.assignment AS Assignment,
+            SELECT t.id AS Id, t.status AS Status, t.worker_id AS WorkerId, t.assignment AS Assignment, t.end_status AS EndStatus, t.end_reason AS EndReason,
                    EXISTS (SELECT 1 FROM task_events e
                            WHERE e.task_id = t.id AND e.kind = @started
                              AND e.id > COALESCE((SELECT MAX(id) FROM task_events WHERE task_id = t.id AND kind = @assigned), 0)) AS Started
@@ -49,6 +49,15 @@ public sealed class WorkerReconciler(SqliteDatabase database, Outbox outbox, Tim
         {
             if (record.Status == SwarmTaskStatus.Assigned && !record.Started)
             {
+                continue;
+            }
+
+            // The task's forge ended it while its session was being stopped: it ends as decided, not queued again.
+            if (record.EndStatus is not null && record.EndReason is not null)
+            {
+                await TaskControl.ApplyEndAsync(transaction, record.Id, null, record.EndStatus, record.EndReason, outbox, timeProvider);
+                await Record(transaction, record.Id, $"Worker {workerId} does not know the task; it ends as its forge decided: {record.EndStatus}.", now);
+                acted = true;
                 continue;
             }
 
@@ -84,7 +93,7 @@ public sealed class WorkerReconciler(SqliteDatabase database, Outbox outbox, Tim
 
             if (ours && record!.Status == SwarmTaskStatus.Assigned && !record.Started && task.Assignment < record.Assignment)
             {
-                // The assignment the worker has not read yet will replace the one it holds.
+                // The assignment the worker has not read yet replaces the copy it holds: a pending one at once, a run that is\n                // going on once it is stopped.
                 continue;
             }
 
@@ -96,7 +105,12 @@ public sealed class WorkerReconciler(SqliteDatabase database, Outbox outbox, Tim
                 _ => $"the task is assigned as {record.Assignment}, not {task.Assignment}",
             };
             var subject = Subjects.WorkerCommands(workerId);
-            await outbox.EnqueueAsync(transaction, subject, MessageTypes.CancelTask, task.TaskId, new CancelTask(task.TaskId, task.Assignment));
+            // A task that has ended needs no stop: its result would only add a line to its finished log.
+            if (record?.Status is not (SwarmTaskStatus.Done or SwarmTaskStatus.Cancelled or SwarmTaskStatus.Failed))
+            {
+                await outbox.EnqueueAsync(transaction, subject, MessageTypes.CancelTask, task.TaskId, new CancelTask(task.TaskId, task.Assignment));
+            }
+
             await outbox.EnqueueAsync(transaction, subject, MessageTypes.ReleaseTask, task.TaskId, new ReleaseTask(task.TaskId, task.Assignment));
             if (record is not null)
             {
@@ -130,5 +144,7 @@ public sealed class WorkerReconciler(SqliteDatabase database, Outbox outbox, Tim
         public string? WorkerId { get; init; }
         public int Assignment { get; init; }
         public bool Started { get; init; }
+        public string? EndStatus { get; init; }
+        public string? EndReason { get; init; }
     }
 }

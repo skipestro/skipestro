@@ -42,12 +42,13 @@ that number; they are never numbered by the master's own control paths.
 `Reconciled`:
 
 - A task assigned to the worker, in `Assigned` (with a `Started` since the last assignment), `Running`, `Stopped`
-  or `AwaitingAnswer`, that the worker does not hold goes back to `Queued`; one `InReview` stays so, detached from
+  or `AwaitingAnswer`, that the worker does not hold goes back to `Queued` (or ends as its forge decided, if
+  `end_status` is pending); one `InReview` stays so, detached from
   the worker as when it is removed (a later changes-requested review queues it).
 - A task `Assigned` with no `Started` yet is no difference: its `AssignTask` is still in the worker's queue, also
   when the worker holds an older number of it.
 - A task the worker holds that the master re-planned, ended, deleted, does not know, or numbers differently gets
-  `CancelTask` and `ReleaseTask` for the number the worker reported. This is also how a removed worker that registers
+  `CancelTask` and `ReleaseTask` for the number the worker reported (`ReleaseTask` alone for a task that has ended). This is also how a removed worker that registers
   again drops the working copies it kept.
 
 ## The task log
