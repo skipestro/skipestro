@@ -1,4 +1,5 @@
 @* A task's events by run: the latest run unless another is chosen, or all of them. *@
+@using AgentSwarm.Master.Usage
 @if (_runs.Count == 0)
 {
     <p class="muted">None yet.</p>
@@ -32,6 +33,10 @@ else
                 {
                     <span class="muted">· started @Format.Time(started)</span>
                     <span class="muted">· @Format.Duration((run.EndedAt ?? Now) - started)</span>
+                }
+                @if (run.Usage.Responses > 0)
+                {
+                    <span class="muted" title="@UsageDetail(run.Usage)">· @Format.Cost(run.Usage.CostUsd) · @Format.Tokens(run.Usage.Tokens) tokens</span>
                 }
                 @if (run.Sessions.Count > 0)
                 {
@@ -72,13 +77,17 @@ else
     [Parameter]
     public string? Selected { get; set; }
 
+    /// <summary>The task's model responses, which each run sums up.</summary>
+    [Parameter]
+    public IReadOnlyList<ResponseUsageView> Usage { get; set; } = [];
+
     [Parameter]
     public EventCallback<string?> SelectedChanged { get; set; }
 
     [Parameter]
     public DateTimeOffset Now { get; set; }
 
-    protected override void OnParametersSet() => _runs = EventRuns.Split(Events);
+    protected override void OnParametersSet() => _runs = EventRuns.Split(Events, Usage);
 
     /// <summary>The run shown alone, or null when all are shown.</summary>
     private TaskRun? Shown => Selected == AllRuns
@@ -92,6 +101,11 @@ else
     // The latest run is shown by having none chosen, so that a run that starts later is followed.
     private Task ChooseAsync(string? key) =>
         SelectedChanged.InvokeAsync(key is null || key == Key(_runs[^1]) ? null : key);
+
+    private static string UsageDetail(UsageTotals usage) =>
+        $"{Format.Count(usage.Responses)} responses: input {Format.Count(usage.Input)}, cache write {Format.Count(usage.CacheWrite)}, " +
+        $"cache read {Format.Count(usage.CacheRead)}, output {Format.Count(usage.Output)}" +
+        (usage.UnpricedResponses > 0 ? $"; {Format.Count(usage.UnpricedResponses)} without a price" : "");
 
     private static string ShortId(string id) => id.Length > 8 ? id[..8] + "…" : id;
 

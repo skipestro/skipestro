@@ -1,5 +1,6 @@
 using AgentSwarm.Master.Components;
 using AgentSwarm.Master.Tasks;
+using AgentSwarm.Master.Usage;
 
 namespace AgentSwarm.Master.Tests;
 
@@ -55,7 +56,41 @@ public sealed class EventRunsTests
     }
 
     [Fact]
+    public void Each_response_counts_in_the_last_run_started_before_it()
+    {
+        // Events at minutes 0..6: run 1 starts at 1 and ends at 2, run 2 opens at 3 and starts at 4.
+        var events = Events(
+            ("Assigned", "w1"), ("Started", null), ("Result:Succeeded", null),
+            ("ReviewRequested", "Rename it."), ("Started", null), ("Result:Succeeded", null), ("Retried", null));
+        var usage = new[]
+        {
+            Response(0.5, 1, 100), // before any start: the first run that started
+            Response(1.5, 10, 200),
+            Response(3.5, 1000, null), // a late one of run 1, recorded before run 2 started
+            Response(4.5, 10000, 300),
+        };
+
+        var runs = EventRuns.Split(events, usage);
+
+        Assert.Equal(3, runs.Count);
+        Assert.Equal((1011, 3L, 300L, 1L), (runs[0].Usage.Input, runs[0].Usage.Responses, runs[0].Usage.CostMicroUsd, runs[0].Usage.UnpricedResponses));
+        Assert.Equal((10000, 1L, 300L), (runs[1].Usage.Input, runs[1].Usage.Responses, runs[1].Usage.CostMicroUsd));
+        Assert.Same(UsageTotals.None, runs[2].Usage);
+    }
+
+    [Fact]
+    public void Responses_without_a_started_run_count_nowhere()
+    {
+        var runs = EventRuns.Split(Events(("Assigned", "w1")), [Response(1, 5, 1)]);
+
+        Assert.Equal(0, Assert.Single(runs).Usage.Responses);
+    }
+
+    [Fact]
     public void No_events_make_no_runs() => Assert.Empty(EventRuns.Split([]));
+
+    private static ResponseUsageView Response(double minute, long input, long? cost) =>
+        new(Start.AddMinutes(minute), new UsageTotals(input, 0, 0, 0, cost, 1, cost is null ? 1 : 0));
 
     private static List<TaskEventView> Events(params (string Kind, string? Summary)[] events) =>
         events.Select((e, i) => new TaskEventView(i + 1, e.Kind, e.Summary, Start.AddMinutes(i))).ToList();

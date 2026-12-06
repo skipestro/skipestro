@@ -389,6 +389,9 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.Equal(2000 + 1000 + 1, view.OutputTokens);
         // m1: 1000 × 0.1 + 100 × 0.125 + 10000 × 0.01 + 2000 × 0.5 = 1212.5 → 1213 µ$; m2: 1000 × 1 + 1000 × 5.
         Assert.Equal(0.007213m, view.CostUsd);
+        var responses = await _tasks.GetUsageAsync(task.Id, Ct);
+        Assert.Equal([2000L, 1000L, 1L], responses.Select(r => r.Usage.Output));
+        Assert.Equal([1213L, 6000L, null], responses.Select(r => r.Usage.CostMicroUsd));
         Assert.Equal(SwarmTaskStatus.Assigned, view.Status);
         Assert.Equal(["Assigned"], (await _tasks.GetEventsAsync(task.Id, Ct)).Select(e => e.Kind));
     }

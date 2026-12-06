@@ -1,3 +1,4 @@
+using AgentSwarm.Master.Usage;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
 using Microsoft.Extensions.Options;
@@ -35,6 +36,9 @@ public sealed record TaskRepositoryView(string Repository, string Path, string? 
 
 /// <summary>One recorded event of a task.</summary>
 public sealed record TaskEventView(long Id, string Kind, string? Summary, DateTimeOffset OccurredAt);
+
+/// <summary>One model response of a task: when the worker recorded it, and its tokens and cost.</summary>
+public sealed record ResponseUsageView(DateTimeOffset At, UsageTotals Usage);
 
 /// <summary>What became of a request to start a task again.</summary>
 public enum RetryOutcome
@@ -251,6 +255,23 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         return rows.Select(r => new TaskEventView(r.Id, r.Kind, r.Summary, DateTimeOffset.Parse(r.OccurredAt, System.Globalization.CultureInfo.InvariantCulture))).ToList();
     }
 
+    /// <summary>The model responses of a task, oldest first.</summary>
+    public async Task<IReadOnlyList<ResponseUsageView>> GetUsageAsync(string taskId, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        var rows = await connection.QueryAsync<UsageRow>(
+            """
+            SELECT at AS At, input_tokens AS Input, cache_creation_tokens AS CacheWrite, cache_read_tokens AS CacheRead,
+                   output_tokens AS Output, cost_micro_usd AS CostMicroUsd
+            FROM message_usage WHERE task_id = @taskId ORDER BY at
+            """,
+            new { taskId });
+        return rows.Select(r => new ResponseUsageView(
+                DateTimeOffset.Parse(r.At, System.Globalization.CultureInfo.InvariantCulture),
+                new UsageTotals(r.Input, r.CacheWrite, r.CacheRead, r.Output, r.CostMicroUsd, 1, r.CostMicroUsd is null ? 1 : 0)))
+            .ToList();
+    }
+
     public async Task<IReadOnlyList<TaskChangeView>> GetChangesAsync(string taskId, CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
@@ -321,5 +342,15 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         public string Kind { get; init; } = "";
         public string? Summary { get; init; }
         public string OccurredAt { get; init; } = "";
+    }
+
+    private sealed class UsageRow
+    {
+        public string At { get; init; } = "";
+        public long Input { get; init; }
+        public long CacheWrite { get; init; }
+        public long CacheRead { get; init; }
+        public long Output { get; init; }
+        public long? CostMicroUsd { get; init; }
     }
 }

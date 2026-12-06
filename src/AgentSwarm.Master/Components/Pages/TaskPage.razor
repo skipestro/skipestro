@@ -78,7 +78,7 @@ else
         <section class="task-main">
             <FluentTabs @bind-ActiveTabId="_tab" Appearance="TabsAppearance.Transparent">
                 <FluentTab Id="activity" Header="Activity">
-                    <RunLog Events="_events" Selected="@Run" SelectedChanged="ChooseRun" Now="@Clock.GetUtcNow()" />
+                    <RunLog Events="_events" Usage="_usage" Selected="@Run" SelectedChanged="ChooseRun" Now="@Clock.GetUtcNow()" />
                 </FluentTab>
                 <FluentTab Id="changes" Header="@($"Changes ({_changes.Count})")">
                     <ChangeList Changes="_changes" />
@@ -148,6 +148,7 @@ else
     private IReadOnlyList<TaskRepositoryView> _repositories = [];
     private IReadOnlyList<TaskChangeView> _changes = [];
     private IReadOnlyList<TaskEventView> _events = [];
+    private IReadOnlyList<ResponseUsageView> _usage = [];
     private IReadOnlyList<QuestionView> _questions = [];
     private bool _loaded;
     private bool _stopping;
@@ -171,6 +172,7 @@ else
             _repositories = await Store.GetRepositoriesAsync(Id, cancellationToken);
             _changes = await Store.GetChangesAsync(Id, cancellationToken);
             _events = await Store.GetEventsAsync(Id, cancellationToken);
+            _usage = await Store.GetUsageAsync(Id, cancellationToken);
             _questions = await Questions.ListAsync(Id, cancellationToken);
         }
 

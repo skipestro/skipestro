@@ -1,4 +1,5 @@
 using AgentSwarm.Master.Tasks;
+using AgentSwarm.Master.Usage;
 
 namespace AgentSwarm.Master.Components;
 
@@ -28,6 +29,9 @@ internal sealed record TaskRun(int Number, IReadOnlyList<TaskEventView> Events)
         .Distinct(StringComparer.Ordinal)
         .ToList();
 
+    /// <summary>The tokens and cost of the model responses recorded while it ran.</summary>
+    public UsageTotals Usage { get; init; } = UsageTotals.None;
+
     /// <summary>Where it stands: its outcome, else running once started, else waiting for a worker.</summary>
     public string State => Outcome ?? (StartedAt is null ? "Waiting" : "Running");
 
@@ -52,7 +56,12 @@ internal static class EventRuns
     /// run it follows. Runs are told apart this way rather than by session id: one run may resume its session
     /// under a new id, and a continued task resumes the session of the run before.
     /// </summary>
-    public static IReadOnlyList<TaskRun> Split(IReadOnlyList<TaskEventView> events)
+    /// <remarks>
+    /// A model response belongs to the last run its worker had started when it recorded the response: the worker
+    /// stamps both, and the runs of a task never overlap. One recorded before any run started goes to the first
+    /// run that did.
+    /// </remarks>
+    public static IReadOnlyList<TaskRun> Split(IReadOnlyList<TaskEventView> events, IReadOnlyList<ResponseUsageView>? usage = null)
     {
         ArgumentNullException.ThrowIfNull(events);
         var runs = new List<List<TaskEventView>>();
@@ -69,6 +78,20 @@ internal static class EventRuns
             started |= item.Kind == TaskEvents.Started;
         }
 
-        return runs.Select((run, index) => new TaskRun(index + 1, run)).ToList();
+        var split = runs.Select((run, index) => new TaskRun(index + 1, run)).ToList();
+        var begun = split.Where(r => r.StartedAt is not null).ToList();
+        if (usage is null || begun.Count == 0)
+        {
+            return split;
+        }
+
+        var totals = begun.ToDictionary(r => r.Number, _ => UsageTotals.None);
+        foreach (var response in usage)
+        {
+            var run = begun.LastOrDefault(r => r.StartedAt <= response.At) ?? begun[0];
+            totals[run.Number] = totals[run.Number].Add(response.Usage);
+        }
+
+        return split.Select(r => totals.TryGetValue(r.Number, out var total) ? r with { Usage = total } : r).ToList();
     }
 }

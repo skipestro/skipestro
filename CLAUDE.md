@@ -143,7 +143,8 @@ master's own, which the header shows). The task list (`/ui/tasks`) filters by
 question with one answer, checkboxes for one with several, the recommended options chosen at first; what the person
 chose is kept in the component across the page's reloads until it is sent) and every round of them under Decisions
 (`DecisionList`), and shows the task's events by run (`EventRuns`, the run kept in `?run=`, the latest
-followed when none is chosen). The usage page (`/ui/usage`) shows `UsageReport`'s summary of `message_usage` for a
+followed when none is chosen), each run with the tokens and cost of the model responses recorded since its worker
+started it (both stamped by the worker's clock). The usage page (`/ui/usage`) shows `UsageReport`'s summary of `message_usage` for a
 `UsagePeriod` (`?period=`) by hour or day (`?by=`): SQL sums per UTC hour and model, the hours land in the master's
 time zone, and `UsageChart` makes the stacked bars of tokens by kind with the cost as a line (round ticks on both
 axes; the cost axis takes no tick format in Fluent UI Charts 5.1.0, so below a dollar it reads in thousandths, `25m`,
