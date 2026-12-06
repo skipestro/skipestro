@@ -115,8 +115,9 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
     /// Ends a task because of its forge: its pull requests were all merged (<see cref="SwarmTaskStatus.Done"/>), or
     /// one was closed, or its issue was closed or taken off the master's user (<see cref="SwarmTaskStatus.Cancelled"/>).
     /// A task without a running session ends at once and its worker drops the working copy; a running one is stopped
-    /// first and ends when its worker confirms the stop (<see cref="ApplyEndAsync"/>). A task that has ended is left
-    /// alone. Repeatable: the forge is checked again every round while the reason holds.
+    /// first and ends when its worker confirms the stop (<see cref="ApplyEndAsync"/>), as the first of the forge's
+    /// decisions made meanwhile says. A task that has ended is left alone. Repeatable: the forge is checked again
+    /// every round while the reason holds.
     /// </summary>
     /// <returns>True if the task ended now, false if it is being stopped or was left alone.</returns>
     public async Task<bool> EndFromForgeAsync(string id, string status, string reason, CancellationToken cancellationToken)
@@ -177,7 +178,7 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
 
     private static Task<int> SetEndAsync(IDbTransaction tx, string id, string status, string reason) =>
         tx.Connection!.ExecuteAsync(
-            "UPDATE tasks SET end_status = @status, end_reason = @reason WHERE id = @id",
+            "UPDATE tasks SET end_status = @status, end_reason = @reason WHERE id = @id AND end_status IS NULL",
             new { status, reason, id },
             tx);
 

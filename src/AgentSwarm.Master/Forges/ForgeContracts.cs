@@ -5,6 +5,9 @@ namespace AgentSwarm.Master.Forges;
 /// <summary>An issue assigned to the agent, with the names of all its labels.</summary>
 public sealed record SourceIssue(long Number, string Title, string Body, string Url, IReadOnlyList<string>? Labels = null);
 
+/// <summary>Whether an issue is open, and whether it is assigned to the forge user the master acts as.</summary>
+public sealed record IssueStatus(bool Open, bool Assigned);
+
 /// <summary>A pull request as the forge numbers and shows it.</summary>
 public sealed record PullRequest(long Number, string Url);
 
@@ -33,6 +36,9 @@ public interface ITaskSource
 {
     /// <summary>Open issues assigned to the user the master acts as.</summary>
     Task<IReadOnlyList<SourceIssue>> FetchAssignedAsync(string project, CancellationToken cancellationToken);
+
+    /// <summary>Where the issue stands, or null if the forge has it no more.</summary>
+    Task<IssueStatus?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken);
 
     Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken);
 

@@ -47,6 +47,22 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
         }
     }
 
+    public async Task<IssueStatus?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(new Uri($"repos/{project}/issues/{issue}", UriKind.Relative), cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        await EnsureSuccessAsync(response, cancellationToken);
+        var dto = (await response.Content.ReadFromJsonAsync<IssueStatusDto>(Json, cancellationToken))!;
+        var login = await LoginAsync(cancellationToken);
+        return new IssueStatus(
+            dto.State == "open",
+            (dto.Assignees ?? []).Any(a => string.Equals(a.Login, login, StringComparison.OrdinalIgnoreCase)));
+    }
+
     public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Post, $"repos/{project}/issues/{issue}/comments", new { body }, cancellationToken);
 
@@ -166,6 +182,8 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
     private sealed record LabelDto(long Id, string Name);
 
     private sealed record IssueDto(long Number, string Title, string? Body, string HtmlUrl, List<LabelDto>? Labels);
+
+    private sealed record IssueStatusDto(string State, List<UserDto>? Assignees);
 
     private sealed record BranchDto(string Ref);
 

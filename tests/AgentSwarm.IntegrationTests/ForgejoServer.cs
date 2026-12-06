@@ -103,6 +103,10 @@ public sealed class ForgejoServer : IAsyncLifetime
     public async Task<long> CreateIssueAsync(string project, string title, string body, string? assignee, params long[] labels) =>
         (long)(await PostAsync(_admin, $"repos/{project}/issues", new { title, body, labels, assignees = assignee is null ? Array.Empty<string>() : [assignee] }))!["number"]!;
 
+    /// <summary>Takes the issue off everyone it is assigned to.</summary>
+    public Task UnassignIssueAsync(string project, long issue) =>
+        SendAsync(_admin, HttpMethod.Patch, $"repos/{project}/issues/{issue}", new { assignees = Array.Empty<string>() });
+
     /// <summary>The texts of the issue's comments, oldest first.</summary>
     public async Task<List<string>> CommentsAsync(string project, long issue) =>
         (await GetAsync($"repos/{project}/issues/{issue}/comments")).AsArray().Select(c => (string)c!["body"]!).ToList();

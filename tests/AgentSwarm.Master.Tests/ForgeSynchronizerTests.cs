@@ -327,6 +327,82 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Closing_the_issue_of_a_queued_task_cancels_it_and_the_task_is_not_imported_again()
+    {
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "", []));
+        await _sync.ImportIssuesAsync(Ct);
+        var task = Assert.Single(await _tasks.ListAsync(Ct));
+        _forge.Issues[0].Closed = true;
+
+        await _sync.ImportIssuesAsync(Ct);
+        await _sync.SyncIssuesAsync(Ct);
+        _forge.Issues[0].Closed = false;
+        await _sync.ImportIssuesAsync(Ct);
+
+        var view = Assert.Single(await _tasks.ListAsync(Ct));
+        Assert.Equal((task.Id, SwarmTaskStatus.Cancelled, "The issue was closed."), (view.Id, view.Status, view.Error));
+        Assert.Empty(await CommandsAsync(MessageTypes.ReleaseTask));
+        Assert.Equal("The task is cancelled. The issue was closed.", _forge.Issues[0].Comments[^1]);
+    }
+
+    [Fact]
+    public async Task Taking_the_issue_of_a_running_task_off_the_bot_stops_the_session_then_cancels_the_task()
+    {
+        var task = await AssignedFromIssueAsync();
+        await ExecuteAsync("UPDATE tasks SET status = 'Running' WHERE id = @id", new { id = task.Id });
+        _forge.Issues[0].IsAssigned = false;
+
+        await _sync.ImportIssuesAsync(Ct);
+        await _sync.ImportIssuesAsync(Ct);
+        Assert.Equal(SwarmTaskStatus.Stopped, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+        Assert.Single(await CommandsAsync(MessageTypes.CancelTask));
+
+        await ResultAsync(task.Id, 1, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1"));
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal((SwarmTaskStatus.Cancelled, "The issue is no longer assigned to AgentSwarm."), (view.Status, view.Error));
+        Assert.Single(await CommandsAsync(MessageTypes.ReleaseTask));
+    }
+
+    [Fact]
+    public async Task Issue_closed_by_merging_its_pull_request_leaves_the_task_done()
+    {
+        var task = await InReviewWithPullRequestAsync();
+        _forge.Pulls[0].State = PullRequestState.Merged;
+        _forge.Issues[0].Closed = true;
+
+        await _sync.ImportIssuesAsync(Ct);
+
+        Assert.Equal(SwarmTaskStatus.Done, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+        Assert.Equal(TaskEvents.Done, (await _tasks.GetEventsAsync(task.Id, Ct))[^1].Kind);
+    }
+
+    [Fact]
+    public async Task Failed_task_of_a_deleted_issue_is_cancelled()
+    {
+        var task = await AssignedFromIssueAsync();
+        await ResultAsync(task.Id, 1, new TaskResult(task.Id, TaskOutcome.Failed, [], Error: "boom"));
+        _forge.Issues.Clear();
+
+        await _sync.ImportIssuesAsync(Ct);
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal((SwarmTaskStatus.Cancelled, "The issue was deleted."), (view.Status, view.Error));
+    }
+
+    [Fact]
+    public async Task Issue_missing_from_the_list_but_still_open_and_assigned_leaves_the_task_alone()
+    {
+        var task = await AssignedFromIssueAsync();
+        _forge.ListsNothing = true;
+
+        await _sync.ImportIssuesAsync(Ct);
+
+        Assert.Equal(SwarmTaskStatus.Assigned, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+        Assert.Empty(await CommandsAsync(MessageTypes.CancelTask));
+    }
+
+    [Fact]
     public async Task Failed_task_stays_failed_on_its_issue_until_started_again()
     {
         var task = await AssignedFromIssueAsync();
@@ -508,7 +584,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         public string Title { get; } = title;
         public string Body { get; } = body;
         public List<string> Labels { get; } = labels;
-        public bool IsAssigned { get; } = assigned;
+        public bool IsAssigned { get; set; } = assigned;
         public List<string> Comments { get; } = [];
         public bool Closed { get; set; }
     }
@@ -532,9 +608,15 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         public List<FakePull> Pulls { get; } = [];
         public Task<IReadOnlyList<SourceIssue>> FetchAssignedAsync(string project, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<SourceIssue>>(Issues
-                .Where(i => i.IsAssigned && !i.Closed)
+                .Where(i => i.IsAssigned && !i.Closed && !ListsNothing)
                 .Select(i => new SourceIssue(i.Number, i.Title, i.Body, $"https://forge/{project}/issues/{i.Number}", [.. i.Labels]))
                 .ToList());
+
+        /// <summary>Set to make the list of assigned issues come back empty, as a forge might by mistake.</summary>
+        public bool ListsNothing { get; set; }
+
+        public Task<IssueStatus?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken) =>
+            Task.FromResult(Issues.FirstOrDefault(i => i.Number == issue) is { } found ? new IssueStatus(!found.Closed, found.IsAssigned) : null);
 
         public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken)
         {

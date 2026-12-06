@@ -44,18 +44,62 @@ public sealed class ForgeSynchronizer(
         public const string QuestionsPrefix = "questions:";
     }
 
+    /// <summary>The states of a task that has ended for good, which the forge no longer changes.</summary>
+    private static readonly string[] Ended = [SwarmTaskStatus.Done, SwarmTaskStatus.Cancelled];
+
     /// <summary>
-    /// Creates a task for each assigned issue that has none yet. An issue whose task ended stays
-    /// with it: a failed or cancelled task is started again from the master, not from the issue.
+    /// Creates a task for each assigned issue that has none yet, and cancels the task of an issue that was
+    /// closed or taken off the master's user. An issue whose task ended stays with it: a failed or cancelled
+    /// task is started again from the master, not from the issue.
     /// </summary>
     public async Task ImportIssuesAsync(CancellationToken cancellationToken)
     {
         foreach (var repository in forges.Repositories)
         {
-            foreach (var issue in await repository.Issues.FetchAssignedAsync(repository.Project, cancellationToken))
+            var assigned = await repository.Issues.FetchAssignedAsync(repository.Project, cancellationToken);
+            foreach (var issue in assigned)
             {
                 await ImportAsync(repository.Name, issue, cancellationToken);
             }
+
+            await FollowIssuesAsync(repository, assigned.Select(i => i.Number).ToHashSet(), cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Ends the tasks of the repository's issues that are missing from <paramref name="assigned"/>. Each is asked
+    /// for on its own, which gives the reason and keeps a list the forge got wrong from cancelling every task. The
+    /// pull requests come first: merging one that closes the issue must leave the task done, not cancelled.
+    /// </summary>
+    private async Task FollowIssuesAsync(ForgeRepository repository, HashSet<long> assigned, CancellationToken cancellationToken)
+    {
+        List<(string TaskId, long IssueNumber)> tasks;
+        await using (var connection = await database.OpenAsync(cancellationToken))
+        {
+            tasks = (await connection.QueryAsync<(string, long)>(
+                """
+                SELECT id, issue_number FROM tasks
+                WHERE repository = @name AND issue_number IS NOT NULL AND status NOT IN @ended
+                """,
+                new { name = repository.Name, ended = Ended })).ToList();
+        }
+
+        foreach (var (taskId, number) in tasks.Where(t => !assigned.Contains(t.IssueNumber)))
+        {
+            var reason = await repository.Issues.GetIssueAsync(repository.Project, number, cancellationToken) switch
+            {
+                null => "The issue was deleted.",
+                { Open: false } => "The issue was closed.",
+                { Assigned: false } => "The issue is no longer assigned to AgentSwarm.",
+                _ => null,
+            };
+            if (reason is null)
+            {
+                continue;
+            }
+
+            await CheckPullRequestsAsync(taskId, cancellationToken);
+            await EndAsync(taskId, SwarmTaskStatus.Cancelled, reason, cancellationToken);
         }
     }
 
@@ -219,7 +263,10 @@ public sealed class ForgeSynchronizer(
     /// For a task in review, a new review asking for changes sends it back to its worker's session, or to the
     /// queue if it has no worker any more.
     /// </summary>
-    public async Task CheckPullRequestsAsync(CancellationToken cancellationToken)
+    public Task CheckPullRequestsAsync(CancellationToken cancellationToken) => CheckPullRequestsAsync(null, cancellationToken);
+
+    /// <summary>Checks the pull requests of one task, or of every task that has not ended.</summary>
+    private async Task CheckPullRequestsAsync(string? taskId, CancellationToken cancellationToken)
     {
         List<ReviewedTaskRow> tasks;
         List<PullRequestRow> pulls;
@@ -230,47 +277,56 @@ public sealed class ForgeSynchronizer(
                 SELECT id AS TaskId, status AS Status, worker_id AS WorkerId, review_cursor AS ReviewCursor,
                        (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id AND c.pr_number IS NULL) AS ChangesWithoutPullRequest
                 FROM tasks t
-                WHERE status NOT IN @ended
+                WHERE status NOT IN @ended AND (@taskId IS NULL OR id = @taskId)
                   AND EXISTS (SELECT 1 FROM task_changes c WHERE c.task_id = t.id AND c.pr_number IS NOT NULL)
                 """,
-                new { ended = new[] { SwarmTaskStatus.Done, SwarmTaskStatus.Cancelled } })).ToList();
+                new { ended = Ended, taskId })).ToList();
             pulls = (await connection.QueryAsync<PullRequestRow>(
-                "SELECT task_id AS TaskId, repository AS Repository, pr_number AS Number FROM task_changes WHERE pr_number IS NOT NULL")).ToList();
+                """
+                SELECT task_id AS TaskId, repository AS Repository, pr_number AS Number FROM task_changes
+                WHERE pr_number IS NOT NULL AND (@taskId IS NULL OR task_id = @taskId)
+                """,
+                new { taskId })).ToList();
         }
 
         foreach (var task in tasks)
         {
-            var statuses = new List<(string Repository, PullRequestStatus Status)>();
-            foreach (var pull in pulls.Where(p => p.TaskId == task.TaskId))
-            {
-                if (forges.Find(pull.Repository) is { } repository)
-                {
-                    statuses.Add((pull.Repository, await repository.Forge.GetPullRequestAsync(repository.Project, pull.Number, cancellationToken)));
-                }
-            }
+            await CheckPullRequestsAsync(task, pulls.Where(p => p.TaskId == task.TaskId), cancellationToken);
+        }
+    }
 
-            if (statuses.Count == 0)
+    private async Task CheckPullRequestsAsync(ReviewedTaskRow task, IEnumerable<PullRequestRow> pulls, CancellationToken cancellationToken)
+    {
+        var statuses = new List<(string Repository, PullRequestStatus Status)>();
+        foreach (var pull in pulls)
+        {
+            if (forges.Find(pull.Repository) is { } repository)
             {
-                continue;
+                statuses.Add((pull.Repository, await repository.Forge.GetPullRequestAsync(repository.Project, pull.Number, cancellationToken)));
             }
+        }
 
-            // A pushed change still waiting for its pull request is not merged yet.
-            if (task.ChangesWithoutPullRequest == 0 && statuses.All(s => s.Status.State == PullRequestState.Merged))
-            {
-                await EndAsync(task.TaskId, SwarmTaskStatus.Done, AllMerged, cancellationToken);
-            }
-            else if (statuses.Any(s => s.Status.State == PullRequestState.ClosedWithoutMerge))
-            {
-                await EndAsync(task.TaskId, SwarmTaskStatus.Cancelled, CancelReason(statuses), cancellationToken);
-            }
-            else if (task.Status == SwarmTaskStatus.InReview && task.ChangesWithoutPullRequest == 0 && statuses
-                .SelectMany(s => s.Status.ChangeRequests.Select(r => new RepositoryReview(s.Repository, r)))
-                .Where(r => r.Review.ReviewId > task.ReviewCursor)
-                .OrderBy(r => r.Review.ReviewId)
-                .ToList() is { Count: > 0 } requests)
-            {
-                await SendBackAsync(task, requests, statuses.Count > 1, cancellationToken);
-            }
+        if (statuses.Count == 0)
+        {
+            return;
+        }
+
+        // A pushed change still waiting for its pull request is not merged yet.
+        if (task.ChangesWithoutPullRequest == 0 && statuses.All(s => s.Status.State == PullRequestState.Merged))
+        {
+            await EndAsync(task.TaskId, SwarmTaskStatus.Done, AllMerged, cancellationToken);
+        }
+        else if (statuses.Any(s => s.Status.State == PullRequestState.ClosedWithoutMerge))
+        {
+            await EndAsync(task.TaskId, SwarmTaskStatus.Cancelled, CancelReason(statuses), cancellationToken);
+        }
+        else if (task.Status == SwarmTaskStatus.InReview && task.ChangesWithoutPullRequest == 0 && statuses
+            .SelectMany(s => s.Status.ChangeRequests.Select(r => new RepositoryReview(s.Repository, r)))
+            .Where(r => r.Review.ReviewId > task.ReviewCursor)
+            .OrderBy(r => r.Review.ReviewId)
+            .ToList() is { Count: > 0 } requests)
+        {
+            await SendBackAsync(task, requests, statuses.Count > 1, cancellationToken);
         }
     }
 

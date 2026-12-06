@@ -50,6 +50,20 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
     }
 
     [Fact]
+    public async Task Issue_status_tells_whether_it_is_open_and_assigned_to_the_bot()
+    {
+        var project = await fixture.RepositoryAsync();
+        var number = await fixture.Server.CreateIssueAsync(project, "Fix", "", "bot");
+
+        Assert.Equal(new IssueStatus(true, true), await fixture.Adapter.GetIssueAsync(project, number, Ct));
+        await fixture.Server.UnassignIssueAsync(project, number);
+        Assert.Equal(new IssueStatus(true, false), await fixture.Adapter.GetIssueAsync(project, number, Ct));
+        await fixture.Adapter.CloseIssueAsync(project, number, Ct);
+        Assert.Equal(new IssueStatus(false, false), await fixture.Adapter.GetIssueAsync(project, number, Ct));
+        Assert.Null(await fixture.Adapter.GetIssueAsync(project, number + 1000, Ct));
+    }
+
+    [Fact]
     public async Task Pull_request_is_created_once_per_branch_and_reports_reviews_and_merge()
     {
         var project = await fixture.RepositoryAsync();

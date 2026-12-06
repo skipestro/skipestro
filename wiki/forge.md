@@ -11,6 +11,13 @@ Open issues assigned to the master's forge user (the owner of its token) are imp
 `repo:<member>` labels pick a workspace task's members, a `model:<name>` label the model it runs on, else
 `Master:WorkspaceModel` for a root task with members or `Master:DefaultModel`, carried by `AssignTask`.
 
+The same round ends the task of an issue missing from that list, unless the task is `Done` or `Cancelled`: closed,
+deleted or taken off the master's user, it is `Cancelled` with that reason (see below). Each missing issue is asked
+for on its own (`ITaskSource.GetIssueAsync`), so a list the forge got wrong cancels nothing, and the task's pull
+requests are checked first, since merging one with `Closes #N` closes the issue too and the task must end `Done`.
+A retried task whose issue is still closed or unassigned is cancelled again on the next round; the task of an
+issue assigned again is imported anew only once the old one is deleted.
+
 ## Pull requests
 
 A pull request (`IForge`) is opened per pushed change of a task in review into the task's base branch; each
@@ -28,7 +35,7 @@ closed while a review is worked in or while the task is stopped:
 `TaskControl.EndFromForgeAsync` ends a task at once (`ReleaseTask` to its worker) unless its session runs. A running
 one is stopped first (`CancelTask`), with the end it is to have kept in `tasks.end_status` / `end_reason`;
 `WorkerEventApplier` applies that end on the worker's result, whatever its outcome, so the run's own result never
-wins over the forge's decision. While an end is pending the issue is not told of the stop, which a person did not
+wins over the forge's decision, and the first decision made while it stops is the one kept. While an end is pending the issue is not told of the stop, which a person did not
 ask for. A person's stop, continue, requeue or cancel clears a pending end.
 
 ## Issue comments
