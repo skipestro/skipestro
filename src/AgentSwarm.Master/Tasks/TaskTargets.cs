@@ -1,7 +1,10 @@
 namespace AgentSwarm.Master.Tasks;
 
-/// <summary>One repository of a task's working copy: where it goes and, if not the catalog's, its base branch.</summary>
-public sealed record TargetRepository(string Repository, string Path, string? BaseBranch = null);
+/// <summary>
+/// One repository of a task's working copy: where it goes, its base branch if not the catalog's and the name of
+/// its task branch if one was given rather than left to the template.
+/// </summary>
+public sealed record TargetRepository(string Repository, string Path, string? BaseBranch = null, string? Branch = null);
 
 /// <summary>What a task works on: its workspace, if any, and the repositories of its working copy, root first.</summary>
 public sealed record TaskTarget(string? Workspace, IReadOnlyList<TargetRepository> Repositories)
@@ -36,13 +39,14 @@ public static class TaskTargets
     /// The working copy of a task on <paramref name="repository"/>, run in its home workspace: the root,
     /// the requested members (for a task in the root that requests none, the workspace's default
     /// members; for a task in a member, that member too) and every member their tests need.
-    /// Returns the errors instead when the request does not fit the catalog.
+    /// Returns the errors instead when the request does not fit the catalog or a given branch name is no good.
     /// </summary>
     public static (TaskTarget? Target, IReadOnlyList<string> Errors) Resolve(
         MasterOptions options,
         string repository,
         IEnumerable<string>? members = null,
-        IReadOnlyDictionary<string, string>? baseBranches = null)
+        IReadOnlyDictionary<string, string>? baseBranches = null,
+        IReadOnlyDictionary<string, string>? branches = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         var errors = new List<string>();
@@ -106,6 +110,27 @@ public static class TaskTargets
             else if (!string.IsNullOrWhiteSpace(branch))
             {
                 repositories[index] = repositories[index] with { BaseBranch = branch.Trim() };
+            }
+        }
+
+        foreach (var (name, branch) in branches ?? new Dictionary<string, string>())
+        {
+            var index = repositories.FindIndex(r => r.Repository == name);
+            if (index < 0)
+            {
+                errors.Add($"'{name}' is not part of this task, so it takes no branch name.");
+            }
+            else if (!string.IsNullOrWhiteSpace(branch))
+            {
+                var checkedName = BranchNames.Check(branch);
+                if (checkedName.Name is null)
+                {
+                    errors.Add($"Branch for '{name}': {checkedName.Reason}.");
+                }
+                else
+                {
+                    repositories[index] = repositories[index] with { Branch = checkedName.Name };
+                }
             }
         }
 

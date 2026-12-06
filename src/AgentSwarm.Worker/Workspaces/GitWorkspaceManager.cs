@@ -10,7 +10,7 @@ namespace AgentSwarm.Worker.Workspaces;
 /// <summary>One repository of a task's working copy: a git worktree on the task's own branch.</summary>
 /// <param name="Repository">Name of the repository in the master's catalog.</param>
 /// <param name="Path">Folder of the worktree.</param>
-/// <param name="Branch">The task branch, <c>agent/&lt;task id&gt;</c>.</param>
+/// <param name="Branch">The task branch, as the master named it, or <c>agent/&lt;task id&gt;</c>.</param>
 /// <param name="BaseRef">The remote-tracking ref the task branch started from.</param>
 public sealed record Workspace(string Repository, string Path, string Branch, string BaseRef);
 
@@ -19,7 +19,8 @@ public sealed record Workspace(string Repository, string Path, string Branch, st
 /// </summary>
 /// <remarks>
 /// Each repository has one bare clone under <c>cache/</c>, shared by every task; a task gets a
-/// worktree from it under <c>tasks/&lt;task id&gt;</c>, on branch <c>agent/&lt;task id&gt;</c>. Base
+/// worktree from it under <c>tasks/&lt;task id&gt;</c>, on the task branch the master named, else on
+/// <c>agent/&lt;task id&gt;</c>. Base
 /// branches are only ever used through their remote-tracking refs, never checked out.
 /// </remarks>
 public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
@@ -27,7 +28,15 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
     // Clone, fetch and worktree changes touch the cache's own files; one at a time per repository.
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _cacheLocks = new(StringComparer.Ordinal);
 
+    /// <summary>The name of a task branch the master has not named.</summary>
     public static string BranchFor(string taskId) => $"agent/{taskId}";
+
+    /// <summary>The task branch of a repository: the master's name for it, else one after the task's id.</summary>
+    public static string BranchFor(TaskRepository repository, string taskId)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        return repository.Branch ?? BranchFor(taskId);
+    }
 
     /// <summary>Folder of the task's working copy; the root repository's worktree is here.</summary>
     public string TaskPath(string taskId) => Path.GetFullPath(Path.Combine(Root, "tasks", taskId));
@@ -42,7 +51,7 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
         ArgumentNullException.ThrowIfNull(repository);
         var sshKey = SshKeyFor(repository.Name);
         var path = Path.GetFullPath(Path.Combine(TaskPath(taskId), repository.Path));
-        var branch = BranchFor(taskId);
+        var branch = BranchFor(repository, taskId);
         var baseRef = $"origin/{repository.BaseBranch}";
         var cache = CachePath(repository.Name);
 
@@ -196,7 +205,7 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
                 }
 
                 await GitAsync(cache, sshKey, ["worktree", "prune"], cancellationToken);
-                await GitAsync(cache, sshKey, ["branch", "-D", BranchFor(taskId)], cancellationToken, allowFailure: true);
+                await GitAsync(cache, sshKey, ["branch", "-D", BranchFor(repository, taskId)], cancellationToken, allowFailure: true);
             }
             finally
             {

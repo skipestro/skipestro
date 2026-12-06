@@ -185,9 +185,11 @@ public sealed class SwarmTools(
         [Description("Per repository, a base branch other than the catalog's.")]
         IReadOnlyDictionary<string, string>? baseBranches = null,
         [Description("The model to run on; omit for the master's default.")] string? model = null,
+        [Description("Per repository, the name of its task branch; omit for the name the branch template makes.")]
+        IReadOnlyDictionary<string, string>? branches = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await creation.CreateAsync(new CreateTaskRequest(repository, title, description, members, baseBranches, model), cancellationToken);
+        var result = await creation.CreateAsync(new CreateTaskRequest(repository, title, description, members, baseBranches, model, branches), cancellationToken);
         return result.Task ?? throw new McpException(string.Join(" ", result.Errors.Select(e => $"{e.Key}: {string.Join(" ", e.Value)}")));
     }
 

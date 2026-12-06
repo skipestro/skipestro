@@ -16,8 +16,8 @@ namespace AgentSwarm.Master;
 
 /// <summary>
 /// Request body of POST /tasks. A task on a repository of a workspace runs in that workspace, with
-/// the members named here (or its defaults) and, per repository, a base branch other than the catalog's.
-/// Without a model it runs on the master's default.
+/// the members named here (or its defaults) and, per repository, a base branch other than the catalog's and the name
+/// of its task branch where the branch template should not make it. Without a model it runs on the master's default.
 /// </summary>
 public sealed record CreateTaskRequest(
     string Repository,
@@ -25,7 +25,8 @@ public sealed record CreateTaskRequest(
     string Description,
     IReadOnlyList<string>? Members = null,
     IReadOnlyDictionary<string, string>? BaseBranches = null,
-    string? Model = null);
+    string? Model = null,
+    IReadOnlyDictionary<string, string>? Branches = null);
 
 /// <summary>Optional request body of POST /tasks/{id}/retry: a note the agent gets with the task.</summary>
 public sealed record RetryTaskRequest(string? Message = null);

@@ -1,5 +1,6 @@
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
+using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master.Tasks;
 
@@ -26,8 +27,11 @@ public sealed record TaskView(
 /// <summary>A task branch a worker pushed, per repository, with its pull request once there is one.</summary>
 public sealed record TaskChangeView(string Repository, string Branch, string CommitSha, string? PullRequestUrl = null);
 
-/// <summary>A repository of a task's working copy: its folder there and the base branch it was given, if not the catalog's.</summary>
-public sealed record TaskRepositoryView(string Repository, string Path, string? BaseBranch);
+/// <summary>
+/// A repository of a task's working copy: its folder there, the base branch it was given if not the catalog's, and
+/// its task branch, or while it has none, why the template gave none.
+/// </summary>
+public sealed record TaskRepositoryView(string Repository, string Path, string? BaseBranch, string? Branch = null, string? BranchReason = null);
 
 /// <summary>One recorded event of a task.</summary>
 public sealed record TaskEventView(long Id, string Kind, string? Summary, DateTimeOffset OccurredAt);
@@ -42,9 +46,11 @@ public enum RetryOutcome
     NotEnded,
 }
 
-/// <summary>Reads and creates tasks in the master's database.</summary>
-public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider)
+/// <summary>Reads and creates tasks in the master's database; branch templates come from <paramref name="options"/>.</summary>
+public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider, IOptions<MasterOptions>? options = null)
 {
+    private readonly MasterOptions _options = options?.Value ?? new MasterOptions();
+
     /// <summary>
     /// Queues a task on <paramref name="repository"/>; without a target it is worked on alone, and
     /// without a model on the master's default.
@@ -58,7 +64,8 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         string? model = null)
     {
         target ??= TaskTarget.Alone(repository);
-        var now = timeProvider.GetUtcNow().ToString("O");
+        var at = timeProvider.GetUtcNow();
+        var now = at.ToString("O");
         var id = Guid.NewGuid().ToString("N");
         await using var connection = await database.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -69,7 +76,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
             """,
             new { id, repository, workspace = target.Workspace, title, description, status = SwarmTaskStatus.Queued, model, now },
             transaction);
-        await AddRepositoriesAsync(transaction, id, target);
+        await AddRepositoriesAsync(transaction, id, target, _options, title, null, at);
         await transaction.CommitAsync(cancellationToken);
         return (await GetAsync(id, cancellationToken))!;
     }
@@ -116,19 +123,90 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         return RetryOutcome.Queued;
     }
 
-    /// <summary>Records the repositories of a new task's working copy.</summary>
-    internal static Task AddRepositoriesAsync(System.Data.IDbTransaction transaction, string taskId, TaskTarget target) =>
-        transaction.Connection!.ExecuteAsync(
-            "INSERT INTO task_repositories (task_id, repository, path, base_branch) VALUES (@taskId, @Repository, @Path, @BaseBranch)",
-            target.Repositories.Select(r => new { taskId, r.Repository, r.Path, r.BaseBranch }),
-            transaction);
+    /// <summary>
+    /// Records the repositories of a new task's working copy, each with its task branch: the name given, else
+    /// the one its template makes, unless another task's branch in the repository has it. A repository left
+    /// without a name keeps why, and the task's events say so.
+    /// </summary>
+    internal static async Task AddRepositoriesAsync(
+        System.Data.IDbTransaction transaction,
+        string taskId,
+        TaskTarget target,
+        MasterOptions options,
+        string title,
+        long? issue,
+        DateTimeOffset now)
+    {
+        var connection = transaction.Connection!;
+        foreach (var repository in target.Repositories)
+        {
+            var named = repository.Branch is { } given
+                ? BranchNameResult.Named(given)
+                : BranchNames.FromTemplate(TemplateOf(options, repository.Repository), new BranchFacts(taskId, title, issue, repository.Repository));
+            if (named.Name is { } name && await IsBranchTakenAsync(transaction, repository.Repository, name))
+            {
+                named = BranchNames.Taken(name, repository.Repository);
+            }
+
+            await connection.ExecuteAsync(
+                """
+                INSERT INTO task_repositories (task_id, repository, path, base_branch, branch, branch_reason)
+                VALUES (@taskId, @Repository, @Path, @BaseBranch, @branch, @reason)
+                """,
+                new { taskId, repository.Repository, repository.Path, repository.BaseBranch, branch = named.Name, reason = named.Reason },
+                transaction);
+            if (named.Name is null)
+            {
+                await TaskEvents.AddAsync(
+                    transaction,
+                    taskId,
+                    TaskEvents.BranchUnnamed,
+                    $"Branch for '{repository.Repository}' not named from the template: {named.Reason}",
+                    now);
+            }
+        }
+    }
+
+    /// <summary>The template a repository's task branches are named by.</summary>
+    internal static string TemplateOf(MasterOptions options, string repository) =>
+        options.Repositories.TryGetValue(repository, out var entry) && !string.IsNullOrWhiteSpace(entry.BranchTemplate)
+            ? entry.BranchTemplate
+            : options.BranchTemplate;
+
+    /// <summary>
+    /// Whether a task's branch in the repository already has the name. Case is ignored, since a branch is a file in
+    /// a clone on Windows.
+    /// </summary>
+    internal static async Task<bool> IsBranchTakenAsync(System.Data.IDbTransaction transaction, string repository, string branch) =>
+        await transaction.Connection!.ExecuteScalarAsync<long>(
+            "SELECT COUNT(*) FROM task_repositories WHERE repository = @repository AND branch = @branch COLLATE NOCASE",
+            new { repository, branch },
+            transaction) > 0;
+
+    /// <summary>The given branch names of a target that tasks' branches already have, as errors.</summary>
+    public async Task<IReadOnlyList<string>> TakenBranchesAsync(TaskTarget target, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        await using var connection = await database.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var errors = new List<string>();
+        foreach (var repository in target.Repositories)
+        {
+            if (repository.Branch is { } branch && await IsBranchTakenAsync(transaction, repository.Repository, branch))
+            {
+                errors.Add($"Branch for '{repository.Repository}': {BranchNames.Taken(branch, repository.Repository).Reason}.");
+            }
+        }
+
+        return errors;
+    }
 
     public async Task<IReadOnlyList<TaskRepositoryView>> GetRepositoriesAsync(string taskId, CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<TaskRepositoryView>(
             """
-            SELECT repository AS Repository, path AS Path, base_branch AS BaseBranch
+            SELECT repository AS Repository, path AS Path, base_branch AS BaseBranch, branch AS Branch, branch_reason AS BranchReason
             FROM task_repositories WHERE task_id = @taskId ORDER BY path, repository
             """,
             new { taskId });

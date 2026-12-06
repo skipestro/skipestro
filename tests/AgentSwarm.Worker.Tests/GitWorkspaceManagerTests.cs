@@ -68,6 +68,23 @@ public sealed class GitWorkspaceManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task Branch_the_master_named_is_the_one_worked_on_pushed_and_released()
+    {
+        var repository = _remote.AsTaskRepository() with { Branch = "feature/42-retry" };
+        var workspace = await _manager.PrepareAsync(repository, "t1", Ct);
+        Commit(workspace, "new.txt");
+
+        var change = await _manager.PushAsync(workspace, Ct);
+        await _manager.ReleaseAsync([repository], "t1", Ct);
+
+        Assert.Equal("feature/42-retry", workspace.Branch);
+        Assert.Equal("feature/42-retry", change!.Branch);
+        Assert.Equal(change.CommitSha, _remote.Git("rev-parse", "feature/42-retry"));
+        var cache = Path.Combine(_remote.WorkspaceRoot, "cache", "app.git");
+        Assert.Empty(TempGitRepository.Run(cache, "branch", "--list", "feature/42-retry").Trim());
+    }
+
+    [Fact]
     public async Task Branch_without_new_commits_is_not_pushed()
     {
         var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);

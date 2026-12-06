@@ -105,9 +105,14 @@ else
                                 {
                                     <span class="muted">from @repository.BaseBranch</span>
                                 }
+                                <BranchName Repository="repository" />
                             </div>
                         }
                     </dd>
+                }
+                else if (_repositories.Count > 0)
+                {
+                    <dt>Branch</dt><dd><BranchName Repository="_repositories[0]" /></dd>
                 }
                 <dt>Model</dt><dd>@(_task.Model ?? "default")</dd>
                 <dt>Worker</dt><dd>@(_task.WorkerId ?? "–")</dd>

@@ -21,11 +21,15 @@ public sealed class TaskCreation(TaskStore store, IOptions<MasterOptions> option
         }
         else
         {
-            var resolved = TaskTargets.Resolve(options.Value, request.Repository.Trim(), request.Members, request.BaseBranches);
+            var resolved = TaskTargets.Resolve(options.Value, request.Repository.Trim(), request.Members, request.BaseBranches, request.Branches);
             target = resolved.Target;
             if (resolved.Errors.Count > 0)
             {
                 errors["repository"] = [.. resolved.Errors];
+            }
+            else if (await store.TakenBranchesAsync(target!, cancellationToken) is { Count: > 0 } taken)
+            {
+                errors["branches"] = [.. taken];
             }
         }
 

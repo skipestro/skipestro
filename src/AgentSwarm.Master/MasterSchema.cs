@@ -224,5 +224,16 @@ internal static class MasterSchema
             ALTER TABLE message_usage_new RENAME TO message_usage;
             CREATE INDEX message_usage_at ON message_usage (at);
             """),
+        new(
+            25,
+            "task branch names",
+            """
+            -- The branch of each repository of a task, named when the task is created; or, while it has none,
+            -- why the template gave none. Tasks from before had their branches named after their ids.
+            ALTER TABLE task_repositories ADD COLUMN branch TEXT;
+            ALTER TABLE task_repositories ADD COLUMN branch_reason TEXT;
+            UPDATE task_repositories SET branch = 'agent/' || task_id;
+            CREATE INDEX task_repositories_branch ON task_repositories (repository, branch COLLATE NOCASE);
+            """),
     ];
 }

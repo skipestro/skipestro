@@ -51,8 +51,14 @@ public sealed class CatalogValidator : IValidateOptions<MasterOptions>
             }
         }
 
+        errors.AddRange(TemplateErrors("Master:BranchTemplate", options.BranchTemplate));
         foreach (var (repositoryName, repository) in options.Repositories)
         {
+            if (!string.IsNullOrWhiteSpace(repository.BranchTemplate))
+            {
+                errors.AddRange(TemplateErrors($"Repository '{repositoryName}': branch template", repository.BranchTemplate));
+            }
+
             if (string.IsNullOrWhiteSpace(repository.Workspace))
             {
                 continue;
@@ -69,6 +75,20 @@ public sealed class CatalogValidator : IValidateOptions<MasterOptions>
         }
 
         return errors.Count > 0 ? ValidateOptionsResult.Fail(errors) : ValidateOptionsResult.Success;
+    }
+
+    private static IEnumerable<string> TemplateErrors(string where, string template)
+    {
+        if (string.IsNullOrWhiteSpace(template))
+        {
+            yield return $"{where} is empty.";
+            yield break;
+        }
+
+        foreach (var unknown in Tasks.BranchNames.UnknownPlaceholders(template))
+        {
+            yield return $"{where}: '{{{unknown}}}' is not a placeholder; use {string.Join(", ", Tasks.BranchNames.Placeholders.Select(p => $"{{{p}}}"))}.";
+        }
     }
 
     private static bool IsInnerPath(string path) =>

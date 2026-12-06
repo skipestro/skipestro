@@ -47,6 +47,9 @@ public static class TaskEvents
     /// <summary>The task was cancelled by a person or by a pull request closed unmerged; the summary says why.</summary>
     public const string Cancelled = "Cancelled";
 
+    /// <summary>A repository's task branch got no name from its template when the task was created; the summary says why.</summary>
+    public const string BranchUnnamed = "BranchUnnamed";
+
     /// <summary>Kinds that begin a new run of the task once the one before it has started.</summary>
     public static readonly IReadOnlySet<string> RunOpeners = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -57,7 +60,7 @@ public static class TaskEvents
 
     /// <summary>True for an event the master wrote, not one its worker reported.</summary>
     public static bool IsMasters(string kind) =>
-        kind is Assigned or Stopped or Continued or Requeued or Retried or ReviewRequested or Answered or Done or Cancelled;
+        kind is Assigned or Stopped or Continued or Requeued or Retried or ReviewRequested or Answered or Done or Cancelled or BranchUnnamed;
 
     /// <summary>Records something the master did with a task.</summary>
     public static Task AddAsync(IDbTransaction transaction, string taskId, string kind, string? summary, DateTimeOffset at) =>

@@ -51,6 +51,19 @@ $env:Master__Repositories__app__BaseBranch = "main"
 dotnet run --project src/AgentSwarm.Master
 ```
 
+Task branches are named once, when a task is created, from a template: `Master:BranchTemplate`
+(`agent/{issue}-{slug}` in `appsettings.json`), or a repository's own `BranchTemplate`. A template takes `{issue}`
+(the issue number), `{slug}` (the title in lower-case Latin letters and digits, joined by hyphens, at most 40
+characters), `{taskId}`, `{shortId}` (the id's first eight characters) and `{repo}`. When the template gives no
+usable name (the task has no issue, the title is mostly not in Latin letters, the name is longer than 100
+characters, refused by git or another task's branch in the repository), the branch stays unnamed and the task page
+says why; such a branch is `agent/<task id>` on the worker. A name can also be given with the task, `branches` in
+`POST /tasks` or the MCP `create_task`, and is refused if it is no good.
+
+```powershell
+$env:Master__Repositories__app__BranchTemplate = "feature/{issue}-{slug}"
+```
+
 Tell the worker which catalog repositories it serves and how it reaches them. The machine's SSH key in
 `Worker:SshKeyPath` serves every repository that names no key of its own; a repository's `SshKeyPath` overrides it,
 and an empty one means none, for a remote git can reach on its own (e.g. a local path):
@@ -62,8 +75,8 @@ dotnet run --project src/AgentSwarm.Worker
 ```
 
 The worker registers with the master, then waits for tasks. It keeps one bare clone per repository under
-`src/AgentSwarm.Worker/data/workspaces/cache` and gives each task a worktree under `.../tasks/<task id>` on branch
-`agent/<task id>`, started from the fresh base branch. The agent commits its own work; if it leaves changes
+`src/AgentSwarm.Worker/data/workspaces/cache` and gives each task a worktree under `.../tasks/<task id>` on the task
+branch the master named, started from the fresh base branch. The agent commits its own work; if it leaves changes
 uncommitted, the worker asks it once more to commit them, and fails the task if they remain. After the run the
 worker pushes the task branch, and only it: a history the agent rewrote, such as a rebase onto the base branch,
 replaces the pushed one with `--force-with-lease`, so a task branch someone else moved is never overwritten.
@@ -200,9 +213,10 @@ $env:Master__Repositories__deploy__Workspace = "shop"             # tasks on dep
 A task on the root runs in its workspace with the members it names, or the default ones, plus every member their
 tests need; a task on a member whose catalog entry names a workspace runs there with that member; any other task
 works on its repository alone. The worker must serve every repository of a task. Its working copy has the root's
-worktree on top and each member's inside it, all on branch `agent/<task id>`; the prompt says which members are
-there and which are not, and the agent commits in each repository it changes. Every repository whose branch moved is
-pushed. By hand, members and base branches other than the catalog's are given like this:
+worktree on top and each member's inside it, each on the task's branch in that repository; the prompt says which
+members are there and which are not, and the agent commits in each repository it changes. Every repository whose
+branch moved is pushed. By hand, members and base branches other than the catalog's are given like this (branch
+names likewise, under `branches`):
 
 ```shell
 curl -X POST http://localhost:5080/tasks -H "Content-Type: application/json" \

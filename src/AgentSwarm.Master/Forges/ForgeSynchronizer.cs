@@ -360,7 +360,7 @@ public sealed class ForgeSynchronizer(
                 transaction);
             if (created > 0)
             {
-                await TaskStore.AddRepositoriesAsync(transaction, id, target);
+                await TaskStore.AddRepositoriesAsync(transaction, id, target, options.Value, issue.Title, issue.Number, timeProvider.GetUtcNow());
             }
 
             await transaction.CommitAsync(cancellationToken);

@@ -63,6 +63,13 @@ public sealed class MasterOptions
     /// </summary>
     public string? WorkspaceModel { get; set; }
 
+    /// <summary>
+    /// How a task's branches are named where a repository's catalog entry says nothing: a template of
+    /// <see cref="Tasks.BranchNames.Placeholders"/>, such as <c>agent/{issue}-{slug}</c>. A task the template
+    /// gives no name, one without an issue for that example, has its agent propose one to a person.
+    /// </summary>
+    public string BranchTemplate { get; set; } = "agent/{taskId}";
+
     /// <summary>How often the forge work runs: opening pull requests, updating issues.</summary>
     public TimeSpan ForgeSyncInterval { get; set; } = TimeSpan.FromSeconds(5);
 
@@ -113,6 +120,9 @@ public sealed class CatalogRepository
 
     /// <summary>Branch new task branches start from and pull requests target.</summary>
     public string BaseBranch { get; set; } = "main";
+
+    /// <summary>How this repository's task branches are named; empty for <see cref="MasterOptions.BranchTemplate"/>.</summary>
+    public string? BranchTemplate { get; set; }
 
     /// <summary>Name of the forge in <see cref="MasterOptions.Forges"/>; empty for a repository without one.</summary>
     public string? Forge { get; set; }

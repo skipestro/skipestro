@@ -24,6 +24,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
     };
 
     private TestDatabase _db = null!;
+    private MasterOptions _options = null!;
     private TaskStore _tasks = null!;
     private WorkerRegistry _registry = null!;
     private Scheduler _scheduler = null!;
@@ -49,6 +50,8 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         {
             options.Value.Repositories[name] = new CatalogRepository { Url = $"ssh://forge/{forge.Project}.git", BaseBranch = "main", Forge = "forge", Project = forge.Project };
         }
+
+        _options = options.Value;
 
         var outbox = new Outbox("master", TimeProvider.System);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
@@ -85,6 +88,22 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         Assert.Equal("Please.\n\nIssue: https://forge/team/app/issues/7", task.Description);
         Assert.Equal($"Taken by AgentSwarm as task `{task.Id}`.", Assert.Single(_forge.Issues[0].Comments));
         Assert.Empty(_forge.Issues[1].Comments);
+    }
+
+    [Fact]
+    public async Task Issue_names_its_task_branch_through_the_template()
+    {
+        _options.BranchTemplate = "agent/{issue}-{slug}";
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "Please.", []));
+        _forge.Issues.Add(new FakeIssue(8, "Добавить файл", "", []));
+
+        await _sync.ImportIssuesAsync(Ct);
+
+        var tasks = (await _tasks.ListAsync(Ct)).ToDictionary(t => t.Title);
+        Assert.Equal("agent/7-add-a-file", Assert.Single(await _tasks.GetRepositoriesAsync(tasks["Add a file"].Id, Ct)).Branch);
+        var unnamed = Assert.Single(await _tasks.GetRepositoriesAsync(tasks["Добавить файл"].Id, Ct));
+        Assert.Null(unnamed.Branch);
+        Assert.StartsWith("the title is not in Latin letters", unnamed.BranchReason, StringComparison.Ordinal);
     }
 
     [Fact]

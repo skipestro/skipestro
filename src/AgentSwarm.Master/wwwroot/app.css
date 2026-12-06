@@ -82,6 +82,8 @@ h1 { font-size: var(--fontSizeBase600); font-weight: var(--fontWeightSemibold); 
 .task-facts dt { color: var(--colorNeutralForeground3); }
 .task-facts dd { margin: 0; overflow-wrap: anywhere; }
 .task-facts .metrics dd { text-align: right; }
+.task-facts .branch-name { margin-left: 0.25rem; }
+.branch-unnamed { color: var(--colorPaletteMarigoldForeground2); font-size: var(--fontSizeBase200); }
 @media (max-width: 900px) {
     .task-body { grid-template-columns: 1fr; }
 }

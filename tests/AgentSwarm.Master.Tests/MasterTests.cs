@@ -101,7 +101,7 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.Equal(Subjects.WorkerCommands("w1"), command.Subject);
         var assign = command.Envelope.PayloadAs<AssignTask>();
         Assert.Equal(first.Id, assign.TaskId);
-        Assert.Equal([new TaskRepository("app", "ssh://git@forge/app.git", "main")], assign.Repositories);
+        Assert.Equal([new TaskRepository("app", "ssh://git@forge/app.git", "main", Branch: $"agent/{first.Id}")], assign.Repositories);
     }
 
     [Fact]

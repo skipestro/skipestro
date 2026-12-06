@@ -60,7 +60,7 @@ public sealed class Scheduler(
             transaction);
         var parts = (await connection.QueryAsync<RepositoryRow>(
             """
-            SELECT r.task_id AS TaskId, r.repository AS Repository, r.path AS Path, r.base_branch AS BaseBranch
+            SELECT r.task_id AS TaskId, r.repository AS Repository, r.path AS Path, r.base_branch AS BaseBranch, r.branch AS Branch
             FROM task_repositories r JOIN tasks t ON t.id = r.task_id
             WHERE t.status = @queued ORDER BY r.path, r.repository
             """,
@@ -89,7 +89,7 @@ public sealed class Scheduler(
                     break;
                 }
 
-                repositories.Add(new TaskRepository(part.Repository, entry.Url, part.BaseBranch ?? entry.BaseBranch, part.Path, author));
+                repositories.Add(new TaskRepository(part.Repository, entry.Url, part.BaseBranch ?? entry.BaseBranch, part.Path, author, part.Branch));
             }
 
             var worker = repositories.Count == 0
@@ -249,6 +249,7 @@ public sealed class Scheduler(
         public string Repository { get; init; } = "";
         public string Path { get; init; } = "";
         public string? BaseBranch { get; init; }
+        public string? Branch { get; init; }
     }
 }
 

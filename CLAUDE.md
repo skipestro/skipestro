@@ -52,12 +52,17 @@ Nothing has been released yet, so messages and contracts change freely without r
 workers are always built and installed together.
 
 **Master flow.** `POST /tasks` → `Queued`; `TaskTargets` works out the task's working copy from the catalog (a
-repository alone, or a workspace's root with members, defaults and test dependencies) into `task_repositories`.
+repository alone, or a workspace's root with members, defaults and test dependencies) into `task_repositories`, each
+with its task branch, named once for every run of the task: the name given (`branches`), else the one `BranchNames`
+makes from the repository's `BranchTemplate` or `Master:BranchTemplate` (`{issue}`, `{slug}`, `{taskId}`,
+`{shortId}`, `{repo}`). A template that cannot name it (no value for a placeholder, a title mostly not in Latin
+letters, an empty slug, a name too long, invalid or another task's in the repository, case ignored) leaves it unnamed
+with the reason in `branch_reason` and a `BranchUnnamed` event; tasks from before the names have `agent/<taskId>`.
 `Scheduler` (on a timer) picks a registered, online worker that serves every one of those repositories, runs no other
 task and reported a way to sign in to Claude (`RegisterRequest.AgentAuth`, worked out by the worker's `AgentCredentials`),
 sets `Assigned` and enqueues `AssignTask` (with the workspace layout appended to the prompt, and per repository
-the forge user the master acts as, `IForge.GetCommitAuthorAsync`, as the author of the agent's commits) in one
-transaction.
+its branch and the forge user the master acts as, `IForge.GetCommitAuthorAsync`, as the author of the agent's commits)
+in one transaction.
 `CatalogValidator` stops the master from starting with a catalog whose workspaces point at nothing. `WorkerEventApplier`
 applies `TaskProgress` / `TaskResult` (ignoring events from a worker that does not own the task) and moves the task
 to `Running`, then `InReview` / `Failed` / `Cancelled`, or `AwaitingAnswer` with the agent's questions stored as a new
@@ -84,7 +89,8 @@ still open and assigned to the master's user is imported again.
 
 **Worker flow.** `WorkerCommandApplier` stores an assigned task in `local_tasks` (`Pending`). `TaskExecutor` runs
 pending tasks one at a time, oldest first, builds the working copy (`GitWorkspaceManager`: one bare clone per repository under
-`cache/`, a worktree per task under `tasks/<taskId>` on branch `agent/<taskId>`, reused if it exists, commits by
+`cache/`, a worktree per task under `tasks/<taskId>` on the task branch the master named, `agent/<taskId>` while it
+has none, reused if it exists, commits by
 the given author with the worker id added to its name, set in the cache's config; members go
 inside the root's worktree and are listed in the root cache's `info/exclude`), runs each repository's
 `provision-worker` hook (`RepositoryHooks`: read from the base branch in the cache, run by `pwsh` one at a time with
