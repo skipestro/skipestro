@@ -85,6 +85,34 @@ public sealed class GitWorkspaceManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task Name_given_later_that_the_remote_has_is_carried_on_while_nothing_was_done()
+    {
+        await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+        _remote.Git("branch", "feature/x", _remote.DefaultBranch);
+        _remote.CommitFile("feature/x", "theirs.txt", "on the existing branch");
+
+        var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository() with { Branch = "feature/x" }, "t1", Ct);
+
+        Assert.Equal("feature/x", TempGitRepository.Run(workspace.Path, "symbolic-ref", "--short", "HEAD").Trim());
+        Assert.True(File.Exists(Path.Combine(workspace.Path, "theirs.txt")));
+        var cache = Path.Combine(_remote.WorkspaceRoot, "cache", "app.git");
+        Assert.Empty(TempGitRepository.Run(cache, "branch", "--list", "agent/t1").Trim());
+    }
+
+    [Fact]
+    public async Task Name_given_later_that_the_remote_has_is_refused_once_work_was_done()
+    {
+        var first = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+        Commit(first, "mine.txt");
+        _remote.Git("branch", "feature/x", _remote.DefaultBranch);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _manager.PrepareAsync(_remote.AsTaskRepository() with { Branch = "feature/x" }, "t1", Ct));
+
+        Assert.Contains("already exists on the remote", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Branch_without_new_commits_is_not_pushed()
     {
         var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);

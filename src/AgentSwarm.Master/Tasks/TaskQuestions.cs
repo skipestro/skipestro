@@ -11,7 +11,8 @@ namespace AgentSwarm.Master.Tasks;
 
 /// <summary>
 /// A question the agent asked a person in one round of a task, with the answer once given: the ids of the chosen
-/// options and an optional note.
+/// options and an optional note. A <see cref="QuestionKind.BranchName"/> question names the task branch in
+/// <paramref name="Repository"/>, and its note is the person's own name for it.
 /// </summary>
 public sealed record QuestionView(
     int Round,
@@ -23,9 +24,20 @@ public sealed record QuestionView(
     DateTimeOffset AskedAt,
     IReadOnlyList<string>? Chosen,
     string? Note,
-    DateTimeOffset? AnsweredAt)
+    DateTimeOffset? AnsweredAt,
+    QuestionKind Kind = QuestionKind.Choice,
+    string? Repository = null)
 {
     public bool IsOpen => AnsweredAt is null;
+
+    public bool NamesBranch => Kind == QuestionKind.BranchName;
+
+    /// <summary>The branch name an answer to this question gives: the person's own, else the chosen option's.</summary>
+    public string? BranchNameOf(QuestionAnswer answer)
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+        return answer.Note ?? Options.FirstOrDefault(o => answer.Chosen?.Contains(o.Id) == true)?.Label;
+    }
 }
 
 /// <summary>A person's answer to one question: the ids of the options they chose, and a note if they wrote one.</summary>
@@ -65,13 +77,20 @@ public sealed class TaskQuestions(SqliteDatabase database, Outbox outbox, TimePr
             "SELECT COALESCE(MAX(round), 0) + 1 FROM task_questions WHERE task_id = @taskId",
             new { taskId },
             transaction);
+        var unnamed = (await connection.QueryAsync<string>(
+            "SELECT repository FROM task_repositories WHERE task_id = @taskId AND branch IS NULL",
+            new { taskId },
+            transaction)).ToHashSet(StringComparer.Ordinal);
         for (var position = 0; position < questions.Count; position++)
         {
             var question = questions[position];
+
+            // Only a branch that has no name is named by an answer; any other question is a plain choice.
+            var namesBranch = question.Kind == QuestionKind.BranchName && question.Repository is { } repository && unnamed.Contains(repository);
             await connection.ExecuteAsync(
                 """
-                INSERT INTO task_questions (task_id, round, position, question_id, question, context, multi_select, options, asked_at)
-                VALUES (@taskId, @round, @position, @Id, @Question, @Context, @multiSelect, @options, @at)
+                INSERT INTO task_questions (task_id, round, position, question_id, question, context, multi_select, options, asked_at, kind, repository)
+                VALUES (@taskId, @round, @position, @Id, @Question, @Context, @multiSelect, @options, @at, @kind, @repository)
                 """,
                 new
                 {
@@ -81,13 +100,18 @@ public sealed class TaskQuestions(SqliteDatabase database, Outbox outbox, TimePr
                     question.Id,
                     question.Question,
                     question.Context,
-                    multiSelect = question.MultiSelect ? 1 : 0,
+                    multiSelect = question.MultiSelect && !namesBranch ? 1 : 0,
                     options = JsonSerializer.Serialize(question.Options, ProtocolJson.Options),
                     at = at.ToString("O"),
+                    kind = namesBranch ? BranchNameKind : ChoiceKind,
+                    repository = namesBranch ? question.Repository : null,
                 },
                 transaction);
         }
     }
+
+    private const string ChoiceKind = "choice";
+    private const string BranchNameKind = "branch_name";
 
     /// <summary>Every question of a task, the latest round first, in the order the agent asked them.</summary>
     public async Task<IReadOnlyList<QuestionView>> ListAsync(string taskId, CancellationToken cancellationToken)
@@ -127,6 +151,31 @@ public sealed class TaskQuestions(SqliteDatabase database, Outbox outbox, TimePr
 
         var now = timeProvider.GetUtcNow();
         var given = open.Select(q => (Question: q, Answer: Normalize(answers.Single(a => a.QuestionId == q.Id)))).ToList();
+        var branches = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (question, answer) in given.Where(g => g.Question.NamesBranch))
+        {
+            var named = BranchNames.Check(question.BranchNameOf(answer) ?? "");
+            if (named.Name is { } name && await TaskStore.IsBranchTakenAsync(transaction, question.Repository!, name))
+            {
+                named = BranchNames.Taken(name, question.Repository!);
+            }
+
+            if (named.Name is null)
+            {
+                return new AnswerResult(AnswerOutcome.Invalid, $"Branch for '{question.Repository}': {named.Reason}.");
+            }
+
+            branches[question.Repository!] = named.Name;
+        }
+
+        foreach (var (repository, branch) in branches)
+        {
+            await connection.ExecuteAsync(
+                "UPDATE task_repositories SET branch = @branch, branch_reason = NULL WHERE task_id = @taskId AND repository = @repository",
+                new { branch, taskId, repository },
+                transaction);
+        }
+
         foreach (var (question, answer) in given)
         {
             await connection.ExecuteAsync(
@@ -146,7 +195,12 @@ public sealed class TaskQuestions(SqliteDatabase database, Outbox outbox, TimePr
                 "UPDATE tasks SET status = @assigned, error = NULL, updated_at = @now WHERE id = @taskId",
                 new { assigned = SwarmTaskStatus.Assigned, now = now.ToString("O"), taskId },
                 transaction);
-            await outbox.EnqueueAsync(transaction, Subjects.WorkerCommands(workerId), MessageTypes.ContinueTask, taskId, new ContinueTask(taskId, message));
+            await outbox.EnqueueAsync(
+                transaction,
+                Subjects.WorkerCommands(workerId),
+                MessageTypes.ContinueTask,
+                taskId,
+                new ContinueTask(taskId, message, branches.Count == 0 ? null : branches));
         }
         else
         {
@@ -161,12 +215,21 @@ public sealed class TaskQuestions(SqliteDatabase database, Outbox outbox, TimePr
         return new AnswerResult(AnswerOutcome.Sent);
     }
 
-    /// <summary>What the session is told: each question with the labels of the chosen options and the note.</summary>
+    /// <summary>
+    /// What the session is told: each question with the labels of the chosen options and the note, and each branch
+    /// name chosen.
+    /// </summary>
     internal static string AnswerMessage(IEnumerable<(QuestionView Question, QuestionAnswer Answer)> given)
     {
         var message = new StringBuilder("A person answered your questions:\n");
         foreach (var (question, answer) in given)
         {
+            if (question.NamesBranch)
+            {
+                message.Append(CultureInfo.InvariantCulture, $"\n- The task branch in `{question.Repository}` is named `{question.BranchNameOf(answer)?.Trim()}`; your work is on it.\n");
+                continue;
+            }
+
             var labels = question.Options.Where(o => answer.Chosen.Contains(o.Id)).Select(o => o.Label).ToList();
             message.Append(CultureInfo.InvariantCulture, $"\n- {question.Question}\n  Answer: {(labels.Count == 0 ? "none of the options" : string.Join("; ", labels))}\n");
             if (answer.Note is not null)
@@ -225,7 +288,8 @@ public sealed class TaskQuestions(SqliteDatabase database, Outbox outbox, TimePr
         var rows = await connection.QueryAsync<QuestionRow>(
             """
             SELECT round AS Round, question_id AS Id, question AS Question, context AS Context, multi_select AS MultiSelect,
-                   options AS Options, asked_at AS AskedAt, chosen AS Chosen, note AS Note, answered_at AS AnsweredAt
+                   options AS Options, asked_at AS AskedAt, chosen AS Chosen, note AS Note, answered_at AS AnsweredAt,
+                   kind AS Kind, repository AS Repository
             FROM task_questions
             WHERE task_id = @taskId
             ORDER BY round DESC, position
@@ -242,7 +306,9 @@ public sealed class TaskQuestions(SqliteDatabase database, Outbox outbox, TimePr
                 Parse(r.AskedAt),
                 r.Chosen is null ? null : JsonSerializer.Deserialize<List<string>>(r.Chosen),
                 r.Note,
-                r.AnsweredAt is null ? null : Parse(r.AnsweredAt)))
+                r.AnsweredAt is null ? null : Parse(r.AnsweredAt),
+                r.Kind == BranchNameKind ? QuestionKind.BranchName : QuestionKind.Choice,
+                r.Repository))
             .ToList();
     }
 
@@ -266,5 +332,7 @@ public sealed class TaskQuestions(SqliteDatabase database, Outbox outbox, TimePr
         public string? Chosen { get; init; }
         public string? Note { get; init; }
         public string? AnsweredAt { get; init; }
+        public string Kind { get; init; } = ChoiceKind;
+        public string? Repository { get; init; }
     }
 }

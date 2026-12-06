@@ -8,7 +8,7 @@ from typing import Any
 from claude_agent_sdk import ClaudeAgentOptions, query
 
 from .protocol import Event, ResponseStreams, StartRequest, translate
-from .questions import SERVER, QUALIFIED_NAME, Questions, ask_person_server
+from .questions import SERVER, Questions, ask_person_server, tool_names
 
 QueryFn = Callable[..., AsyncIterator[Any]]
 Emit = Callable[[Event], None]
@@ -18,15 +18,17 @@ def build_options(request: StartRequest, questions: Questions | None = None) -> 
     """Claude Code's own system prompt with the worker's rules appended, and the repository's
     project settings and CLAUDE.md, but none of the settings of the account the worker runs as.
     The agent asks a person through ``ask_person``, which records into ``questions``; Claude Code's
-    own AskUserQuestion has nobody to answer it here."""
+    own AskUserQuestion has nobody to answer it here. While a task branch has no name, the agent
+    proposes one through ``propose_branch_name``."""
     system_prompt: dict[str, str] = {"type": "preset", "preset": "claude_code"}
     if request.system_prompt_append:
         system_prompt["append"] = request.system_prompt_append
+    questions = questions or Questions(request.unnamed_branches)
     return ClaudeAgentOptions(
         cwd=request.cwd,
-        allowed_tools=[*request.allowed_tools, QUALIFIED_NAME],
+        allowed_tools=[*request.allowed_tools, *tool_names(questions)],
         disallowed_tools=["AskUserQuestion"],
-        mcp_servers={SERVER: ask_person_server(questions or Questions())},
+        mcp_servers={SERVER: ask_person_server(questions)},
         permission_mode=request.permission_mode,  # type: ignore[arg-type]
         max_turns=request.max_turns,
         max_budget_usd=request.max_budget_usd,
@@ -47,7 +49,7 @@ async def run_session(
     got_result = False
     last_usage: Event | None = None
     streams = ResponseStreams()
-    questions = questions or Questions()
+    questions = questions or Questions(request.unnamed_branches)
     try:
         async for message in query_fn(prompt=request.prompt, options=build_options(request, questions)):
             for event in translate(message, streams):

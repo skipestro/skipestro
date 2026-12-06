@@ -38,7 +38,8 @@ public sealed record RegisterReply(bool Accepted, string? Reason = null);
 /// empty for the root, which is where the agent runs. <paramref name="Author"/> signs the agent's commits
 /// in it: the forge user the master acts as, or <see cref="CommitAuthor.Default"/> when null. <paramref name="Branch"/>
 /// is the task branch's name, which the master settles once for every run of the task; while it has none, the
-/// worker names the branch after the task's id.
+/// worker names the branch after the task's id and the agent proposes a name, told <paramref name="BranchReason"/>,
+/// why the master's template gave none.
 /// </summary>
 public sealed record TaskRepository(
     string Name,
@@ -46,7 +47,8 @@ public sealed record TaskRepository(
     string BaseBranch,
     string Path = "",
     CommitAuthor? Author = null,
-    string? Branch = null);
+    string? Branch = null,
+    string? BranchReason = null);
 
 /// <summary>Who the agent's commits are by. The worker adds its own id to the name.</summary>
 public sealed record CommitAuthor(string Name, string Email)
@@ -69,9 +71,10 @@ public sealed record AssignTask(
 
 /// <summary>
 /// Master to worker: resume the finished session of a task with one more message, e.g. the
-/// comments of a review that asked for changes.
+/// comments of a review that asked for changes. <paramref name="Branches"/> names, by repository, task branches
+/// that had no name, as a person chose them.
 /// </summary>
-public sealed record ContinueTask(string TaskId, string Message);
+public sealed record ContinueTask(string TaskId, string Message, IReadOnlyDictionary<string, string>? Branches = null);
 
 /// <summary>Master to worker: the task has ended for good; drop its working copy.</summary>
 public sealed record ReleaseTask(string TaskId);
@@ -119,14 +122,30 @@ public enum TaskOutcome
 /// <summary>
 /// A choice the agent left to a person: <paramref name="Id"/> is unique among the questions of one ask.
 /// With <paramref name="MultiSelect"/> any number of options may be chosen, else exactly one;
-/// <paramref name="Context"/> says why it matters.
+/// <paramref name="Context"/> says why it matters. A <see cref="QuestionKind.BranchName"/> question offers names for
+/// the task branch in <paramref name="Repository"/>.
 /// </summary>
 public sealed record AgentQuestion(
     string Id,
     string Question,
     IReadOnlyList<QuestionOption> Options,
     bool MultiSelect = false,
-    string? Context = null);
+    string? Context = null,
+    QuestionKind Kind = QuestionKind.Choice,
+    string? Repository = null);
+
+/// <summary>What a person's answer to an <see cref="AgentQuestion"/> decides.</summary>
+public enum QuestionKind
+{
+    /// <summary>A choice the agent carries on with.</summary>
+    Choice,
+
+    /// <summary>
+    /// The name of a task branch that had none: the chosen option's label, or the person's own name in the note
+    /// of their answer.
+    /// </summary>
+    BranchName,
+}
 
 /// <summary>An answer the agent offers to a question; the recommended ones are chosen until a person says otherwise.</summary>
 public sealed record QuestionOption(string Id, string Label, string? Description = null, bool Recommended = false);

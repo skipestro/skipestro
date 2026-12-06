@@ -22,6 +22,10 @@ else
                         {
                             <div class="muted">Waiting for an answer.</div>
                         }
+                        else if (question.NamesBranch && question.Note is not null)
+                        {
+                            <div class="decision-answer"><span class="decision-choice"><code>@question.Note</code> <span class="muted">(a name of their own)</span></span></div>
+                        }
                         else
                         {
                             var chosen = question.Options.Where(o => question.Chosen!.Contains(o.Id)).ToList();

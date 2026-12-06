@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AgentSwarm.Contracts;
 using AgentSwarm.Master;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Master.Workers;
@@ -355,6 +356,71 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
         }
     }
 
+    [Fact]
+    public async Task Branch_the_template_cannot_name_is_named_by_a_person_from_the_agents_proposals()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        await using var master = MasterApp.Build([], builder =>
+        {
+            builder.WebHost.UseTestServer();
+            Use(builder.Configuration, new()
+            {
+                ["Master:NatsUrl"] = _nats.Url,
+                ["Master:DatabasePath"] = Path.Combine(_repo.Root, "master.db"),
+                ["Master:SchedulerInterval"] = "00:00:00.200",
+                ["Master:BranchTemplate"] = "agent/{issue}-{slug}",
+                ["Master:Repositories:app:Url"] = _repo.RepositoryPath,
+                ["Master:Repositories:app:BaseBranch"] = _repo.DefaultBranch,
+            });
+        });
+        await master.StartAsync(ct);
+
+        var workerSettings = FakeSidecar.Configuration();
+        workerSettings["Worker:Id"] = "worker-1";
+        workerSettings["Worker:NatsUrl"] = _nats.Url;
+        workerSettings["Worker:DatabasePath"] = Path.Combine(_repo.Root, "worker.db");
+        workerSettings["Worker:WorkspaceRoot"] = _repo.WorkspaceRoot;
+        workerSettings["Worker:Repositories:app:SshKeyPath"] = "";
+        using var worker = WorkerApp.Build([], builder => Use(builder.Configuration, workerSettings));
+        await worker.StartAsync(ct);
+
+        try
+        {
+            using var client = master.GetTestClient();
+            var response = await client.PostAsJsonAsync("/tasks", new CreateTaskRequest("app", "Write notes", "In Markdown."), ct);
+            var created = (await response.Content.ReadFromJsonAsync<TaskView>(ct))!;
+
+            var waiting = await WaitForStatusAsync(client, created.Id, SwarmTaskStatus.AwaitingAnswer, ct);
+
+            var unnamed = Assert.Single(waiting.Repositories);
+            Assert.Null(unnamed.Branch);
+            Assert.Contains("needs {issue}", unnamed.BranchReason, StringComparison.Ordinal);
+            var question = Assert.Single(waiting.Questions);
+            Assert.Equal((QuestionKind.BranchName, "app"), (question.Kind, question.Repository));
+            Assert.Contains(unnamed.BranchReason!, question.Context, StringComparison.Ordinal);
+            var page = await client.GetStringAsync(new Uri($"/ui/task/{created.Id}", UriKind.Relative), ct);
+            Assert.Contains("branch not named: the template", page, StringComparison.Ordinal);
+            Assert.Contains("Your own branch name", page, StringComparison.Ordinal);
+
+            var answered = await client.PostAsJsonAsync($"/tasks/{created.Id}/answers", new AnswerTaskRequest([new(question.Id, ["name-2"])]), ct);
+            Assert.Equal(HttpStatusCode.OK, answered.StatusCode);
+
+            var done = await WaitForStatusAsync(client, created.Id, SwarmTaskStatus.InReview, ct);
+
+            Assert.Equal("fake/app-alt", Assert.Single(done.Repositories).Branch);
+            Assert.Equal("fake/app-alt", Assert.Single(done.Changes).Branch);
+            // The session that proposed the names changed nothing; its next turn did the work, told the name.
+            Assert.Contains("is named `fake/app-alt`", _repo.Git("show", "fake/app-alt:fake-agent.txt"), StringComparison.Ordinal);
+            Assert.Throws<InvalidOperationException>(() => _repo.Git("rev-parse", "--verify", $"agent/{created.Id}"));
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+            await master.StopAsync(CancellationToken.None);
+        }
+    }
+
     /// <summary>How the master's API writes its JSON: web defaults, enums by name.</summary>
     private static readonly JsonSerializerOptions ApiJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
@@ -388,7 +454,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
         {
             while (true)
             {
-                details = await client.GetFromJsonAsync<TaskDetails>($"/tasks/{id}", timeout.Token);
+                details = await client.GetFromJsonAsync<TaskDetails>($"/tasks/{id}", ApiJson, timeout.Token);
                 if (details!.Task.Status == status)
                 {
                     return details;

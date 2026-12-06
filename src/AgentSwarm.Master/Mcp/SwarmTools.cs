@@ -244,7 +244,8 @@ public sealed class SwarmTools(
 
     [McpServerTool(Name = "answer_questions")]
     [Description("Answers the open questions of a task awaiting answers, which carries it on. Give an answer to every open " +
-        "question: the ids of the chosen options (exactly one unless the question is multiSelect) and an optional note.")]
+        "question: the ids of the chosen options (exactly one unless the question is multiSelect) and an optional note. A question " +
+        "of kind BranchName names a task branch: the chosen option's label, or the note as a name of one's own.")]
     public async Task<TaskView> AnswerQuestionsAsync(
         [Description("The task id.")] string id,
         [Description("One answer per open question.")] IReadOnlyList<QuestionAnswer> answers,

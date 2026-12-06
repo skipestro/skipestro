@@ -57,12 +57,13 @@ with its task branch, named once for every run of the task: the name given (`bra
 makes from the repository's `BranchTemplate` or `Master:BranchTemplate` (`{issue}`, `{slug}`, `{taskId}`,
 `{shortId}`, `{repo}`). A template that cannot name it (no value for a placeholder, a title mostly not in Latin
 letters, an empty slug, a name too long, invalid or another task's in the repository, case ignored) leaves it unnamed
-with the reason in `branch_reason` and a `BranchUnnamed` event; tasks from before the names have `agent/<taskId>`.
+with the reason in `branch_reason` and a `BranchUnnamed` event, and its agent proposes names for a person to choose
+from (below); tasks from before the names have `agent/<taskId>`.
 `Scheduler` (on a timer) picks a registered, online worker that serves every one of those repositories, runs no other
 task and reported a way to sign in to Claude (`RegisterRequest.AgentAuth`, worked out by the worker's `AgentCredentials`),
 sets `Assigned` and enqueues `AssignTask` (with the workspace layout appended to the prompt, and per repository
-its branch and the forge user the master acts as, `IForge.GetCommitAuthorAsync`, as the author of the agent's commits)
-in one transaction.
+its branch, or why it has none, and the forge user the master acts as, `IForge.GetCommitAuthorAsync`, as the author of
+the agent's commits) in one transaction.
 `CatalogValidator` stops the master from starting with a catalog whose workspaces point at nothing. `WorkerEventApplier`
 applies `TaskProgress` / `TaskResult` (ignoring events from a worker that does not own the task) and moves the task
 to `Running`, then `InReview` / `Failed` / `Cancelled`, or `AwaitingAnswer` with the agent's questions stored as a new
@@ -76,7 +77,10 @@ takes with a task (assignment, stop, continue, requeue, cancel, retry, review se
 `TaskQuestions` (`POST /tasks/{id}/answers`, the task page's form) takes an answer to every open question and sends
 the answers as `ContinueTask` to the session that asked (`Assigned`), or queues the task with them in
 `pending_message` if its worker was removed; a task awaiting answers leaves its worker free, waits with no time limit
-and may be requeued or cancelled instead.
+and may be requeued or cancelled instead. A question of kind `BranchName` (stored as such only for a repository of
+the task whose branch has no name) names that branch: the note of the answer as a name of the person's own, else the
+chosen option's label, checked as `BranchNames` checks a given name; the name goes into `task_repositories` and to the
+worker in `ContinueTask.Branches`.
 `TaskControl` (`POST /tasks/{id}/stop|continue|requeue|cancel`, buttons on the task page) stops a queued, assigned or
 running task: it becomes `Stopped` at once and `CancelTask` goes to its worker, whose cancelled result (`stop_pending`
 until it arrives) says the run ended; the worker pushes nothing and keeps the working copy. Only then are Continue
@@ -90,14 +94,17 @@ still open and assigned to the master's user is imported again.
 **Worker flow.** `WorkerCommandApplier` stores an assigned task in `local_tasks` (`Pending`). `TaskExecutor` runs
 pending tasks one at a time, oldest first, builds the working copy (`GitWorkspaceManager`: one bare clone per repository under
 `cache/`, a worktree per task under `tasks/<taskId>` on the task branch the master named, `agent/<taskId>` while it
-has none, reused if it exists, commits by
+has none, reused if it exists and moved to the name once given (renamed, or onto the remote's branch of that name if
+nothing was done yet), commits by
 the given author with the worker id added to its name, set in the cache's config; members go
 inside the root's worktree and are listed in the root cache's `info/exclude`), runs each repository's
 `provision-worker` hook (`RepositoryHooks`: read from the base branch in the cache, run by `pwsh` one at a time with
 `Worker:HookTimeout`, skipped while its blob id matches `provisioned_hooks`; a failure fails the task before the
 session), streams `IAgentRuntime` events as progress and each model response's tokens as `TaskUsage` at once, reports a session
 that asked a person questions as `AwaitingAnswers` with them (pushing nothing, keeping the working copy and session
-for the `ContinueTask` with the answers), gives the session one more turn if it left changes uncommitted, pushes the
+for the `ContinueTask` with the answers), heads the prompt while a branch has no name with what the agent is to do
+first (propose names, with the reason) and fails a session that proposes none even after one more turn asking for
+them, gives the session one more turn if it left changes uncommitted, pushes the
 branches that moved past their base (a rewritten one with `--force-with-lease` against the cache's
 remote-tracking ref, so only a branch nobody else moved is replaced) and reports the result with the pushed changes — all via
 the outbox. Tasks left `Running` by a shutdown are reset to `Pending` at start. A released working copy that
@@ -180,12 +187,16 @@ messages (`include_partial_messages`) and `ResponseStreams` sends the final coun
 the main agent's and each subagent's apart by `parent_tool_use_id`. A `cancel` line or stdin
 EOF stops it; logs go to stderr. The session gets an in-process MCP tool, `mcp__agentswarm__ask_person` (`questions.py`), in
 place of Claude Code's own `AskUserQuestion`: it checks the agent's questions (1–4, each with 2–5 options, exactly one
-recommended unless `multi_select`) and tells it to end its turn, and the `result` carries them as `questions`. `SidecarAgentRuntime` turns an exit without a final event into an error. The session
+recommended unless `multi_select`) and tells it to end its turn, and the `result` carries them as `questions`. A start
+listing `unnamed_branches` (repository and reason) adds `mcp__agentswarm__propose_branch_name`: up to five names for one
+of those repositories, the first recommended, become a question of kind `branch_name` with the reason in its context.
+`SidecarAgentRuntime` turns an exit without a final event into an error. The session
 runs on Claude Code's own system prompt with `AgentRules.SystemPrompt` appended (unattended, stay in the working copy,
 commit but never push, no fetch: `origin/*` is as fresh as the run's start) and loads project settings only (`setting_sources=["project"]`), so the repository's CLAUDE.md
 counts and the settings of the account the worker runs as do not.
-`tests/AgentSwarm.FakeSidecar` implements the same protocol (`FAKE_SIDECAR_MODE`: success, questions, error, crash, hang) and is
-what worker and integration tests run.
+`tests/AgentSwarm.FakeSidecar` implements the same protocol (`FAKE_SIDECAR_MODE`: success, questions, error, crash, hang, nameless;
+given `unnamed_branches`, success and questions first propose `fake/<repository>`) and is what worker and integration
+tests run.
 
 **Schemas.** Each node has its own SQLite file with embedded migrations: `MessagingSchema` (version 1) plus
 `MasterSchema` / `WorkerSchema` (from version 10). Add a new numbered migration; never edit an applied one.

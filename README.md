@@ -57,8 +57,10 @@ Task branches are named once, when a task is created, from a template: `Master:B
 characters), `{taskId}`, `{shortId}` (the id's first eight characters) and `{repo}`. When the template gives no
 usable name (the task has no issue, the title is mostly not in Latin letters, the name is longer than 100
 characters, refused by git or another task's branch in the repository), the branch stays unnamed and the task page
-says why; such a branch is `agent/<task id>` on the worker. A name can also be given with the task, `branches` in
-`POST /tasks` or the MCP `create_task`, and is refused if it is no good.
+says why. The agent then first proposes names that follow the repository's conventions, and the task waits for a
+person to pick one on the task page or write their own in the note; the work is pushed under that name only. A
+name can also be given with the task, `branches` in `POST /tasks` or the MCP `create_task`, and is refused if it is
+no good.
 
 ```powershell
 $env:Master__Repositories__app__BranchTemplate = "feature/{issue}-{slug}"

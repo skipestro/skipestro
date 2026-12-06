@@ -235,5 +235,13 @@ internal static class MasterSchema
             UPDATE task_repositories SET branch = 'agent/' || task_id;
             CREATE INDEX task_repositories_branch ON task_repositories (repository, branch COLLATE NOCASE);
             """),
+        new(
+            26,
+            "questions that name a task branch",
+            """
+            -- What an answer decides: a choice the agent carries on with, or the name of a repository's task branch.
+            ALTER TABLE task_questions ADD COLUMN kind TEXT NOT NULL DEFAULT 'choice';
+            ALTER TABLE task_questions ADD COLUMN repository TEXT;
+            """),
     ];
 }

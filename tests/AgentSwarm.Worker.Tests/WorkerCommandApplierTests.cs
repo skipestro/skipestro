@@ -82,6 +82,27 @@ public sealed class WorkerCommandApplierTests
     }
 
     [Fact]
+    public async Task Branch_names_a_person_chose_are_kept_for_the_next_run()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        await ApplyAsync(db, MessageTypes.AssignTask, new AssignTask(
+            "t1",
+            [new TaskRepository("app", "ssh://forge/app.git", "main", BranchReason: "no issue"), new TaskRepository("lib", "ssh://forge/lib.git", "main", "lib", Branch: "agent/t1")],
+            "Fix",
+            ""));
+        await SetStatusAsync(db, LocalTaskStatus.Finished);
+
+        await ApplyAsync(db, MessageTypes.ContinueTask, new ContinueTask("t1", "Named.", new Dictionary<string, string> { ["app"] = "fix/it" }));
+
+        await using var connection = await db.Database.OpenAsync(Ct);
+        var json = await connection.ExecuteScalarAsync<string>("SELECT repositories FROM local_tasks");
+        var repositories = System.Text.Json.JsonSerializer.Deserialize<List<TaskRepository>>(json!, ProtocolJson.Options)!;
+        Assert.Equal(("fix/it", null), (repositories[0].Branch, repositories[0].BranchReason));
+        Assert.Equal("agent/t1", repositories[1].Branch);
+        Assert.Equal(LocalTaskStatus.Pending, await StatusAsync(db));
+    }
+
+    [Fact]
     public async Task Task_that_is_not_running_confirms_a_stop_so_that_the_master_is_not_left_waiting()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);

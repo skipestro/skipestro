@@ -18,6 +18,7 @@ public sealed class SidecarAgentRuntime(IOptions<SidecarOptions> options, ILogge
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.SnakeCaseLower) },
     };
 
     public async IAsyncEnumerable<AgentEvent> RunAsync(
@@ -41,7 +42,8 @@ public sealed class SidecarAgentRuntime(IOptions<SidecarOptions> options, ILogge
                 settings.MaxBudgetUsd,
                 request.Model ?? settings.Model,
                 AgentRules.SystemPrompt,
-                request.ResumeSessionId),
+                request.ResumeSessionId,
+                request.UnnamedBranches?.Select(b => new UnnamedBranch(b.Key, b.Value)).ToList()),
             Json));
         await process.StandardInput.FlushAsync(CancellationToken.None);
 
@@ -190,5 +192,8 @@ public sealed class SidecarAgentRuntime(IOptions<SidecarOptions> options, ILogge
         decimal? MaxBudgetUsd,
         string? Model,
         string SystemPromptAppend,
-        string? ResumeSessionId);
+        string? ResumeSessionId,
+        IReadOnlyList<UnnamedBranch>? UnnamedBranches);
+
+    private sealed record UnnamedBranch(string Repository, string Reason);
 }

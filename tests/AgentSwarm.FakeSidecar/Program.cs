@@ -12,6 +12,9 @@
 //   error             - reports an error event
 //   crash             - exits with code 3 without a final event
 //   hang              - waits until it receives a cancel request, then reports cancelled
+//   nameless          - like success, but never proposes branch names
+// Given unnamed_branches, every mode but error, crash, hang and nameless first proposes names for those
+// branches (fake/<repository> and fake/<repository>-alt, the first recommended) and ends its turn, changing nothing.
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -31,6 +34,36 @@ var mode = Environment.GetEnvironmentVariable("FAKE_SIDECAR_MODE") ?? "success";
 void Emit(object value) => Console.WriteLine(JsonSerializer.Serialize(value));
 
 Emit(new { type = "session_started", session_id = "fake-session" });
+
+var unnamed = start["unnamed_branches"]?.AsArray().Select(b => (Repository: (string)b!["repository"]!, Reason: (string)b["reason"]!)).ToList() ?? [];
+if (unnamed.Count > 0 && mode is not ("error" or "crash" or "hang" or "nameless"))
+{
+    Emit(new { type = "tool_use", name = "mcp__agentswarm__propose_branch_name" });
+    Emit(new
+    {
+        type = "result",
+        session_id = "fake-session",
+        is_error = false,
+        subtype = "success",
+        num_turns = 1,
+        text = "Proposed branch names.",
+        questions = unnamed.Select(b => new
+        {
+            id = $"branch:{b.Repository}",
+            question = $"Which name should the task branch in '{b.Repository}' have?",
+            context = $"The branch template gave no name: {b.Reason}.",
+            multi_select = false,
+            kind = "branch_name",
+            repository = b.Repository,
+            options = new object[]
+            {
+                new { id = "name-1", label = $"fake/{b.Repository}", recommended = true },
+                new { id = "name-2", label = $"fake/{b.Repository}-alt", recommended = false },
+            },
+        }).ToArray(),
+    });
+    return 0;
+}
 
 switch (mode)
 {

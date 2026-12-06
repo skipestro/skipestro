@@ -2,8 +2,16 @@ using AgentSwarm.Contracts;
 
 namespace AgentSwarm.Worker.Agents;
 
-/// <summary>What the agent should do and where.</summary>
-public sealed record AgentRunRequest(string Prompt, string WorkingDirectory, string? ResumeSessionId = null, string? Model = null);
+/// <summary>
+/// What the agent should do and where; <paramref name="UnnamedBranches"/> maps each repository whose task branch has
+/// no name to why, and the agent proposes names for them.
+/// </summary>
+public sealed record AgentRunRequest(
+    string Prompt,
+    string WorkingDirectory,
+    string? ResumeSessionId = null,
+    string? Model = null,
+    IReadOnlyDictionary<string, string>? UnnamedBranches = null);
 
 /// <summary>
 /// One line from the sidecar. <see cref="Type"/> is session_started, message, tool_use, usage,

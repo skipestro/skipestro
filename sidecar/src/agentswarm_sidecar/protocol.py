@@ -3,7 +3,9 @@
 The worker writes a ``start`` request first and may later write ``cancel``. The
 sidecar writes events: ``session_started``, ``message``, ``tool_use`` and ``usage``
 (the tokens of one model response, sent again as they grow), then exactly one of ``result``, ``error`` or
-``cancelled``, and exits. A ``result`` lists the ``questions`` the agent asked a person, if any.
+``cancelled``, and exits. A ``result`` lists the ``questions`` the agent asked a person, if any. A ``start``
+may list ``unnamed_branches``, the repositories whose task branch has no name, each with the reason; the agent
+proposes names for them, which come back as questions of the ``branch_name`` kind.
 """
 
 from __future__ import annotations
@@ -38,6 +40,8 @@ class StartRequest:
     model: str | None = None
     system_prompt_append: str | None = None
     resume_session_id: str | None = None
+    # Repository to why its task branch has no name: the agent proposes one for each.
+    unnamed_branches: dict[str, str] = field(default_factory=dict)
 
     @staticmethod
     def parse(obj: Any) -> StartRequest:
@@ -52,6 +56,12 @@ class StartRequest:
         allowed = obj.get("allowed_tools") or []
         if not isinstance(allowed, list) or not all(isinstance(t, str) for t in allowed):
             raise ProtocolError("'allowed_tools' must be a list of strings")
+        unnamed = obj.get("unnamed_branches") or []
+        if not isinstance(unnamed, list) or not all(
+            isinstance(b, dict) and isinstance(b.get("repository"), str) and isinstance(b.get("reason"), str)
+            for b in unnamed
+        ):
+            raise ProtocolError("'unnamed_branches' must list objects with a 'repository' and a 'reason'")
         return StartRequest(
             prompt=prompt,
             cwd=cwd,
@@ -62,6 +72,7 @@ class StartRequest:
             model=obj.get("model"),
             system_prompt_append=obj.get("system_prompt_append"),
             resume_session_id=obj.get("resume_session_id"),
+            unnamed_branches={b["repository"]: b["reason"] for b in unnamed},
         )
 
 
