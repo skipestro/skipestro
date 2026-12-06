@@ -45,6 +45,14 @@ It pushes the branches that moved past their base (a rewritten one with `--force
 remote-tracking ref, so only a branch nobody else moved is replaced) and reports the result with the pushed
 changes — all via the outbox.
 
+## Registration and stale tasks
+
+`WorkerMessagingService` registers at start-up and again on every `ConnectionOpened` after the first, listing each
+`local_tasks` row (except those `Releasing`) with its assignment number. A `ReleaseTask` that arrives while a run is
+still being stopped (the master's answer to a task it replaced) is kept in `release_pending`: the run's end then
+leaves the row `Releasing` instead of `Finished`, and the executor drops the working copy. A pending task is released
+at once. A pending task is replaced by a newer assignment of itself; a running one is not.
+
 ## Releasing
 
 A released working copy that cannot be removed yet (a process of the ended session still holds it) stays

@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using NATS.Client.Core;
@@ -10,13 +12,19 @@ public sealed class NatsServer : IAsyncLifetime
 {
     private const int ClientPort = 4222;
 
-    private readonly IContainer _container = new ContainerBuilder("nats:2.11")
-        .WithCommand("--jetstream")
-        .WithPortBinding(ClientPort, assignRandomHostPort: true)
-        .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Server is ready"))
-        .Build();
+    // Fixed for the server's life, so that clients find it again after a restart.
+    private readonly int _hostPort = FreePort();
 
-    public string Url => $"nats://{_container.Hostname}:{_container.GetMappedPublicPort(ClientPort)}";
+    private readonly IContainer _container;
+
+    public NatsServer() =>
+        _container = new ContainerBuilder("nats:2.11")
+            .WithCommand("--jetstream")
+            .WithPortBinding(_hostPort, ClientPort)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Server is ready"))
+            .Build();
+
+    public string Url => $"nats://{_container.Hostname}:{_hostPort}";
 
     public NatsConnection Connect() => new(new NatsOpts { Url = Url });
 
@@ -24,5 +32,19 @@ public sealed class NatsServer : IAsyncLifetime
 
     public async ValueTask InitializeAsync() => await _container.StartAsync();
 
+    /// <summary>Stops the server and starts it again on the same address, cutting every connection to it.</summary>
+    public async Task RestartAsync(CancellationToken cancellationToken)
+    {
+        await _container.StopAsync(cancellationToken);
+        await _container.StartAsync(cancellationToken);
+    }
+
     public async ValueTask DisposeAsync() => await _container.DisposeAsync();
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
 }

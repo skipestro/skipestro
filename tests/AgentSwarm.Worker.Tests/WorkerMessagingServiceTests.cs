@@ -1,0 +1,115 @@
+using System.Collections.Concurrent;
+using AgentSwarm.Contracts;
+using AgentSwarm.Messaging;
+using AgentSwarm.Messaging.Tests;
+using AgentSwarm.Worker.Execution;
+using Dapper;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NATS.Client.Core;
+
+namespace AgentSwarm.Worker.Tests;
+
+public sealed class WorkerMessagingServiceTests : IAsyncLifetime
+{
+    private readonly NatsServer _nats = new();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public ValueTask InitializeAsync() => _nats.InitializeAsync();
+
+    public ValueTask DisposeAsync() => _nats.DisposeAsync();
+
+    [Fact]
+    public async Task Worker_registers_again_when_its_connection_is_restored_and_lists_the_tasks_it_holds()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        await InsertTaskAsync(db, "t1", LocalTaskStatus.Running, assignment: 3);
+        await InsertTaskAsync(db, "t2", LocalTaskStatus.Releasing, assignment: 1);
+
+        var registrations = new ConcurrentQueue<RegisterRequest>();
+        await using var masterConnection = Connect();
+        var answering = AnswerRegistrationsAsync(masterConnection, registrations, Ct);
+
+        await using var workerConnection = Connect();
+        var worker = Service(workerConnection, db);
+        await worker.StartAsync(Ct);
+        try
+        {
+            var first = await NextRegistrationAsync(registrations, 1);
+            Assert.Equal("worker-1", first.WorkerId);
+
+            // A task still being released is on its way out and not reported; the rest, with their numbers.
+            Assert.Equal([new HeldAssignment("t1", 3)], first.Tasks);
+
+            await InsertTaskAsync(db, "t3", LocalTaskStatus.Finished, assignment: 5);
+            await _nats.RestartAsync(Ct);
+
+            var second = await NextRegistrationAsync(registrations, 2);
+            Assert.Equal([new HeldAssignment("t1", 3), new HeldAssignment("t3", 5)], second.Tasks);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+            worker.Dispose();
+        }
+
+        Assert.False(answering.IsFaulted);
+    }
+
+    // Pings often, so that a connection cut by the restart is noticed, and noticed in time.
+    private NatsConnection Connect() => new(new NatsOpts { Url = _nats.Url, PingInterval = TimeSpan.FromSeconds(1), ReconnectWaitMin = TimeSpan.FromMilliseconds(200) });
+
+    private static async Task<RegisterRequest> NextRegistrationAsync(ConcurrentQueue<RegisterRequest> registrations, int count)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(90);
+        while (registrations.Count < count)
+        {
+            Assert.True(DateTimeOffset.UtcNow < deadline, $"Registration {count} never came.");
+            await Task.Delay(100, Ct);
+        }
+
+        return registrations.ElementAt(count - 1);
+    }
+
+    private static WorkerMessagingService Service(NatsConnection connection, TestDatabase db)
+    {
+        var options = Options.Create(new WorkerOptions { Id = "worker-1", HeartbeatInterval = TimeSpan.FromSeconds(1) });
+        var outbox = new Outbox("worker-1", TimeProvider.System);
+        var applier = new WorkerCommandApplier(outbox, options, TimeProvider.System, NullLogger<WorkerCommandApplier>.Instance);
+        return new WorkerMessagingService(
+            connection,
+            NatsServer.JetStream(connection),
+            db.Database,
+            new InboxProcessor(db.Database, new Inbox(TimeProvider.System), outbox),
+            applier,
+            options,
+            Options.Create(new SidecarOptions()),
+            TimeProvider.System,
+            NullLogger<WorkerMessagingService>.Instance);
+    }
+
+    /// <summary>Plays the master: accepts each registration and keeps it.</summary>
+    private static Task AnswerRegistrationsAsync(NatsConnection connection, ConcurrentQueue<RegisterRequest> registrations, CancellationToken cancellationToken) =>
+        Task.Run(
+            async () =>
+            {
+                await foreach (var message in connection.SubscribeAsync(Subjects.Register, serializer: NatsRawSerializer<byte[]>.Default, cancellationToken: cancellationToken))
+                {
+                    registrations.Enqueue(ProtocolJson.Deserialize<RegisterRequest>(message.Data ?? []));
+                    await message.ReplyAsync(ProtocolJson.Serialize(new RegisterReply(true)), serializer: NatsRawSerializer<byte[]>.Default, cancellationToken: cancellationToken);
+                }
+            },
+            cancellationToken);
+
+    private static async Task InsertTaskAsync(TestDatabase db, string id, string status, int assignment)
+    {
+        await using var connection = await db.Database.OpenAsync(Ct);
+        await connection.ExecuteAsync(
+            """
+            INSERT INTO local_tasks (task_id, repositories, title, description, status, assignment, created_at, updated_at)
+            VALUES (@id, '[]', 'Fix', '', @status, @assignment, '2026-01-01', '2026-01-01')
+            """,
+            new { id, status, assignment });
+    }
+}

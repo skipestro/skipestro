@@ -28,8 +28,8 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
             return;
         }
 
-        var owner = await connection.ExecuteScalarAsync<string?>(
-            "SELECT worker_id FROM tasks WHERE id = @id",
+        var (owner, assignment) = await connection.QuerySingleOrDefaultAsync<(string? Owner, int Assignment)>(
+            "SELECT worker_id, assignment FROM tasks WHERE id = @id",
             new { id = envelope.CorrelationId },
             transaction);
 
@@ -42,6 +42,25 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
                 envelope.Sender,
                 envelope.CorrelationId,
                 owner ?? "nobody");
+            return;
+        }
+
+        // A run the master has since replaced, even on this same worker, reports nothing.
+        var reported = envelope.Type switch
+        {
+            MessageTypes.TaskProgress => envelope.PayloadAs<TaskProgress>().Assignment,
+            MessageTypes.TaskResult => envelope.PayloadAs<TaskResult>().Assignment,
+            _ => assignment,
+        };
+        if (reported < assignment)
+        {
+            logger.LogWarning(
+                "Ignoring {Type} from {Sender} for task {TaskId}: assignment {Reported} is older than {Current}.",
+                envelope.Type,
+                envelope.Sender,
+                envelope.CorrelationId,
+                reported,
+                assignment);
             return;
         }
 

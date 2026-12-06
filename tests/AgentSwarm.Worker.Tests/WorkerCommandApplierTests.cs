@@ -117,6 +117,72 @@ public sealed class WorkerCommandApplierTests
         Assert.Equal(TaskExecutor.StoppedMessage, result.Error);
     }
 
+    [Fact]
+    public async Task Assignment_number_is_kept_and_put_on_the_confirmation_of_a_stop()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        await ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", "", Assignment: 4));
+        await SetStatusAsync(db, LocalTaskStatus.Finished);
+
+        await ApplyAsync(db, MessageTypes.CancelTask, new CancelTask("t1", 4));
+
+        Assert.Equal(4, Assert.Single(await OutboxAsync(db)).PayloadAs<TaskResult>().Assignment);
+    }
+
+    [Fact]
+    public async Task Newer_assignment_replaces_a_task_that_has_not_started()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var assign = new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", "", Assignment: 1);
+        await ApplyAsync(db, MessageTypes.AssignTask, assign);
+
+        await ApplyAsync(db, MessageTypes.AssignTask, assign with { Assignment = 2, Title = "Fix again" });
+
+        await using var connection = await db.Database.OpenAsync(Ct);
+        Assert.Equal((2, "Fix again"), await connection.QuerySingleAsync<(int, string)>("SELECT assignment, title FROM local_tasks"));
+    }
+
+    [Fact]
+    public async Task Commands_for_another_assignment_than_the_one_held_are_ignored()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        await ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", "", Assignment: 2));
+        await SetStatusAsync(db, LocalTaskStatus.Running);
+
+        await ApplyAsync(db, MessageTypes.CancelTask, new CancelTask("t1", 1));
+        await ApplyAsync(db, MessageTypes.ReleaseTask, new ReleaseTask("t1", 1));
+
+        Assert.Equal(LocalTaskStatus.Running, await StatusAsync(db));
+        Assert.Empty(await OutboxAsync(db));
+    }
+
+    [Fact]
+    public async Task Running_task_that_is_cancelled_and_released_is_stopped_and_dropped_when_the_run_ends()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        await ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", "", Assignment: 2));
+        await SetStatusAsync(db, LocalTaskStatus.Running);
+
+        await ApplyAsync(db, MessageTypes.CancelTask, new CancelTask("t1", 2));
+        await ApplyAsync(db, MessageTypes.ReleaseTask, new ReleaseTask("t1", 2));
+
+        Assert.Equal(LocalTaskStatus.Stopping, await StatusAsync(db));
+        await using var connection = await db.Database.OpenAsync(Ct);
+        Assert.Equal(1, await connection.ExecuteScalarAsync<int>("SELECT release_pending FROM local_tasks"));
+    }
+
+    [Fact]
+    public async Task Pending_task_that_is_cancelled_and_released_is_dropped_at_once()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        await AssignAsync(db);
+
+        await ApplyAsync(db, MessageTypes.CancelTask, new CancelTask("t1"));
+        await ApplyAsync(db, MessageTypes.ReleaseTask, new ReleaseTask("t1"));
+
+        Assert.Equal(LocalTaskStatus.Releasing, await StatusAsync(db));
+    }
+
     private Task AssignAsync(TestDatabase db) =>
         ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", ""));
 

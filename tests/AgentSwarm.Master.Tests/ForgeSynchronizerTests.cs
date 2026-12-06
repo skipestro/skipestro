@@ -528,7 +528,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         await _scheduler.AssignQueuedAsync(Ct);
         await _inbox.ProcessAsync(
             new Envelope(Guid.NewGuid(), "w2", task.Id, 1, MessageTypes.TaskResult, Protocol.Version, DateTimeOffset.UtcNow, ProtocolJson.ToElement(
-                new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("shop", $"agent/{task.Id}", "a1"), new RepositoryChange("api", $"agent/{task.Id}", "b2")], "s-1"))),
+                new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("shop", $"agent/{task.Id}", "a1"), new RepositoryChange("api", $"agent/{task.Id}", "b2")], "s-1", Assignment: 1))),
             _events.HandleAsync,
             Ct);
         Assert.Equal(SwarmTaskStatus.InReview, (await _tasks.GetAsync(task.Id, Ct))!.Status);
@@ -557,9 +557,9 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         return task;
     }
 
-    private Task<InboxDecision> ResultAsync(string taskId, long seq, TaskResult result) =>
-        _inbox.ProcessAsync(
-            new Envelope(Guid.NewGuid(), "w1", taskId, seq, MessageTypes.TaskResult, Protocol.Version, DateTimeOffset.UtcNow, ProtocolJson.ToElement(result)),
+    private async Task<InboxDecision> ResultAsync(string taskId, long seq, TaskResult result) =>
+        await _inbox.ProcessAsync(
+            new Envelope(Guid.NewGuid(), "w1", taskId, seq, MessageTypes.TaskResult, Protocol.Version, DateTimeOffset.UtcNow, ProtocolJson.ToElement(await TestEvents.CurrentAsync(_db.Database, taskId, result, Ct))),
             _events.HandleAsync,
             Ct);
 

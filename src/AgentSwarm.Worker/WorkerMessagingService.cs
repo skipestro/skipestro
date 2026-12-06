@@ -1,8 +1,11 @@
+using System.Threading.Channels;
 using AgentSwarm.Contracts;
 using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Nats;
+using AgentSwarm.Messaging.Sqlite;
 using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Execution;
+using Dapper;
 using Microsoft.Extensions.Options;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
@@ -10,11 +13,14 @@ using NATS.Client.JetStream;
 namespace AgentSwarm.Worker;
 
 /// <summary>
-/// Registers the worker with the master, then consumes its commands and sends its heartbeats.
+/// Registers the worker with the master, then consumes its commands and sends its heartbeats. It registers again
+/// each time its NATS connection is restored, listing the tasks it holds, so that the master can settle any
+/// difference between its records and the worker's.
 /// </summary>
 public sealed class WorkerMessagingService(
     INatsConnection nats,
     INatsJSContext jetStream,
+    SqliteDatabase database,
     InboxProcessor inboxProcessor,
     WorkerCommandApplier commandApplier,
     IOptions<WorkerOptions> options,
@@ -29,13 +35,59 @@ public sealed class WorkerMessagingService(
     {
         var settings = options.Value;
         await StreamTopology.EnsureStreamsAsync(jetStream, stoppingToken);
-        await RegisterAsync(settings, stoppingToken);
+        var auth = DetectAuth();
+        await RegisterAsync(settings, auth, stoppingToken);
 
-        var consumer = await StreamTopology.EnsureWorkerConsumerAsync(jetStream, settings.Id, stoppingToken);
-        logger.LogInformation("Worker {WorkerId} is waiting for tasks.", settings.Id);
-        await Task.WhenAll(
-            EnvelopeConsumer.RunAsync(consumer, inboxProcessor, commandApplier.HandleAsync, logger, stoppingToken),
-            SendHeartbeatsAsync(settings, stoppingToken));
+        // Watched only once the first connection is made, so that opening it is not taken for a reconnection.
+        var reconnected = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+        ValueTask OnOpened(object? sender, NatsEventArgs args)
+        {
+            reconnected.Writer.TryWrite(true);
+            return ValueTask.CompletedTask;
+        }
+
+        nats.ConnectionOpened += OnOpened;
+        try
+        {
+            var consumer = await StreamTopology.EnsureWorkerConsumerAsync(jetStream, settings.Id, stoppingToken);
+            logger.LogInformation("Worker {WorkerId} is waiting for tasks.", settings.Id);
+            await Task.WhenAll(
+                EnvelopeConsumer.RunAsync(consumer, inboxProcessor, commandApplier.HandleAsync, logger, stoppingToken),
+                SendHeartbeatsAsync(settings, stoppingToken),
+                RegisterOnReconnectAsync(settings, auth, reconnected.Reader, stoppingToken));
+        }
+        finally
+        {
+            nats.ConnectionOpened -= OnOpened;
+        }
+    }
+
+    /// <summary>
+    /// Registers again every time the connection to NATS is restored: the master may have lost track of the worker
+    /// meanwhile, or have changed its tasks, and the worker may have lost some. A refusal is only logged: the worker
+    /// is registered, and the next reconnection tries again.
+    /// </summary>
+    internal async Task RegisterOnReconnectAsync(WorkerOptions settings, AgentAuth auth, ChannelReader<bool> reconnected, CancellationToken stoppingToken)
+    {
+        try
+        {
+            await foreach (var _ in reconnected.ReadAllAsync(stoppingToken))
+            {
+                logger.LogInformation("The connection to NATS is restored; registering again.");
+                try
+                {
+                    await RegisterAsync(settings, auth, stoppingToken);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    logger.LogError(ex, "The master refused the worker's registration.");
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // The worker stops.
+        }
     }
 
     /// <summary>
@@ -70,7 +122,7 @@ public sealed class WorkerMessagingService(
         }
     }
 
-    private async Task RegisterAsync(WorkerOptions settings, CancellationToken stoppingToken)
+    private AgentAuth DetectAuth()
     {
         var auth = AgentCredentials.Detect(sidecar.Value, Environment.GetEnvironmentVariable, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         if (auth == AgentAuth.None)
@@ -88,11 +140,32 @@ public sealed class WorkerMessagingService(
                 AgentCredentials.TokenVariable);
         }
 
-        var request = new RegisterRequest(settings.Id, Protocol.Version, settings.Repositories.Keys.ToList(), auth, NodeVersion.Current);
+        return auth;
+    }
+
+    /// <summary>The tasks the worker holds a row for, except those whose working copy is already being dropped.</summary>
+    private async Task<List<HeldAssignment>> HeldTasksAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        var rows = await connection.QueryAsync<(string TaskId, int Assignment)>(
+            "SELECT task_id, assignment FROM local_tasks WHERE status <> @releasing ORDER BY task_id",
+            new { releasing = LocalTaskStatus.Releasing });
+        return rows.Select(r => new HeldAssignment(r.TaskId, r.Assignment)).ToList();
+    }
+
+    private async Task RegisterAsync(WorkerOptions settings, AgentAuth auth, CancellationToken stoppingToken)
+    {
         while (true)
         {
             try
             {
+                var request = new RegisterRequest(
+                    settings.Id,
+                    Protocol.Version,
+                    settings.Repositories.Keys.ToList(),
+                    auth,
+                    NodeVersion.Current,
+                    await HeldTasksAsync(stoppingToken));
                 var reply = await nats.RequestAsync(
                     Subjects.Register,
                     ProtocolJson.Serialize(request),

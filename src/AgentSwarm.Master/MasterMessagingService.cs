@@ -18,6 +18,7 @@ public sealed class MasterMessagingService(
     InboxProcessor inboxProcessor,
     WorkerEventApplier eventHandler,
     WorkerRegistry registry,
+    WorkerReconciler reconciler,
     ILogger<MasterMessagingService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -74,6 +75,19 @@ public sealed class MasterMessagingService(
             {
                 var request = ProtocolJson.Deserialize<RegisterRequest>(message.Data ?? []);
                 reply = await registry.RegisterAsync(request, stoppingToken);
+                if (reply.Accepted)
+                {
+                    try
+                    {
+                        await reconciler.ReconcileAsync(request.WorkerId, request.Tasks ?? [], stoppingToken);
+                    }
+                    catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                    {
+                        // The worker is registered all the same; its next registration compares again.
+                        logger.LogError(ex, "Could not reconcile the tasks of worker {WorkerId}.", request.WorkerId);
+                    }
+                }
+
                 logger.LogInformation(
                     "Worker {WorkerId} registration: {Result}.",
                     request.WorkerId,

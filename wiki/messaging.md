@@ -18,7 +18,9 @@ ack before the commit.
 - Stream `COMMANDS` (`swarm.worker.<workerId>.cmd`, work queue, one durable consumer per worker) carries
   master→worker commands.
 - Stream `EVENTS` (`swarm.evt.<workerId>.<taskId>`) carries worker→master events to the `master` consumer.
-- Registration is a core NATS request on `swarm.master.register`.
+- Registration is a core NATS request on `swarm.master.register`, sent at start-up and again each time the worker's
+  NATS connection is restored. It lists the tasks the worker holds a row for, each with its assignment number, and
+  the master reconciles that list with its own records ([tasks.md](tasks.md)).
 - Heartbeats are core publishes on `swarm.worker.<workerId>.hb` (`Worker:HeartbeatInterval`), which the master
   notes in `workers.last_seen_at`, ignoring workers it does not know, and shows a worker online for
   `Master:WorkerOfflineAfter`.

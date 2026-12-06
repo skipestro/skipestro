@@ -217,9 +217,9 @@ public sealed class SwarmToolsTests : IAsyncLifetime
         return task;
     }
 
-    private Task<InboxDecision> ApplyAsync<T>(string taskId, long seq, string type, T payload) =>
-        _inbox.ProcessAsync(
-            new Envelope(Guid.NewGuid(), "w1", taskId, seq, type, Protocol.Version, DateTimeOffset.UtcNow, ProtocolJson.ToElement(payload)),
+    private async Task<InboxDecision> ApplyAsync<T>(string taskId, long seq, string type, T payload) =>
+        await _inbox.ProcessAsync(
+            new Envelope(Guid.NewGuid(), "w1", taskId, seq, type, Protocol.Version, DateTimeOffset.UtcNow, ProtocolJson.ToElement(await TestEvents.CurrentAsync(_db.Database, taskId, payload, Ct))),
             _events.HandleAsync,
             Ct);
 

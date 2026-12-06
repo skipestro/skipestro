@@ -46,13 +46,14 @@ public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> 
         // still pending or running keeps going.
         var stored = await transaction.Connection!.ExecuteAsync(
             """
-            INSERT INTO local_tasks (task_id, repositories, title, description, status, session_id, model, created_at, updated_at)
-            VALUES (@TaskId, @repositories, @Title, @Description, @pending, @ResumeSessionId, @Model, @now, @now)
+            INSERT INTO local_tasks (task_id, repositories, title, description, status, session_id, model, assignment, created_at, updated_at)
+            VALUES (@TaskId, @repositories, @Title, @Description, @pending, @ResumeSessionId, @Model, @Assignment, @now, @now)
             ON CONFLICT (task_id) DO UPDATE SET
                 repositories = excluded.repositories, title = excluded.title, description = excluded.description,
                 status = excluded.status, session_id = excluded.session_id, model = excluded.model, next_message = NULL,
-                updated_at = excluded.updated_at
+                assignment = excluded.assignment, release_pending = 0, updated_at = excluded.updated_at
             WHERE local_tasks.status IN (@finished, @releasing)
+               OR (local_tasks.status = @pending AND local_tasks.assignment < excluded.assignment)
             """,
             new
             {
@@ -62,6 +63,7 @@ public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> 
                 assign.Description,
                 assign.ResumeSessionId,
                 assign.Model,
+                assign.Assignment,
                 pending = LocalTaskStatus.Pending,
                 finished = LocalTaskStatus.Finished,
                 releasing = LocalTaskStatus.Releasing,
@@ -116,17 +118,60 @@ public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> 
             transaction);
     }
 
+    /// <summary>
+    /// Drops a task's working copy. A run that has begun is stopped first, and its end releases the copy (the
+    /// master asks this when the worker holds a task it has since replaced or lost); a task that has not started is
+    /// released at once.
+    /// </summary>
     private async Task ReleaseAsync(ReleaseTask command, IDbTransaction transaction)
     {
-        var updated = await transaction.Connection!.ExecuteAsync(
-            "UPDATE local_tasks SET status = @releasing, updated_at = @now WHERE task_id = @TaskId AND status = @finished",
-            new { command.TaskId, releasing = LocalTaskStatus.Releasing, finished = LocalTaskStatus.Finished, now = Now() },
+        var connection = transaction.Connection!;
+        if (await IsOtherAssignmentAsync(command.TaskId, command.Assignment, transaction))
+        {
+            return;
+        }
+
+        var updated = await connection.ExecuteAsync(
+            "UPDATE local_tasks SET status = @releasing, updated_at = @now WHERE task_id = @TaskId AND status IN (@finished, @pending)",
+            new { command.TaskId, releasing = LocalTaskStatus.Releasing, finished = LocalTaskStatus.Finished, pending = LocalTaskStatus.Pending, now = Now() },
             transaction);
+        if (updated == 0)
+        {
+            updated = await connection.ExecuteAsync(
+                """
+                UPDATE local_tasks
+                SET status = @stopping, release_pending = 1, next_message = NULL, updated_at = @now
+                WHERE task_id = @TaskId AND status IN (@running, @stopping)
+                """,
+                new { command.TaskId, stopping = LocalTaskStatus.Stopping, running = LocalTaskStatus.Running, now = Now() },
+                transaction);
+        }
 
         if (updated == 0)
         {
-            logger.LogWarning("Cannot release task {TaskId}: it is not a finished task of this worker.", command.TaskId);
+            logger.LogWarning("Cannot release task {TaskId}: it is not a task of this worker that can be released.", command.TaskId);
         }
+    }
+
+    /// <summary>True for a command that names an assignment other than the one the worker holds the task under.</summary>
+    private async Task<bool> IsOtherAssignmentAsync(string taskId, int? assignment, IDbTransaction transaction)
+    {
+        if (assignment is null)
+        {
+            return false;
+        }
+
+        var held = await transaction.Connection!.ExecuteScalarAsync<int?>(
+            "SELECT assignment FROM local_tasks WHERE task_id = @taskId",
+            new { taskId },
+            transaction);
+        if (held is null || held == assignment)
+        {
+            return false;
+        }
+
+        logger.LogWarning("Ignoring a command for assignment {Assignment} of task {TaskId}: the worker holds assignment {Held}.", assignment, taskId, held);
+        return true;
     }
 
     /// <summary>
@@ -137,8 +182,13 @@ public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> 
     private async Task CancelAsync(CancelTask command, IDbTransaction transaction)
     {
         var connection = transaction.Connection!;
+        if (await IsOtherAssignmentAsync(command.TaskId, command.Assignment, transaction))
+        {
+            return;
+        }
+
         var row = await connection.QuerySingleOrDefaultAsync<StateRow>(
-            "SELECT status AS Status, session_id AS SessionId FROM local_tasks WHERE task_id = @TaskId",
+            "SELECT status AS Status, session_id AS SessionId, assignment AS Assignment FROM local_tasks WHERE task_id = @TaskId",
             new { command.TaskId },
             transaction);
         if (row?.Status == LocalTaskStatus.Running)
@@ -169,7 +219,7 @@ public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> 
             Subjects.TaskEvents(options.Value.Id, command.TaskId),
             MessageTypes.TaskResult,
             command.TaskId,
-            new TaskResult(command.TaskId, TaskOutcome.Cancelled, [], row?.SessionId, Error: TaskExecutor.StoppedMessage));
+            new TaskResult(command.TaskId, TaskOutcome.Cancelled, [], row?.SessionId, Error: TaskExecutor.StoppedMessage, Assignment: row?.Assignment ?? command.Assignment ?? 0));
     }
 
     private string Now() => timeProvider.GetUtcNow().ToString("O");
@@ -178,5 +228,6 @@ public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> 
     {
         public string Status { get; init; } = "";
         public string? SessionId { get; init; }
+        public int Assignment { get; init; }
     }
 }

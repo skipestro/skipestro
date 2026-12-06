@@ -83,6 +83,7 @@ public static class MasterApp
         builder.Services.AddSingleton<UsagePricing>();
         builder.Services.AddSingleton<UsageReport>();
         builder.Services.AddSingleton<WorkerRegistry>();
+        builder.Services.AddSingleton<WorkerReconciler>();
         builder.Services.AddHostedService<MasterMessagingService>();
         builder.Services.AddHostedService<SchedulerService>();
         builder.Services.AddSingleton<IForgeRegistry, ForgeRegistry>();

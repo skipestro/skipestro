@@ -252,5 +252,12 @@ internal static class MasterSchema
             ALTER TABLE tasks ADD COLUMN end_status TEXT;
             ALTER TABLE tasks ADD COLUMN end_reason TEXT;
             """),
+        new(
+            28,
+            "assignment numbers",
+            """
+            -- Grows each time the scheduler gives the task to a worker; events of an older assignment are ignored.
+            ALTER TABLE tasks ADD COLUMN assignment INTEGER NOT NULL DEFAULT 0;
+            """),
     ];
 }

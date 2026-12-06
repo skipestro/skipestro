@@ -29,6 +29,27 @@ task) and moves the task to `Running`, then `InReview` / `Failed` / `Cancelled`,
 ([questions.md](questions.md)). A `TaskUsage` goes into `message_usage` ([usage.md](usage.md)). A failed or
 cancelled result also sends `ReleaseTask`, so the worker drops that working copy and a retry starts afresh.
 
+## Assignment numbers and reconciliation
+
+Every assignment of a task (the scheduler's, so also after a requeue, retry or re-planning) raises
+`tasks.assignment`; `AssignTask` carries it, the worker keeps it in `local_tasks` and puts it on every event, and
+`WorkerEventApplier` ignores a progress or result event older than the task's number, next to the owner check. That
+fences a run the master replaced on the same worker; `TaskUsage` is exempt, as spent tokens count whoever spent
+them. `CancelTask` and `ReleaseTask` may name an assignment, and the worker then acts only on the copy it holds under
+that number; they are never numbered by the master's own control paths.
+
+`WorkerReconciler` runs on every registration and acts on differences, each logged in the task's log as
+`Reconciled`:
+
+- A task assigned to the worker, in `Assigned` (with a `Started` since the last assignment), `Running`, `Stopped`
+  or `AwaitingAnswer`, that the worker does not hold goes back to `Queued`; one `InReview` stays so, detached from
+  the worker as when it is removed (a later changes-requested review queues it).
+- A task `Assigned` with no `Started` yet is no difference: its `AssignTask` is still in the worker's queue, also
+  when the worker holds an older number of it.
+- A task the worker holds that the master re-planned, ended, deleted, does not know, or numbers differently gets
+  `CancelTask` and `ReleaseTask` for the number the worker reported. This is also how a removed worker that registers
+  again drops the working copies it kept.
+
 ## The task log
 
 What the worker reports and every step the master takes with a task (assignment, stop, continue, requeue, cancel,

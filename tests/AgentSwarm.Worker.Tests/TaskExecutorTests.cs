@@ -434,6 +434,49 @@ public sealed class TaskExecutorTests : IDisposable
         Assert.NotEmpty(_remote.Git("branch", "--list", "agent/t1"));
     }
 
+    [Fact]
+    public async Task Every_event_of_a_run_carries_the_assignment_number()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var executor = Executor(db, new ScriptedRuntime(Run.Committing()));
+        await InsertTaskAsync(db, "t1");
+
+        await executor.RunAsync(Task("t1", assignment: 7), Ct);
+
+        var payloads = (await OutboxAsync(db)).Select(e => e.Type switch
+        {
+            MessageTypes.TaskProgress => e.PayloadAs<TaskProgress>().Assignment,
+            MessageTypes.TaskUsage => e.PayloadAs<TaskUsage>().Assignment,
+            _ => e.PayloadAs<TaskResult>().Assignment,
+        }).ToList();
+        Assert.NotEmpty(payloads);
+        Assert.All(payloads, a => Assert.Equal(7, a));
+    }
+
+    [Fact]
+    public async Task Stopped_run_whose_working_copy_was_released_meanwhile_ends_released()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var runtime = new HangingRuntime(committed: false);
+        var executor = Executor(db, runtime);
+        await InsertTaskAsync(db, "t1");
+        var run = executor.RunAsync(Task("t1"), Ct);
+        await runtime.Started.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await using (var connection = await db.Database.OpenAsync(Ct))
+        {
+            await connection.ExecuteAsync("UPDATE local_tasks SET status = @stopping, release_pending = 1", new { stopping = LocalTaskStatus.Stopping });
+        }
+
+        await executor.CancelStoppingAsync(Ct);
+        await run.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        Assert.Equal(LocalTaskStatus.Releasing, await StatusAsync(db, "t1"));
+
+        await executor.ReleaseFinishedAsync(Ct);
+
+        Assert.Equal("", await StatusAsync(db, "t1"));
+        Assert.False(Directory.Exists(Path.Combine(_remote.WorkspaceRoot, "tasks", "t1")));
+    }
+
     public void Dispose() => _remote.Dispose();
 
     /// <summary>A session that commits if asked to and then works until it is cancelled.</summary>
@@ -500,6 +543,7 @@ public sealed class TaskExecutorTests : IDisposable
         string? sessionId = null,
         string? nextMessage = null,
         string? model = null,
+        int assignment = 0,
         IReadOnlyList<TaskRepository>? repositories = null) =>
         new()
         {
@@ -511,6 +555,7 @@ public sealed class TaskExecutorTests : IDisposable
             SessionId = sessionId,
             NextMessage = nextMessage,
             Model = model,
+            Assignment = assignment,
         };
 
     private static async Task InsertTaskAsync(TestDatabase db, string id)

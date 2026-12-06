@@ -53,7 +53,7 @@ public sealed class Scheduler(
         var queued = await connection.QueryAsync<QueuedRow>(
             """
             SELECT id AS Id, repository AS Repository, workspace AS Workspace, title AS Title,
-                   description AS Description, pending_message AS PendingMessage, model AS Model
+                   description AS Description, pending_message AS PendingMessage, model AS Model, assignment + 1 AS Assignment
             FROM tasks WHERE status = @queued ORDER BY created_at
             """,
             new { queued = SwarmTaskStatus.Queued },
@@ -102,11 +102,12 @@ public sealed class Scheduler(
             }
 
             await connection.ExecuteAsync(
-                "UPDATE tasks SET status = @status, worker_id = @workerId, pending_message = NULL, updated_at = @now WHERE id = @id",
+                "UPDATE tasks SET status = @status, worker_id = @workerId, assignment = @assignment, pending_message = NULL, updated_at = @now WHERE id = @id",
                 new
                 {
                     status = SwarmTaskStatus.Assigned,
                     workerId = worker.Id,
+                    assignment = task.Assignment,
                     now = timeProvider.GetUtcNow().ToString("O"),
                     id = task.Id,
                 },
@@ -116,7 +117,7 @@ public sealed class Scheduler(
                 Subjects.WorkerCommands(worker.Id),
                 MessageTypes.AssignTask,
                 task.Id,
-                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories), Model: task.Model ?? ModelFor(SpansWorkspace(task, repositories))));
+                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories), Model: task.Model ?? ModelFor(SpansWorkspace(task, repositories)), Assignment: task.Assignment));
             await TaskEvents.AddAsync(transaction, task.Id, TaskEvents.Assigned, worker.Id, timeProvider.GetUtcNow());
 
             worker.Idle = false;
@@ -242,6 +243,9 @@ public sealed class Scheduler(
         public string? PendingMessage { get; init; }
 
         public string? Model { get; init; }
+
+        /// <summary>The number of the assignment about to be made: one more than the task's last.</summary>
+        public int Assignment { get; init; }
     }
 
     private sealed class RepositoryRow

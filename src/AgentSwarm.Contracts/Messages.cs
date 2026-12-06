@@ -1,12 +1,19 @@
 namespace AgentSwarm.Contracts;
 
-/// <summary>Sent by a worker on start-up, as a core NATS request, with the version of its build.</summary>
+/// <summary>
+/// Sent by a worker on start-up and each time its NATS connection is restored, as a core NATS request, with the
+/// version of its build and every task it holds a row for, which the master compares with its own records.
+/// </summary>
 public sealed record RegisterRequest(
     string WorkerId,
     int ProtocolVersion,
     IReadOnlyList<string> Repositories,
     AgentAuth AgentAuth,
-    string? Version = null);
+    string? Version = null,
+    IReadOnlyList<HeldAssignment>? Tasks = null);
+
+/// <summary>A task a worker holds, with the number of the assignment it holds it under.</summary>
+public sealed record HeldAssignment(string TaskId, int Assignment);
 
 /// <summary>How a worker's agent signs in to Claude, as far as the worker can tell from its settings.</summary>
 public enum AgentAuth
@@ -60,6 +67,8 @@ public sealed record CommitAuthor(string Name, string Email)
 /// <summary>
 /// Master to worker: run a task, on <paramref name="Model"/> if the master chose one (an alias such as
 /// <c>haiku</c> or a full model id), else on the model the worker's sidecar settings name.
+/// <paramref name="Assignment"/> grows each time the master assigns the task again; the worker puts it on every
+/// event of the task, and the master ignores events of an older one.
 /// </summary>
 public sealed record AssignTask(
     string TaskId,
@@ -67,7 +76,8 @@ public sealed record AssignTask(
     string Title,
     string Description,
     string? ResumeSessionId = null,
-    string? Model = null);
+    string? Model = null,
+    int Assignment = 0);
 
 /// <summary>
 /// Master to worker: resume the finished session of a task with one more message, e.g. the
@@ -76,11 +86,17 @@ public sealed record AssignTask(
 /// </summary>
 public sealed record ContinueTask(string TaskId, string Message, IReadOnlyDictionary<string, string>? Branches = null);
 
-/// <summary>Master to worker: the task has ended for good; drop its working copy.</summary>
-public sealed record ReleaseTask(string TaskId);
+/// <summary>
+/// Master to worker: the task has ended for good; drop its working copy, stopping a run that has begun first. With
+/// an <paramref name="Assignment"/>, only a copy the worker holds under that number.
+/// </summary>
+public sealed record ReleaseTask(string TaskId, int? Assignment = null);
 
-/// <summary>Master to worker: stop a task and release its slot.</summary>
-public sealed record CancelTask(string TaskId);
+/// <summary>
+/// Master to worker: stop a task and release its slot. With an <paramref name="Assignment"/>, only a copy the worker
+/// holds under that number.
+/// </summary>
+public sealed record CancelTask(string TaskId, int? Assignment = null);
 
 /// <summary>Kind of a <see cref="TaskProgress"/> report.</summary>
 public enum ProgressKind
@@ -103,7 +119,8 @@ public sealed record TaskProgress(
     string TaskId,
     ProgressKind Kind,
     string? Summary = null,
-    string? SessionId = null);
+    string? SessionId = null,
+    int Assignment = 0);
 
 /// <summary>How a task run ended.</summary>
 public enum TaskOutcome
@@ -165,7 +182,8 @@ public sealed record TaskResult(
     string? SessionId = null,
     int? Turns = null,
     string? Error = null,
-    IReadOnlyList<AgentQuestion>? Questions = null);
+    IReadOnlyList<AgentQuestion>? Questions = null,
+    int Assignment = 0);
 
 /// <summary>
 /// Worker to master: the tokens of one model response in a task's session, by kind. The messages
@@ -179,4 +197,5 @@ public sealed record TaskUsage(
     long InputTokens,
     long CacheCreationTokens,
     long CacheReadTokens,
-    long OutputTokens);
+    long OutputTokens,
+    int Assignment = 0);

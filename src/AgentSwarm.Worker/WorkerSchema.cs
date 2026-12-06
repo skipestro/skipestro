@@ -61,6 +61,15 @@ internal static class WorkerSchema
             """
             ALTER TABLE local_tasks ADD COLUMN model TEXT;
             """),
+        new(
+            14,
+            "assignment numbers and releases waiting for a stop",
+            """
+            -- The master's assignment number, put on every event of the task. A release that arrives while the
+            -- run is still being stopped is kept in release_pending, and the run's end then releases instead of finishing.
+            ALTER TABLE local_tasks ADD COLUMN assignment INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE local_tasks ADD COLUMN release_pending INTEGER NOT NULL DEFAULT 0;
+            """),
     ];
 }
 

@@ -141,7 +141,7 @@ public sealed class TaskExecutor(
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(shutdown, stop.Token);
         var cancellationToken = linked.Token;
-        await InTransactionAsync(tx => SetStatusAndReportAsync(task, LocalTaskStatus.Running, tx, new TaskProgress(task.TaskId, ProgressKind.Started)), cancellationToken);
+        await InTransactionAsync(tx => SetStatusAndReportAsync(task, LocalTaskStatus.Running, tx, new TaskProgress(task.TaskId, ProgressKind.Started, Assignment: task.Assignment)), cancellationToken);
 
         var sessionId = task.SessionId;
         var turns = new TurnCount();
@@ -209,7 +209,7 @@ public sealed class TaskExecutor(
 
             await FinishAsync(
                 task,
-                new TaskResult(task.TaskId, outcome, changes, sessionId, turns.Value, error, questions),
+                new TaskResult(task.TaskId, outcome, changes, sessionId, turns.Value, error, questions, task.Assignment),
                 cancellationToken);
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
@@ -229,7 +229,7 @@ public sealed class TaskExecutor(
 
             await FinishAsync(
                 task,
-                new TaskResult(task.TaskId, TaskOutcome.Cancelled, [], sessionId, turns.Value, StoppedMessage),
+                new TaskResult(task.TaskId, TaskOutcome.Cancelled, [], sessionId, turns.Value, StoppedMessage, Assignment: task.Assignment),
                 CancellationToken.None);
         }
         catch (Exception ex)
@@ -237,7 +237,7 @@ public sealed class TaskExecutor(
             logger.LogError(ex, "Task {TaskId} failed.", task.TaskId);
             await FinishAsync(
                 task,
-                new TaskResult(task.TaskId, TaskOutcome.Failed, [], sessionId, turns.Value, ex.Message),
+                new TaskResult(task.TaskId, TaskOutcome.Failed, [], sessionId, turns.Value, ex.Message, Assignment: task.Assignment),
                 CancellationToken.None);
         }
     }
@@ -358,11 +358,11 @@ public sealed class TaskExecutor(
                 sessionId = agentEvent.SessionId;
             }
 
-            if (ToProgress(task.TaskId, agentEvent) is { } progress)
+            if (ToProgress(task, agentEvent) is { } progress)
             {
                 await InTransactionAsync(tx => ReportProgressAsync(task, progress, tx), cancellationToken);
             }
-            else if (ToUsage(task.TaskId, agentEvent) is { } usage)
+            else if (ToUsage(task, agentEvent) is { } usage)
             {
                 await InTransactionAsync(tx => outbox.EnqueueAsync(tx, Subject(task), MessageTypes.TaskUsage, task.TaskId, usage), cancellationToken);
             }
@@ -505,7 +505,7 @@ public sealed class TaskExecutor(
         {
             await FinishAsync(
                 task,
-                new TaskResult(task.TaskId, TaskOutcome.Cancelled, [], task.SessionId, Error: StoppedMessage),
+                new TaskResult(task.TaskId, TaskOutcome.Cancelled, [], task.SessionId, Error: StoppedMessage, Assignment: task.Assignment),
                 cancellationToken);
         }
     }
@@ -524,8 +524,8 @@ public sealed class TaskExecutor(
             async tx =>
             {
                 await tx.Connection!.ExecuteAsync(
-                    "UPDATE local_tasks SET status = @status, session_id = COALESCE(@sessionId, session_id), next_message = NULL, updated_at = @now WHERE task_id = @taskId",
-                    new { status = LocalTaskStatus.Finished, sessionId = result.SessionId, now = Now(), taskId = task.TaskId },
+                    "UPDATE local_tasks SET status = CASE WHEN release_pending = 1 THEN @releasing ELSE @status END, session_id = COALESCE(@sessionId, session_id), next_message = NULL, updated_at = @now WHERE task_id = @taskId",
+                    new { status = LocalTaskStatus.Finished, releasing = LocalTaskStatus.Releasing, sessionId = result.SessionId, now = Now(), taskId = task.TaskId },
                     tx);
                 await outbox.EnqueueAsync(tx, Subject(task), MessageTypes.TaskResult, task.TaskId, result);
             },
@@ -565,7 +565,7 @@ public sealed class TaskExecutor(
     private const string SelectTasks =
         """
         SELECT task_id AS TaskId, repositories AS Repositories, title AS Title, description AS Description,
-               session_id AS SessionId, next_message AS NextMessage, model AS Model
+               session_id AS SessionId, next_message AS NextMessage, model AS Model, assignment AS Assignment
         FROM local_tasks
         """;
 
@@ -576,24 +576,25 @@ public sealed class TaskExecutor(
     private static string Prompt(LocalTask task) =>
         string.IsNullOrWhiteSpace(task.Description) ? task.Title : $"{task.Title}\n\n{task.Description}";
 
-    private static TaskProgress? ToProgress(string taskId, AgentEvent agentEvent) => agentEvent.Type switch
+    private static TaskProgress? ToProgress(LocalTask task, AgentEvent agentEvent) => agentEvent.Type switch
     {
-        AgentEvent.SessionStarted => new TaskProgress(taskId, ProgressKind.SessionStarted, SessionId: agentEvent.SessionId),
-        AgentEvent.AgentMessage => new TaskProgress(taskId, ProgressKind.AgentMessage, Truncate(agentEvent.Text)),
-        AgentEvent.ToolUse => new TaskProgress(taskId, ProgressKind.ToolUse, agentEvent.Name),
+        AgentEvent.SessionStarted => new TaskProgress(task.TaskId, ProgressKind.SessionStarted, SessionId: agentEvent.SessionId, Assignment: task.Assignment),
+        AgentEvent.AgentMessage => new TaskProgress(task.TaskId, ProgressKind.AgentMessage, Truncate(agentEvent.Text), Assignment: task.Assignment),
+        AgentEvent.ToolUse => new TaskProgress(task.TaskId, ProgressKind.ToolUse, agentEvent.Name, Assignment: task.Assignment),
         _ => null,
     };
 
-    private static TaskUsage? ToUsage(string taskId, AgentEvent agentEvent) =>
+    private static TaskUsage? ToUsage(LocalTask task, AgentEvent agentEvent) =>
         agentEvent is { Type: AgentEvent.Usage, MessageId: { } messageId }
             ? new TaskUsage(
-                taskId,
+                task.TaskId,
                 messageId,
                 agentEvent.Model,
                 agentEvent.InputTokens ?? 0,
                 agentEvent.CacheCreationTokens ?? 0,
                 agentEvent.CacheReadTokens ?? 0,
-                agentEvent.OutputTokens ?? 0)
+                agentEvent.OutputTokens ?? 0,
+                task.Assignment)
             : null;
 
     private static string? ErrorOf(AgentEvent? final) => final switch
@@ -626,6 +627,9 @@ internal sealed class LocalTask
 
     /// <summary>The model the master chose for the task; without one the sidecar's setting applies.</summary>
     public string? Model { get; init; }
+
+    /// <summary>The number of the master's assignment this task is held under, put on every event of it.</summary>
+    public int Assignment { get; init; }
 }
 
 /// <summary>
@@ -654,6 +658,7 @@ internal sealed class LocalTaskRow
     public string? SessionId { get; init; }
     public string? NextMessage { get; init; }
     public string? Model { get; init; }
+    public int Assignment { get; init; }
 
     public LocalTask ToTask() => new()
     {
@@ -664,5 +669,6 @@ internal sealed class LocalTaskRow
         SessionId = SessionId,
         NextMessage = NextMessage,
         Model = Model,
+        Assignment = Assignment,
     };
 }
