@@ -8,7 +8,8 @@ Code in `Components/`. Blazor with interactive server rendering on Fluent UI Bla
 (`Microsoft.FluentUI.AspNetCore.Components`, and its `.Charts` package, MIT, listed in `THIRD-PARTY-NOTICES.md`),
 pages under `/ui` (`/` redirects there) so they never shadow an API route. `MainLayout` is a `FluentLayout`: a
 header with the swarm's counts (`SwarmSummary`) and the theme switch, a `FluentNav` menu, the page. Styling uses the
-theme's tokens in `wwwroot/app.css`, so both themes apply.
+theme's tokens in `wwwroot/app.css`, so both themes apply. Fluent adopts its `reboot.css` into the document after
+`app.css`, so a rule there must be more specific than reboot's (`.content h1`, not `h1`) or it silently loses.
 
 Pages and live parts derive from `LivePage`, which reloads their data once a second after the first interactive
 render.

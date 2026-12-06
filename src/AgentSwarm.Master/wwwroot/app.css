@@ -11,7 +11,9 @@
 #main-menu { padding-top: 12px; height: 100%; }
 .content { padding: 0.5rem 1.5rem 2rem; width: 100%; min-height: 100%; box-sizing: border-box; }
 
-h1 { font-size: var(--fontSizeBase600); font-weight: var(--fontWeightSemibold); margin: 0.5rem 0 1rem; }
+/* Fluent adopts its reboot.css into the document, after this file, so a rule here needs a selector more specific
+   than reboot's own (a bare h1 loses) to take effect. */
+.content h1 { font-size: var(--fontSizeBase600); line-height: var(--lineHeightBase600); font-weight: var(--fontWeightSemibold); margin: 0.5rem 0 1rem; }
 .muted { color: var(--colorNeutralForeground3); }
 .number { font-variant-numeric: tabular-nums; }
 .page-message { margin-bottom: 1rem; }
@@ -50,10 +52,12 @@ h1 { font-size: var(--fontSizeBase600); font-weight: var(--fontWeightSemibold); 
 .clickable { cursor: pointer; }
 
 /* Task page. */
-.breadcrumb { font-size: var(--fontSizeBase200); margin-top: 0.5rem; }
-.breadcrumb a { color: var(--colorNeutralForeground2); }
-.task-head { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
-.task-head h1 { margin-bottom: 0.5rem; }
+/* The heading is inline, so the badge follows the title's last word when the title wraps. */
+.task-head { margin: 0.5rem 0 0.75rem; }
+.content .task-head h1 { display: inline; margin: 0 0.5rem 0 0; vertical-align: middle; }
+.task-head fluent-badge { vertical-align: middle; }
+.task-issue { font-weight: var(--fontWeightRegular); color: var(--colorBrandForegroundLink); text-decoration: none; margin-right: 0.25rem; }
+.task-issue:hover { text-decoration: underline; }
 .task-actions { display: flex; align-items: center; gap: 0.5rem; min-height: 2rem; margin-bottom: 1rem; }
 .task-error { margin-bottom: 1rem; white-space: pre-wrap; }
 .question-form { margin-bottom: 1.5rem; max-width: 60rem; }

@@ -10,10 +10,6 @@
 
 <PageTitle>@(_task?.Title ?? "Task") · AgentSwarm</PageTitle>
 
-<nav class="breadcrumb" aria-label="Breadcrumb">
-    <a href="ui/tasks">Tasks</a> <span class="muted">›</span> <span>@(_task?.Title ?? Id)</span>
-</nav>
-
 @if (_task is null)
 {
     @if (_loaded)
@@ -28,12 +24,14 @@
 else
 {
     <header class="task-head">
-        <h1>@_task.Title</h1>
+        <h1>
+            @if (_task.IssueUrl is not null)
+            {
+                <a class="task-issue" href="@_task.IssueUrl" target="_blank">Issue @Format.IssueNumber(_task.IssueUrl)</a>
+            }
+            @_task.Title
+        </h1>
         <StatusBadge Status="@_task.Status" />
-        @if (_task.IssueUrl is not null)
-        {
-            <FluentLink Href="@_task.IssueUrl" Target="LinkTarget.Blank">Issue @Format.IssueNumber(_task.IssueUrl)</FluentLink>
-        }
     </header>
 
     <div class="task-actions">
