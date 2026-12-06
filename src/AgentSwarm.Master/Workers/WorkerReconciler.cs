@@ -93,7 +93,8 @@ public sealed class WorkerReconciler(SqliteDatabase database, Outbox outbox, Tim
 
             if (ours && record!.Status == SwarmTaskStatus.Assigned && !record.Started && task.Assignment < record.Assignment)
             {
-                // The assignment the worker has not read yet replaces the copy it holds: a pending one at once, a run that is\n                // going on once it is stopped.
+                // The assignment the worker has not read yet replaces the copy it holds: a pending one at once, a run that is
+                // going on once it is stopped.
                 continue;
             }
 
