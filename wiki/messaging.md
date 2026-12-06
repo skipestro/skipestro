@@ -23,7 +23,16 @@ ack before the commit.
   notes in `workers.last_seen_at`, ignoring workers it does not know, and shows a worker online for
   `Master:WorkerOfflineAfter`.
 
-Subject tokens must match `Subjects.IsValidToken`. The correlation id of task messages is the task id.
+Subject tokens must match `Subjects.IsValidToken`. The correlation id of task messages is the task id. Every subject
+a worker writes to starts with its own id, so that per-worker NKey permissions can be written as prefixes; a subject
+keyed by the task alone would let any worker publish events for any task.
+
+## Why NATS and not Temporal
+
+Temporal was considered as the backbone and dropped. Assignments are persistent and re-planned by a person, so its
+activity heartbeats and timeouts add nothing; it would move the source of truth for task state out of SQLite and add
+a server with its own database; and its workflow history limits cannot carry the agent's progress stream, which
+would need NATS anyway.
 
 ## Protocol version
 

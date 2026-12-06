@@ -1,6 +1,6 @@
 namespace AgentSwarm.Master.Tasks;
 
-/// <summary>States of a task, as in the lifecycle of the concept.</summary>
+/// <summary>States of a task on the master.</summary>
 public static class SwarmTaskStatus
 {
     public const string Queued = "Queued";

@@ -45,5 +45,5 @@
 - [deployment.md](deployment.md) — Windows services, node configuration, versions from GitVersion, publish and
   install scripts
 
-The design and the staged MVP plan live in [docs/concept.md](../docs/concept.md), outside the wiki. Where the
-plan and the wiki disagree, the wiki is right — it describes what the code does today.
+Work still to do is in the Forgejo issues; ideas not yet decided are on the
+[Roadmap](http://localhost:3300/Its-my-diy/AgentSwarm/wiki/Roadmap) page of the Forgejo wiki.

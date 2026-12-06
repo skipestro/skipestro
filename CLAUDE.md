@@ -3,8 +3,8 @@
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 AgentSwarm: a master node schedules coding tasks onto worker nodes; each worker runs a Claude Agent SDK session in a
-git worktree through a Python sidecar and reports back over NATS JetStream. The design and the staged MVP plan live in
-`docs/concept.md` — read it before changing behaviour, and keep its stage status in step with the code.
+git worktree through a Python sidecar and reports back over NATS JetStream. What the code does and why is in the wiki
+below; work still to do is in the Forgejo issues.
 
 ## Wiki
 

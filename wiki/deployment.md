@@ -7,6 +7,13 @@ title: Installed Nodes
 `MasterApp` and `WorkerApp` run as the Windows services `AgentSwarm-Master` and `AgentSwarm-Worker` when started as
 one (content root then = their own folder); the master serves `GET /health` and `GET /version`.
 
+Each service runs as its own virtual account (`NT SERVICE\<name>`): no password to keep, and the worker's has no
+administrator rights, since the agent runs commands as that account. Secrets (the master's forge tokens, the worker's
+Claude key or token) go into the settings file, which only the service and administrators can read, never into the
+service's environment, which every user can read. winget does not work inside a service, so a repository's hooks
+install through tools that do (`dotnet-install.ps1`, `uv`, `npm`) or from downloads. NATS and the master listen on
+localhost only until NATS has TLS and per-worker NKeys.
+
 ## Configuration
 
 `NodeConfiguration` (in Messaging) adds the JSON file named by `AGENTSWARM_CONFIG` (the installer's settings outside

@@ -10,7 +10,8 @@ name given (`branches`), else the one `BranchNames` makes from the repository's 
 `agent/<taskId>`.
 
 A template that cannot name it (no value for a placeholder, a title mostly not in Latin letters, an empty slug, a
-name too long, invalid or another task's in the repository, case ignored) leaves it unnamed with the reason in
+name too long, invalid or another task's in the repository, case ignored, since a branch is a file in a clone on
+Windows) leaves it unnamed with the reason in
 `branch_reason` and a `BranchUnnamed` event, and its agent proposes names for a person to choose from. `AssignTask`
 carries per repository its branch, or why it has none.
 

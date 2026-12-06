@@ -2,12 +2,12 @@
 
 A master node schedules coding tasks onto worker nodes; each worker runs a Claude Agent SDK session for the task
 in a git worktree and reports its progress, result and cost back over NATS JetStream.
-The design and the staged MVP plan are in [docs/concept.md](docs/concept.md).
-
-Stages 1 to 4 are implemented: a master and workers on one machine, tasks from Forgejo issues or entered by hand,
-single repositories and workspaces of several, pull requests followed through review to the merge, a web UI
-that follows them and starts failed ones again, and scripts that install both nodes as Windows services, with repositories provisioning workers through
-hooks.
+What it does today: a master and workers on one machine, tasks from Forgejo issues or entered by hand, single
+repositories and workspaces of several, pull requests followed through review to the merge, questions from the agent
+answered by a person, a web UI that follows the tasks and starts failed ones again, and scripts that install both
+nodes as Windows services, with repositories provisioning workers through hooks. How it works and why is in
+[wiki/](wiki/INDEX.md); work still to do is in the issues, ideas not yet decided on the
+[Roadmap](http://localhost:3300/Its-my-diy/AgentSwarm/wiki/Roadmap) wiki page.
 
 ## Layout
 

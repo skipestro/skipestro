@@ -22,13 +22,22 @@ root cache's `info/exclude`.
 
 Each repository's `provision-worker` hook (`RepositoryHooks`) is read from the base branch in the cache and run by
 `pwsh`, one at a time, with `Worker:HookTimeout`; it is skipped while its blob id matches `provisioned_hooks`. A
-failure fails the task before the session.
+failure fails the task before the session. Never take a hook from a task branch: the agent can change that one, and
+the hook runs outside any session.
 
 ## The session
 
 The executor streams `IAgentRuntime` events as progress and each model response's tokens as `TaskUsage` at once
 ([usage.md](usage.md)), reports a session that asked a person questions as `AwaitingAnswers`
 ([questions.md](questions.md)), and gives the session one more turn if it left changes uncommitted.
+
+The worker never commits on the agent's behalf, so no commit in a foreign style reaches a repository's history:
+changes still uncommitted after that turn fail the task. The author's email is the forge account's own, so the forge
+links the commits to it.
+
+A suspended, stopped or reviewed task resumes on the worker that ran it, since the SDK keeps the session's transcript
+on that machine, filed under the working directory: that is why the working copy is kept until the task ends. A task
+re-planned elsewhere starts a new session from the pushed branches.
 
 ## Pushing and reporting
 
@@ -40,3 +49,10 @@ changes — all via the outbox.
 
 A released working copy that cannot be removed yet (a process of the ended session still holds it) stays
 `Releasing` and is tried again after `TaskExecutor.ReleaseRetryDelay`.
+
+## Known security trade-offs
+
+Every task on a worker runs as its one service account, with `Worker:PermissionMode` `acceptEdits` and any command
+allowed, since nobody approves a request. So only the prompt keeps an agent out of other tasks' working copies and
+the repository caches, and the agent can read the worker's settings and with them its Claude credentials. Forge and
+tracker API tokens therefore stay on the master; a worker holds only its SSH key and its Claude credentials.

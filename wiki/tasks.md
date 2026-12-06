@@ -17,6 +17,11 @@ other task and reported a way to sign in to Claude (`RegisterRequest.AgentAuth`,
 workspace layout appended to the prompt, and per repository its branch, or why it has none, and the forge user the
 master acts as (`IForge.GetCommitAuthorAsync`) as the author of the agent's commits.
 
+An assignment never expires: a task stays with its worker until it ends or a person takes it away, so a worker that
+drops off the network picks its tasks up where it left them. Heartbeats only show a worker online or offline; one
+offline past `Master:WorkerLostAfter` is listed on the dashboard for a person to wait out or remove, which re-plans
+its tasks. Do not add a lease that re-plans on its own.
+
 ## Worker events
 
 `WorkerEventApplier` applies `TaskProgress` / `TaskResult` (ignoring events from a worker that does not own the
