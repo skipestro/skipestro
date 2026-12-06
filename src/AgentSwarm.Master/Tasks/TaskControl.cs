@@ -111,6 +111,76 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
             },
             cancellationToken);
 
+    /// <summary>
+    /// Ends a task because of its forge: its pull requests were all merged (<see cref="SwarmTaskStatus.Done"/>), or
+    /// one was closed, or its issue was closed or taken off the master's user (<see cref="SwarmTaskStatus.Cancelled"/>).
+    /// A task without a running session ends at once and its worker drops the working copy; a running one is stopped
+    /// first and ends when its worker confirms the stop (<see cref="ApplyEndAsync"/>). A task that has ended is left
+    /// alone. Repeatable: the forge is checked again every round while the reason holds.
+    /// </summary>
+    /// <returns>True if the task ended now, false if it is being stopped or was left alone.</returns>
+    public async Task<bool> EndFromForgeAsync(string id, string status, string reason, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var task = await connection.QuerySingleOrDefaultAsync<ControlRow>(
+            "SELECT id AS Id, status AS Status, worker_id AS WorkerId, session_id AS SessionId, stop_pending AS StopPending FROM tasks WHERE id = @id",
+            new { id },
+            transaction);
+        if (task is null || task.Status is SwarmTaskStatus.Done or SwarmTaskStatus.Cancelled)
+        {
+            return false;
+        }
+
+        var ended = false;
+        if (task.Status is SwarmTaskStatus.Assigned or SwarmTaskStatus.Running)
+        {
+            await SetAsync(transaction, id, SwarmTaskStatus.Stopped, stopPending: true);
+            await RecordAsync(transaction, id, TaskEvents.Stopped, reason);
+            await SendAsync(transaction, task.WorkerId!, MessageTypes.CancelTask, id, new CancelTask(id));
+            await SetEndAsync(transaction, id, status, reason);
+        }
+        else if (task.Status == SwarmTaskStatus.Stopped && task.StopPending != 0)
+        {
+            await SetEndAsync(transaction, id, status, reason);
+        }
+        else
+        {
+            await ApplyEndAsync(transaction, id, task.WorkerId, status, reason, outbox, timeProvider);
+            ended = true;
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        outbox.NotifyEnqueued();
+        return ended;
+    }
+
+    /// <summary>
+    /// Ends a task as its forge decided, in the caller's transaction: <paramref name="reason"/> is recorded with the
+    /// event and, for a cancelled task, kept as its error; the worker, if any, drops the working copy.
+    /// </summary>
+    internal static async Task ApplyEndAsync(IDbTransaction tx, string id, string? workerId, string status, string reason, Outbox outbox, TimeProvider timeProvider)
+    {
+        await tx.Connection!.ExecuteAsync(
+            """
+            UPDATE tasks SET status = @status, error = @error, stop_pending = 0, end_status = NULL, end_reason = NULL, updated_at = @now
+            WHERE id = @id
+            """,
+            new { status, error = status == SwarmTaskStatus.Cancelled ? reason : null, now = timeProvider.GetUtcNow().ToString("O"), id },
+            tx);
+        await TaskEvents.AddAsync(tx, id, status == SwarmTaskStatus.Done ? TaskEvents.Done : TaskEvents.Cancelled, reason, timeProvider.GetUtcNow());
+        if (workerId is not null)
+        {
+            await outbox.EnqueueAsync(tx, Subjects.WorkerCommands(workerId), MessageTypes.ReleaseTask, id, new ReleaseTask(id));
+        }
+    }
+
+    private static Task<int> SetEndAsync(IDbTransaction tx, string id, string status, string reason) =>
+        tx.Connection!.ExecuteAsync(
+            "UPDATE tasks SET end_status = @status, end_reason = @reason WHERE id = @id",
+            new { status, reason, id },
+            tx);
+
     /// <summary>True for a stopped task whose worker has not yet confirmed that its run ended.</summary>
     public async Task<bool> IsStoppingAsync(string id, CancellationToken cancellationToken)
     {
@@ -124,7 +194,11 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
     {
         // What earlier runs pushed stays on the forge; the new session starts from there.
         await tx.Connection!.ExecuteAsync(
-            "UPDATE tasks SET status = @queued, worker_id = NULL, session_id = NULL, error = NULL, stop_pending = 0, updated_at = @now WHERE id = @Id",
+            """
+            UPDATE tasks SET status = @queued, worker_id = NULL, session_id = NULL, error = NULL, stop_pending = 0,
+                             end_status = NULL, end_reason = NULL, updated_at = @now
+            WHERE id = @Id
+            """,
             new { queued = SwarmTaskStatus.Queued, now = Now(), task.Id },
             tx);
         await ReleaseAsync(tx, task);
@@ -140,7 +214,11 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
 
     private Task<int> SetAsync(IDbTransaction tx, string id, string status, bool stopPending = false) =>
         tx.Connection!.ExecuteAsync(
-            "UPDATE tasks SET status = @status, error = NULL, stop_pending = @stopPending, updated_at = @now WHERE id = @id",
+            """
+            UPDATE tasks SET status = @status, error = NULL, stop_pending = @stopPending, end_status = NULL, end_reason = NULL,
+                             updated_at = @now
+            WHERE id = @id
+            """,
             new { status, stopPending = stopPending ? 1 : 0, now = Now(), id },
             tx);
 

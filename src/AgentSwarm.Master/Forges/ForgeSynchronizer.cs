@@ -22,6 +22,7 @@ public sealed class ForgeSynchronizer(
     SqliteDatabase database,
     Outbox outbox,
     IForgeRegistry forges,
+    TaskControl control,
     IOptions<MasterOptions> options,
     TimeProvider timeProvider,
     ILogger<ForgeSynchronizer> logger)
@@ -70,7 +71,7 @@ public sealed class ForgeSynchronizer(
             rows = (await connection.QueryAsync<IssueRow>(
                 """
                 SELECT t.id AS TaskId, t.repository AS Repository, t.status AS Status, t.issue_number AS IssueNumber,
-                       t.issue_reported AS Reported, t.error AS Error,
+                       t.issue_reported AS Reported, t.error AS Error, t.end_status AS EndStatus,
                        (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id) AS Changes,
                        (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id AND c.pr_number IS NULL) AS ChangesWithoutPullRequest,
                        (SELECT GROUP_CONCAT(c.pr_url, ' ') FROM task_changes c WHERE c.task_id = t.id) AS PullRequestUrls,
@@ -86,8 +87,9 @@ public sealed class ForgeSynchronizer(
 
         foreach (var row in rows)
         {
+            // A task stopped on its way to an end is told once it has ended, not as stopped by a person.
             var wanted = Stage(row);
-            if (row.Reported == wanted || forges.Find(row.Repository) is not { } repository)
+            if (row.EndStatus is not null || row.Reported == wanted || forges.Find(row.Repository) is not { } repository)
             {
                 continue;
             }
@@ -212,9 +214,10 @@ public sealed class ForgeSynchronizer(
     }
 
     /// <summary>
-    /// Follows the pull requests of tasks in review: all merged ends the task as done, one closed
-    /// without merging cancels it, and a new review asking for changes sends the task back to its
-    /// worker's session, or to the queue if it has no worker any more.
+    /// Follows the pull requests of every task that has not ended: all merged ends the task as done, one
+    /// closed without merging cancels it, a running session stopped first (<see cref="TaskControl.EndFromForgeAsync"/>).
+    /// For a task in review, a new review asking for changes sends it back to its worker's session, or to the
+    /// queue if it has no worker any more.
     /// </summary>
     public async Task CheckPullRequestsAsync(CancellationToken cancellationToken)
     {
@@ -224,12 +227,13 @@ public sealed class ForgeSynchronizer(
         {
             tasks = (await connection.QueryAsync<ReviewedTaskRow>(
                 """
-                SELECT id AS TaskId, worker_id AS WorkerId, review_cursor AS ReviewCursor FROM tasks t
-                WHERE status = @inReview
-                  AND EXISTS (SELECT 1 FROM task_changes c WHERE c.task_id = t.id)
-                  AND NOT EXISTS (SELECT 1 FROM task_changes c WHERE c.task_id = t.id AND c.pr_number IS NULL)
+                SELECT id AS TaskId, status AS Status, worker_id AS WorkerId, review_cursor AS ReviewCursor,
+                       (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id AND c.pr_number IS NULL) AS ChangesWithoutPullRequest
+                FROM tasks t
+                WHERE status NOT IN @ended
+                  AND EXISTS (SELECT 1 FROM task_changes c WHERE c.task_id = t.id AND c.pr_number IS NOT NULL)
                 """,
-                new { inReview = SwarmTaskStatus.InReview })).ToList();
+                new { ended = new[] { SwarmTaskStatus.Done, SwarmTaskStatus.Cancelled } })).ToList();
             pulls = (await connection.QueryAsync<PullRequestRow>(
                 "SELECT task_id AS TaskId, repository AS Repository, pr_number AS Number FROM task_changes WHERE pr_number IS NOT NULL")).ToList();
         }
@@ -250,15 +254,16 @@ public sealed class ForgeSynchronizer(
                 continue;
             }
 
-            if (statuses.All(s => s.Status.State == PullRequestState.Merged))
+            // A pushed change still waiting for its pull request is not merged yet.
+            if (task.ChangesWithoutPullRequest == 0 && statuses.All(s => s.Status.State == PullRequestState.Merged))
             {
-                await EndAsync(task, SwarmTaskStatus.Done, cancellationToken);
+                await EndAsync(task.TaskId, SwarmTaskStatus.Done, AllMerged, cancellationToken);
             }
             else if (statuses.Any(s => s.Status.State == PullRequestState.ClosedWithoutMerge))
             {
-                await EndAsync(task, SwarmTaskStatus.Cancelled, cancellationToken, CancelReason(statuses));
+                await EndAsync(task.TaskId, SwarmTaskStatus.Cancelled, CancelReason(statuses), cancellationToken);
             }
-            else if (statuses
+            else if (task.Status == SwarmTaskStatus.InReview && task.ChangesWithoutPullRequest == 0 && statuses
                 .SelectMany(s => s.Status.ChangeRequests.Select(r => new RepositoryReview(s.Repository, r)))
                 .Where(r => r.Review.ReviewId > task.ReviewCursor)
                 .OrderBy(r => r.Review.ReviewId)
@@ -414,28 +419,15 @@ public sealed class ForgeSynchronizer(
         return members;
     }
 
-    private async Task EndAsync(ReviewedTaskRow task, string status, CancellationToken cancellationToken, string? reason = null)
+    /// <summary>What a task that ended with all its pull requests merged records.</summary>
+    internal const string AllMerged = "All pull requests were merged.";
+
+    private async Task EndAsync(string taskId, string status, string reason, CancellationToken cancellationToken)
     {
-        await InTransactionAsync(
-            async tx =>
-            {
-                await tx.Connection!.ExecuteAsync(
-                    "UPDATE tasks SET status = @status, error = @reason, updated_at = @now WHERE id = @TaskId",
-                    new { status, reason, now = Now(), task.TaskId },
-                    tx);
-                await TaskEvents.AddAsync(
-                    tx,
-                    task.TaskId,
-                    status == SwarmTaskStatus.Done ? TaskEvents.Done : TaskEvents.Cancelled,
-                    reason ?? (status == SwarmTaskStatus.Done ? "All pull requests were merged." : null),
-                    timeProvider.GetUtcNow());
-                if (task.WorkerId is not null)
-                {
-                    await outbox.EnqueueAsync(tx, Subjects.WorkerCommands(task.WorkerId), MessageTypes.ReleaseTask, task.TaskId, new ReleaseTask(task.TaskId));
-                }
-            },
-            cancellationToken);
-        logger.LogInformation("Task {TaskId} is {Status}.", task.TaskId, status);
+        if (await control.EndFromForgeAsync(taskId, status, reason, cancellationToken))
+        {
+            logger.LogInformation("Task {TaskId} is {Status}: {Reason}", taskId, status, reason);
+        }
     }
 
     // Heads a review for a session that starts afresh, since the worker that held the task is gone.
@@ -518,6 +510,7 @@ public sealed class ForgeSynchronizer(
         public long IssueNumber { get; init; }
         public string? Reported { get; init; }
         public string? Error { get; init; }
+        public string? EndStatus { get; init; }
         public long Changes { get; init; }
         public long ChangesWithoutPullRequest { get; init; }
         public string? PullRequestUrls { get; init; }
@@ -547,6 +540,8 @@ public sealed class ForgeSynchronizer(
     private sealed class ReviewedTaskRow
     {
         public string TaskId { get; init; } = "";
+        public string Status { get; init; } = "";
+        public long ChangesWithoutPullRequest { get; init; }
         public string? WorkerId { get; init; }
         public long ReviewCursor { get; init; }
     }

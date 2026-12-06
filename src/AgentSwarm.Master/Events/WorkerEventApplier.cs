@@ -86,7 +86,10 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
     private async Task ApplyResultAsync(Envelope envelope, TaskResult result, IDbTransaction transaction)
     {
         var connection = transaction.Connection!;
-        var current = await connection.ExecuteScalarAsync<string>("SELECT status FROM tasks WHERE id = @id", new { id = envelope.CorrelationId }, transaction);
+        var (current, endStatus, endReason) = await connection.QuerySingleAsync<(string Status, string? EndStatus, string? EndReason)>(
+            "SELECT status, end_status, end_reason FROM tasks WHERE id = @id",
+            new { id = envelope.CorrelationId },
+            transaction);
         var changes = result.Changes ?? [];
         var questions = result.Questions ?? [];
         var (status, error) = result.Outcome switch
@@ -142,6 +145,13 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
                 id = envelope.CorrelationId,
             },
             transaction);
+
+        // The task's forge ended it while its session ran: whatever the run's outcome, it ends as decided.
+        if (endStatus is not null && endReason is not null)
+        {
+            await TaskControl.ApplyEndAsync(transaction, envelope.CorrelationId, envelope.Sender, endStatus, endReason, outbox, timeProvider);
+            return;
+        }
 
         if (status == SwarmTaskStatus.AwaitingAnswer)
         {

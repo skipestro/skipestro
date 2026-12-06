@@ -182,6 +182,8 @@ Any state before *Done* can also move to *Cancelled* from the web UI; it is left
 - **Changes requested** (a review asking for changes, with comments): the task is re-queued to its worker and the same session resumes with the review comments as the next message.
 - **Closed without merging:** the task is *Cancelled* and is not retried.
 
+The pull requests are followed in every state of the task, not only in review: one merged or closed while a review is worked in, or while the task is stopped, ends the task the same way, its running session stopped first.
+
 **Master review before the pull request (after the MVP).** Later the master reviews the pushed branch before opening the pull request and, when it finds significant problems, sends the task back to the worker with the findings as the next message; minor remarks go into the pull request description instead. Until then the pull request is opened as soon as the branch is pushed.
 
 **Choosing what runs next.** In the MVP the scheduler takes ready tasks by priority, oldest first, and conflicts between tasks show up as conflicting pull requests for a human to sort out. Later the master plans against conflicts: it looks over the backlog and picks the next tasks by priority and by the risk that they touch the same code as the tasks already running. A task that makes a breaking change hurts parallelism, so it waits until last; if its priority is high, it runs on its own, with nothing else in its repositories, or alongside tasks unlikely to clash with it.

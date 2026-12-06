@@ -243,5 +243,14 @@ internal static class MasterSchema
             ALTER TABLE task_questions ADD COLUMN kind TEXT NOT NULL DEFAULT 'choice';
             ALTER TABLE task_questions ADD COLUMN repository TEXT;
             """),
+        new(
+            27,
+            "tasks ended by their forge",
+            """
+            -- How a task whose session is being stopped because of its issue or pull requests ends once the
+            -- worker confirms the stop: its status (Done or Cancelled) and the reason.
+            ALTER TABLE tasks ADD COLUMN end_status TEXT;
+            ALTER TABLE tasks ADD COLUMN end_reason TEXT;
+            """),
     ];
 }

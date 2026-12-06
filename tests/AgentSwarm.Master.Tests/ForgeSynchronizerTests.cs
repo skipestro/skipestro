@@ -64,6 +64,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
             _db.Database,
             outbox,
             forges,
+            new TaskControl(_db.Database, outbox, TimeProvider.System),
             options,
             TimeProvider.System,
             NullLogger<ForgeSynchronizer>.Instance);
@@ -265,6 +266,67 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Merge_while_a_review_is_worked_in_stops_the_session_and_ends_the_task_once_it_stopped()
+    {
+        var task = await InReviewWithPullRequestAsync();
+        await _sync.SyncIssuesAsync(Ct);
+        await ExecuteAsync("UPDATE tasks SET status = 'Running' WHERE id = @id", new { id = task.Id });
+        _forge.Pulls[0].State = PullRequestState.Merged;
+
+        await _sync.CheckPullRequestsAsync(Ct);
+        await _sync.CheckPullRequestsAsync(Ct);
+        await _sync.SyncIssuesAsync(Ct);
+
+        var stopping = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal(SwarmTaskStatus.Stopped, stopping.Status);
+        Assert.Single(await CommandsAsync(MessageTypes.CancelTask));
+        Assert.Empty(await CommandsAsync(MessageTypes.ReleaseTask));
+        Assert.DoesNotContain(_forge.Issues[0].Comments, c => c.Contains("stopped", StringComparison.Ordinal));
+        Assert.Equal((TaskEvents.Stopped, ForgeSynchronizer.AllMerged), Last(await _tasks.GetEventsAsync(task.Id, Ct)));
+
+        await ResultAsync(task.Id, 2, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1"));
+        await _sync.SyncIssuesAsync(Ct);
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal(SwarmTaskStatus.Done, view.Status);
+        Assert.Null(view.Error);
+        Assert.Single(await CommandsAsync(MessageTypes.ReleaseTask));
+        Assert.Equal((TaskEvents.Done, ForgeSynchronizer.AllMerged), Last(await _tasks.GetEventsAsync(task.Id, Ct)));
+        Assert.True(_forge.Issues[0].Closed);
+    }
+
+    [Fact]
+    public async Task Run_that_ends_otherwise_while_being_stopped_for_a_closed_pull_request_still_cancels_the_task()
+    {
+        var task = await InReviewWithPullRequestAsync();
+        await ExecuteAsync("UPDATE tasks SET status = 'Running' WHERE id = @id", new { id = task.Id });
+        _forge.Pulls[0].State = PullRequestState.ClosedWithoutMerge;
+        await _sync.CheckPullRequestsAsync(Ct);
+
+        await ResultAsync(task.Id, 2, new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", $"agent/{task.Id}", "def")], "s-1"));
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal(SwarmTaskStatus.Cancelled, view.Status);
+        Assert.Equal("Closed without merging: app.", view.Error);
+        Assert.Equal("def", Assert.Single(await _tasks.GetChangesAsync(task.Id, Ct)).CommitSha);
+        Assert.Single(await CommandsAsync(MessageTypes.ReleaseTask));
+    }
+
+    [Fact]
+    public async Task Pull_request_closed_while_a_person_stopped_the_task_cancels_it()
+    {
+        var task = await InReviewWithPullRequestAsync();
+        await ExecuteAsync("UPDATE tasks SET status = 'Stopped', stop_pending = 0 WHERE id = @id", new { id = task.Id });
+        _forge.Pulls[0].State = PullRequestState.ClosedWithoutMerge;
+
+        await _sync.CheckPullRequestsAsync(Ct);
+
+        Assert.Equal(SwarmTaskStatus.Cancelled, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+        Assert.Empty(await CommandsAsync(MessageTypes.CancelTask));
+        Assert.Single(await CommandsAsync(MessageTypes.ReleaseTask));
+    }
+
+    [Fact]
     public async Task Failed_task_stays_failed_on_its_issue_until_started_again()
     {
         var task = await AssignedFromIssueAsync();
@@ -424,6 +486,8 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
             new Envelope(Guid.NewGuid(), "w1", taskId, seq, MessageTypes.TaskResult, Protocol.Version, DateTimeOffset.UtcNow, ProtocolJson.ToElement(result)),
             _events.HandleAsync,
             Ct);
+
+    private static (string Kind, string? Summary) Last(IReadOnlyList<TaskEventView> events) => (events[^1].Kind, events[^1].Summary);
 
     private async Task ExecuteAsync(string sql, object parameters)
     {
