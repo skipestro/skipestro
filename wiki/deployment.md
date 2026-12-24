@@ -14,6 +14,16 @@ service's environment, which every user can read. winget does not work inside a 
 install through tools that do (`dotnet-install.ps1`, `uv`, `npm`) or from downloads. NATS and the master listen on
 localhost only until NATS has TLS and per-worker NKeys.
 
+## A worker on another machine
+
+Such a worker reaches NATS and the forge through SSH ports the master's machine forwards (`deploy/connect-worker.ps1`),
+to the same ports of its own localhost: the forge addresses in the master's catalog then hold on both machines. NATS
+asks nobody who they are, so whoever uses that machine can act as the master or any worker while the tunnel is up.
+
+A worker with herdr sessions (`deploy/install-herdr-worker.ps1`) is no service, since herdr shows only the terminals of
+its own account ([hc-runtime.md](hc-runtime.md)). Give it an account of its own without administrator rights: the
+agent can read whatever that account can.
+
 ## Configuration
 
 `NodeConfiguration` (in Messaging) adds the JSON file named by `AGENTSWARM_CONFIG` (the installer's settings outside

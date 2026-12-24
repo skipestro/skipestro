@@ -236,7 +236,8 @@ What keeps it in bounds is the account it runs as, without administrator rights 
 With `Agent:Runtime` set to `Hc` in the worker's settings, sessions run as Claude Code in terminals of
 [herdr](https://herdr.dev), in the space `agentswarm` with a tab per task: watch them there, answer the agent's questions and
 permission requests, or take over. The machine needs `hc` and `claude` on its PATH, and the worker has to run as the user
-whose Herdr is to show the terminals, so the installed service, with its account of its own, is no use for this yet.
+whose Herdr is to show the terminals, so the installed service, with its account of its own, is no use for this: install
+[a worker in herdr](#a-worker-in-herdr) instead.
 The agent then has that user's access to files. What this mode lacks is in [wiki/hc-runtime.md](wiki/hc-runtime.md).
 
 ### Projects panel in Herdr
@@ -312,7 +313,8 @@ readable only by the service and administrators, since they hold the forge token
 
 Running the installer again upgrades the programs and keeps the data and the settings. `-Uninstall` removes the
 services and the programs, `-Uninstall -RemoveData` the data and the settings too; the NATS winget package stays.
-Both services listen on localhost only, so workers run on the same machine for now. NATS logs to
+Both services listen on localhost only; a worker on another machine reaches them through an SSH tunnel
+([A worker in herdr](#a-worker-in-herdr)). NATS logs to
 `C:\ProgramData\AgentSwarm\NATS\nats.log`, the master to the Application event log (warnings and errors).
 
 ## Installing a worker on Windows
@@ -363,6 +365,33 @@ $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\AgentSwarm-Worker'
 Set-ItemProperty $key Environment (@((Get-ItemProperty $key).Environment) + 'DOCKER_HOST=tcp://localhost:2375') -Type MultiString
 Restart-Service AgentSwarm-Worker
 ```
+
+## A worker in herdr
+
+A worker that runs its sessions in herdr terminals belongs to the user whose herdr shows them. It installs without
+administrator rights or a service, on this machine or over SSH on another one, and is started and closed by hand. On
+the worker's machine that user needs Git for Windows, PowerShell 7, herdr-core and Claude Code as `claude.exe` (its own
+installer, not npm's). For another Windows machine, reachable by SSH with a key and added with `hc machine add`:
+
+```powershell
+pwsh deploy/publish.ps1                                                                       # if not built yet
+pwsh deploy/install-herdr-worker.ps1 -Target agent@laptop -Repositories test-repo             # without -Target: here
+```
+
+The installer asks for a Claude subscription token (`claude setup-token`) while the worker's settings,
+`%LOCALAPPDATA%\AgentSwarm\Worker\appsettings.json` on its machine, hold none. Add the public key it prints to the forge
+account the worker pushes as.
+
+Start the tunnel in a terminal here and the worker in one there; `Ctrl+C` closes either:
+
+```powershell
+pwsh deploy/connect-worker.ps1 -Target agent@laptop                        # here: NATS and the forge's SSH, reconnects
+pwsh -NoProfile -File "$env:LOCALAPPDATA\AgentSwarm\Worker\start.ps1"      # there, in a herdr space of that machine
+```
+
+A task the worker was running when it closed goes on when it starts again. Running the installer again, with the worker
+closed, upgrades it and keeps the settings. `-Uninstall` removes the program and the settings, so that the next install
+asks for a token again and needs `-Repositories`; the SSH key and the data go only with `-Uninstall -RemoveData`.
 
 ## Tests
 
