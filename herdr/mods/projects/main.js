@@ -1,8 +1,8 @@
 // Projects, their workspaces and the sessions open in each.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, panes, readTextFile, run, spaces, theme } from "herdr";
-import { nameFromTitle, nextSessionName, parseProjects } from "./catalog.js";
+import { appHome, panes, readTextFile, run, spaces, terminals, theme } from "herdr";
+import { namesForTasks, nameFromTitle, nextSessionName, parseProjects } from "./catalog.js";
 
 export default class Projects extends View {
   init(_props, cx) {
@@ -10,7 +10,10 @@ export default class Projects extends View {
     this.error = null;
     this.reload(cx);
     cx.timer.every(3000, (cx) => this.reload(cx));
-    cx.timer.every(1000, () => this.nameSessions());
+    cx.timer.every(1000, () => {
+      this.nameSessions();
+      for (const [command, args] of namesForTasks(spaces(), terminals())) run(command, args);
+    });
   }
 
   reload(cx) {

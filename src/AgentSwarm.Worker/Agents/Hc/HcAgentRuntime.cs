@@ -19,6 +19,9 @@ internal sealed class HcAgentRuntime(
 {
     internal const string WorkerLabel = "agentswarm.worker";
 
+    // Read by the panel in herdr/mods/projects, which names the tab after it.
+    internal const string TaskLabel = "agentswarm.task";
+
     private const string QuestionTool = "AskUserQuestion";
 
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
@@ -119,6 +122,11 @@ internal sealed class HcAgentRuntime(
             ["herdr.space"] = options.Value.Space,
             ["herdr.tab"] = Path.GetFileName(Path.TrimEndingDirectorySeparator(request.WorkingDirectory)),
         };
+        if (!string.IsNullOrWhiteSpace(request.Title))
+        {
+            labels[TaskLabel] = request.Title;
+        }
+
         return await hc.RunAsync(command, request.WorkingDirectory, agent.Environment, labels, cancellationToken);
     }
 

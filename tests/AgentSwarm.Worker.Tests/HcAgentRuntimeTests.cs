@@ -64,6 +64,7 @@ public sealed class HcAgentRuntimeTests : IDisposable
         Assert.Equal("task-1", (string?)run["labels"]!["herdr.tab"]);
         Assert.Equal("agentswarm", (string?)run["labels"]!["herdr.space"]);
         Assert.Equal("w1", (string?)run["labels"]!["agentswarm.worker"]);
+        Assert.Equal("A bug", (string?)run["labels"]!["agentswarm.task"]);
     }
 
     [Fact]

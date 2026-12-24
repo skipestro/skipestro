@@ -6,7 +6,7 @@ With `Agent:Runtime` = `Hc` a worker runs its sessions as Claude Code in termina
 [sidecar](sidecar.md), so that a person can watch one in the Herdr app, answer it and take over. `Agents/Hc`;
 the sidecar stays the default. The master does not know the difference: it still picks the worker, and the worker always
 uses the `hc` of its own machine and account, so only that account's Herdr (or one connected to it as a machine) shows
-the terminals.
+the terminals. The label `agentswarm.task` carries the task's title for the [panel](herdr-panel.md) to name the tab by.
 
 ## A turn is a terminal
 

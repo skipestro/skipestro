@@ -46,3 +46,22 @@ export function nameFromTitle(tabName, title) {
   const text = (title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, "").trim();
   return !text || text === "Claude Code" || /^([~/]|[A-Za-z]:\\)/.test(text) ? null : text;
 }
+
+/**
+ * The commands that name the spaces and tabs AgentSwarm's workers run their sessions in, on any machine: a worker can
+ * only give ids, in its terminals' labels, and Herdr makes unnamed ones of them. What has a name keeps it.
+ */
+export function namesForTasks(spaces, terminals) {
+  const commands = [];
+  for (const { address, state, labels } of terminals) {
+    const task = labels?.["agentswarm.task"]?.trim();
+    if (!task || state !== "live") continue;
+    // The app's ids carry the machine a terminal's address does; the labels do not.
+    const machine = address.slice(0, address.lastIndexOf("/") + 1);
+    const space = spaces.find((s) => s.id === machine + labels["herdr.space"]);
+    const tab = space?.tabs.find((t) => t.id === machine + labels["herdr.tab"]);
+    if (space && !space.named) commands.push(["space.rename", { id: space.id, name: "Agent tasks" }]);
+    if (tab && !tab.named) commands.push(["tab.rename", { id: tab.id, name: task }]);
+  }
+  return commands;
+}

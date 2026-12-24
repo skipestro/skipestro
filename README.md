@@ -234,7 +234,7 @@ What keeps it in bounds is the account it runs as, without administrator rights 
 ### Sessions in herdr terminals
 
 With `Agent:Runtime` set to `Hc` in the worker's settings, sessions run as Claude Code in terminals of
-[herdr](https://herdr.dev), in the space `agentswarm` with a tab per task: watch them there, answer the agent's questions and
+[herdr](https://herdr.dev), in the space "Agent tasks" with a tab per task (names the [panel](#projects-panel-in-herdr) below gives them): watch them there, answer the agent's questions and
 permission requests, or take over. The machine needs `hc` and `claude` on its PATH, and the worker has to run as the user
 whose Herdr is to show the terminals, so the installed service, with its account of its own, is no use for this: install
 [a worker in herdr](#a-worker-in-herdr) instead.
