@@ -239,6 +239,19 @@ permission requests, or take over. The machine needs `hc` and `claude` on its PA
 whose Herdr is to show the terminals, so the installed service, with its account of its own, is no use for this yet.
 The agent then has that user's access to files. What this mode lacks is in [wiki/hc-runtime.md](wiki/hc-runtime.md).
 
+### Projects panel in Herdr
+
+A panel for the Herdr app lists your projects with their workspaces and the sessions open in each; `+` opens a new Claude
+Code session, whose tab is named after its first message. With the app running:
+
+```shell
+pwsh deploy/install-herdr-mod.ps1
+```
+
+List the projects in `~/.config/herdr-app/projects.json`, as in [herdr/projects.example.json](herdr/projects.example.json):
+`folder` is where sessions start, `repository` and `members` are names from the master's catalog. The panel shows changes to
+the file within seconds. It comes in a layout of its own, `projects`; `ctrl-shift-l` switches between layouts.
+
 ### Repository hooks
 
 A repository tells workers what working on it needs with scripts under `.agentswarm/hooks/`, named after the event
