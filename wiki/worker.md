@@ -27,6 +27,8 @@ the hook runs outside any session.
 
 ## The session
 
+Sessions run in the [sidecar](sidecar.md) or, by `Agent:Runtime`, in [herdr terminals](hc-runtime.md).
+
 The executor streams `IAgentRuntime` events as progress and each model response's tokens as `TaskUsage` at once
 ([usage.md](usage.md)), reports a session that asked a person questions as `AwaitingAnswers`
 ([questions.md](questions.md)), and gives the session one more turn if it left changes uncommitted.

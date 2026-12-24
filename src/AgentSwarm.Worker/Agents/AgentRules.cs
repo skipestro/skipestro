@@ -15,6 +15,14 @@ public static class AgentRules
 
         """ + WorkingCopy;
 
+    /// <summary>For a session in a terminal, where Claude Code asks a person as it always does.</summary>
+    public const string InTerminal =
+        """
+        You are working for AgentSwarm, which hands coding tasks to agents like you.
+
+
+        """ + WorkingCopy;
+
     /// <summary>What holds however the session is started.</summary>
     private const string WorkingCopy =
         """

@@ -39,6 +39,8 @@
   turns, pushing, releasing
 - [sidecar.md](sidecar.md) — the Python sidecar's JSON-line protocol, cancellation, the agent's system prompt
   and settings
+- [hc-runtime.md](hc-runtime.md) — sessions as Claude Code in herdr terminals (`hc`) instead of the sidecar: hooks,
+  startup dialogs, what is missing
 - [forge.md](forge.md) — Forgejo: issues imported as tasks, pull requests, reviews, issue comments
 - [web-ui.md](web-ui.md) — the Blazor UI on Fluent UI: layout, live pages, dashboard, task pages
 - [mcp.md](mcp.md) — the `/mcp` server for agents such as Claude Code, `wait_for_task`

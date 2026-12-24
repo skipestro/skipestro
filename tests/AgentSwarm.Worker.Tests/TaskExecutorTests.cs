@@ -190,6 +190,21 @@ public sealed class TaskExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task Unnamed_branch_fails_the_task_at_once_if_sessions_cannot_propose_names()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var runtime = new ScriptedRuntime(Run.Committing()) { ProposesBranchNames = false };
+        await InsertTaskAsync(db, "t1");
+
+        await Executor(db, runtime).RunAsync(Task("t1", repositories: [_remote.AsTaskRepository() with { BranchReason = "the task has no issue" }]), Ct);
+
+        Assert.Empty(runtime.Requests);
+        var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
+        Assert.Equal(TaskOutcome.Failed, result.Outcome);
+        Assert.Contains("in 'app', the task has no issue", result.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Agent_error_is_reported_as_a_failure_without_a_push()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
@@ -625,6 +640,8 @@ public sealed class TaskExecutorTests : IDisposable
     /// <summary>Plays one scripted session per call, writing and committing like a real agent would.</summary>
     private sealed class ScriptedRuntime(params Run[] runs) : IAgentRuntime
     {
+        public bool ProposesBranchNames { get; init; } = true;
+
         public List<AgentRunRequest> Requests { get; } = [];
 
         public async IAsyncEnumerable<AgentEvent> RunAsync(

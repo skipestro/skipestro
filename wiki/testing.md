@@ -24,3 +24,8 @@ test output.
 `tests/AgentSwarm.FakeSidecar` implements the [sidecar protocol](sidecar.md) (`FAKE_SIDECAR_MODE`: success,
 questions, error, crash, hang, nameless; given `unnamed_branches`, success and questions first propose
 `fake/<repository>`) and is what worker and integration tests run.
+
+## The fake herdr-core
+
+`tests/AgentSwarm.FakeHc` stands in for `hc connect`: one terminal whose session (`FAKE_HC_MODE`) only runs the hooks it
+was given, through the real `AgentSwarm.Worker hook`.

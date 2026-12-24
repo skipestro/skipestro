@@ -18,7 +18,8 @@ carries per repository its branch, or why it has none.
 ## Proposed by the agent
 
 While a branch has no name, the worker heads the prompt with what the agent is to do first (propose names, with the
-reason) and fails a session that proposes none even after one more turn asking for them.
+reason) and fails a session that proposes none even after one more turn asking for them. Sessions in herdr terminals
+cannot propose names, so there the task fails at once ([hc-runtime.md](hc-runtime.md)).
 
 A sidecar start listing `unnamed_branches` (repository and reason) adds `mcp__agentswarm__propose_branch_name`: up to
 five names for one of those repositories, the first recommended, become a question of kind `branch_name` with the

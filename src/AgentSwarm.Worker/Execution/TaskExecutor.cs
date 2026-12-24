@@ -46,6 +46,15 @@ public sealed class TaskExecutor(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        try
+        {
+            await runtime.CloseLeftoversAsync(stoppingToken);
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Could not look for sessions left by the last run.");
+        }
+
         await ResumeInterruptedAsync(stoppingToken);
 
         Task? current = null;
@@ -147,6 +156,14 @@ public sealed class TaskExecutor(
         var turns = new TurnCount();
         try
         {
+            if (!runtime.ProposesBranchNames && UnnamedBranches(task) is { Count: > 0 } nameless)
+            {
+                throw new InvalidOperationException(
+                    "The task branch has no name, and sessions in herdr terminals cannot propose one: " +
+                    string.Join("; ", nameless.Select(b => $"in '{b.Key}', {b.Value}")) +
+                    ". Give the branch a name when creating the task, or use a branch template that always gives one.");
+            }
+
             // Programs installed since the worker started, by a hook of an earlier task among others.
             SearchPath.Refresh();
 
@@ -343,7 +360,7 @@ public sealed class TaskExecutor(
     {
         var sessionId = resumeSessionId;
         var unnamed = UnnamedBranches(task);
-        var request = new AgentRunRequest(prompt, workingDirectory, resumeSessionId, task.Model, unnamed.Count == 0 ? null : unnamed);
+        var request = new AgentRunRequest(prompt, workingDirectory, resumeSessionId, task.Model, unnamed.Count == 0 ? null : unnamed, task.Title);
         await foreach (var agentEvent in runtime.RunAsync(request, cancellationToken))
         {
             if (agentEvent.IsFinal)

@@ -1,6 +1,7 @@
 using AgentSwarm.Contracts;
 using AgentSwarm.Messaging;
 using AgentSwarm.Worker.Agents;
+using AgentSwarm.Worker.Agents.Hc;
 using AgentSwarm.Worker.Execution;
 using AgentSwarm.Worker.Hooks;
 using AgentSwarm.Worker.Workspaces;
@@ -30,6 +31,7 @@ public static class WorkerApp
         builder.Services.Configure<WorkerOptions>(section);
         builder.Services.Configure<AgentOptions>(agent => agent.Bind(builder.Configuration));
         builder.Services.Configure<SidecarOptions>(builder.Configuration.GetSection(SidecarOptions.Section));
+        builder.Services.Configure<HcOptions>(builder.Configuration.GetSection(HcOptions.Section));
         var options = section.Get<WorkerOptions>() ?? new WorkerOptions();
         if (!Subjects.IsValidToken(options.Id))
         {
@@ -39,10 +41,27 @@ public static class WorkerApp
         builder.Services.AddSwarmMessaging(options.Id, options.DatabasePath, options.NatsUrl, WorkerSchema.Migrations);
         builder.Services.AddSingleton<GitWorkspaceManager>();
         builder.Services.AddSingleton<RepositoryHooks>();
-        builder.Services.AddSingleton<IAgentRuntime, SidecarAgentRuntime>();
+        AddAgentRuntime(builder, options);
         builder.Services.AddSingleton<WorkerCommandApplier>();
         builder.Services.AddHostedService<WorkerMessagingService>();
         builder.Services.AddHostedService<TaskExecutor>();
         return builder.Build();
+    }
+
+    private static void AddAgentRuntime(HostApplicationBuilder builder, WorkerOptions options)
+    {
+        var agent = new AgentOptions();
+        agent.Bind(builder.Configuration);
+        if (agent.Runtime == AgentRuntimeKind.Sidecar)
+        {
+            builder.Services.AddSingleton<IAgentRuntime, SidecarAgentRuntime>();
+            return;
+        }
+
+        // A folder of the worker's own: what the sessions need written there is no business of the account's own Claude Code.
+        var claudeFolder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.DatabasePath))!, "claude");
+        builder.Services.PostConfigure<AgentOptions>(a => a.Environment.TryAdd(ClaudeFolder.Variable, claudeFolder));
+        builder.Services.AddSingleton<HcClient>();
+        builder.Services.AddSingleton<IAgentRuntime, HcAgentRuntime>();
     }
 }

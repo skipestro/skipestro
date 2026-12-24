@@ -60,6 +60,16 @@ public sealed class RepositoryAccess
     public string? SshKeyPath { get; set; }
 }
 
+/// <summary>How a worker runs its agent sessions.</summary>
+public enum AgentRuntimeKind
+{
+    /// <summary>Claude Agent SDK sessions in the Python sidecar, unattended.</summary>
+    Sidecar,
+
+    /// <summary>Claude Code in herdr terminals, where a person can answer it and take over.</summary>
+    Hc,
+}
+
 /// <summary>
 /// What an agent session may do and how it signs in, whichever way it is started, section "Agent". Settings files
 /// from before this section name the same keys under "Sidecar"; they still count where "Agent" does not set them.
@@ -70,6 +80,8 @@ public sealed class AgentOptions
 
     // Not in appsettings.json: a default there would win over what an older settings file has under "Sidecar".
     private static readonly string[] DefaultTools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "PowerShell"];
+
+    public AgentRuntimeKind Runtime { get; set; } = AgentRuntimeKind.Sidecar;
 
     /// <summary>Tools the agent may use without asking; without any set, the ones a coding task needs.</summary>
     public List<string> AllowedTools { get; set; } = [];
@@ -127,4 +139,28 @@ public sealed class SidecarOptions
 
     /// <summary>Time given to the sidecar to stop after a cancel before it is killed.</summary>
     public TimeSpan CancelGracePeriod { get; set; } = TimeSpan.FromSeconds(10);
+}
+
+/// <summary>How to run sessions in herdr terminals, section "Hc"; used with <see cref="AgentRuntimeKind.Hc"/>.</summary>
+public sealed class HcOptions
+{
+    public const string Section = "Hc";
+
+    /// <summary>herdr-core's program, by default the one on the PATH.</summary>
+    public string Command { get; set; } = "hc";
+
+    /// <summary>Arguments put before herdr-core's own.</summary>
+    public List<string> Arguments { get; set; } = [];
+
+    /// <summary>
+    /// Claude Code's program, looked up by herdr-core. It has to be an executable: the script npm installs on
+    /// Windows would take the prompt apart.
+    /// </summary>
+    public string Claude { get; set; } = "claude";
+
+    /// <summary>Id of the herdr space the terminals appear in, a tab per task.</summary>
+    public string Space { get; set; } = "agentswarm";
+
+    /// <summary>How long a session may take to start before its task fails with what the terminal shows.</summary>
+    public TimeSpan StartTimeout { get; set; } = TimeSpan.FromMinutes(1);
 }

@@ -4,14 +4,15 @@ namespace AgentSwarm.Worker.Agents;
 
 /// <summary>
 /// What the agent should do and where; <paramref name="UnnamedBranches"/> maps each repository whose task branch has
-/// no name to why, and the agent proposes names for them.
+/// no name to why, and the agent proposes names for them. <paramref name="Title"/> is the task's, for people to tell sessions apart.
 /// </summary>
 public sealed record AgentRunRequest(
     string Prompt,
     string WorkingDirectory,
     string? ResumeSessionId = null,
     string? Model = null,
-    IReadOnlyDictionary<string, string>? UnnamedBranches = null);
+    IReadOnlyDictionary<string, string>? UnnamedBranches = null,
+    string? Title = null);
 
 /// <summary>
 /// One line from the sidecar. <see cref="Type"/> is session_started, message, tool_use, usage,
@@ -50,5 +51,11 @@ public sealed record AgentEvent(
 /// <summary>Runs one agent session and streams its events; the last event is final.</summary>
 public interface IAgentRuntime
 {
+    /// <summary>Whether its sessions can propose names for task branches that have none.</summary>
+    bool ProposesBranchNames => true;
+
+    /// <summary>Ends sessions of this worker that outlived it, before any task runs.</summary>
+    Task CloseLeftoversAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
     IAsyncEnumerable<AgentEvent> RunAsync(AgentRunRequest request, CancellationToken cancellationToken);
 }

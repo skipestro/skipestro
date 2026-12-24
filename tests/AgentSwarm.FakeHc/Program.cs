@@ -1,0 +1,145 @@
+// Stands in for herdr-core's `hc connect` in tests: the same JSON-RPC over stdin and stdout, with one terminal
+// whose "Claude Code" only runs the hooks of the settings it was started with, as the real one would.
+// Started as `AgentSwarm.FakeHc <log file> connect`; every request is appended to the log file.
+// A file named like the log with `.leftover` added makes it start with a live terminal t0 of the worker it names.
+// What the session does comes from FAKE_HC_MODE in the terminal's environment:
+//   success (default) - starts, uses a tool that needs permission, asks a question, and ends its turn
+//   failure           - starts, and its turn fails
+//   closed            - starts, and the terminal is closed
+//   exit              - starts, and the program ends with code 3
+//   stuck             - never starts a session; the screen shows a dialog
+//   hang              - starts and does nothing more
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+Console.InputEncoding = new UTF8Encoding(false);
+Console.OutputEncoding = new UTF8Encoding(false);
+
+var log = args[0];
+var terminals = new Dictionary<string, JsonObject>();
+if (File.Exists(log + ".leftover"))
+{
+    terminals["t0"] = Terminal("t0", new JsonObject { ["agentswarm.worker"] = File.ReadAllText(log + ".leftover") });
+}
+
+while (Console.ReadLine() is { } line)
+{
+    File.AppendAllText(log, line + "\n");
+    var request = JsonNode.Parse(line)!;
+    var parameters = request["params"]!;
+    var address = (string?)parameters["terminal"];
+    if (address is not null && !terminals.ContainsKey(address))
+    {
+        Answer(request, "error", new JsonObject { ["code"] = -32000, ["message"] = $"no terminal \"{address}\"", ["data"] = new JsonObject { ["kind"] = "not_found" } });
+        continue;
+    }
+
+    switch ((string)request["method"]!)
+    {
+        case "terminal.run":
+            terminals["t1"] = Terminal("t1", parameters["labels"]!.DeepClone());
+            Answer(request, "result", terminals["t1"].DeepClone());
+            RunSession(parameters);
+            break;
+
+        case "terminal.list":
+            Answer(request, "result", new JsonObject { ["terminals"] = new JsonArray([.. terminals.Values.Select(t => t.DeepClone())]) });
+            break;
+
+        case "terminal.get":
+            Answer(request, "result", terminals[address!].DeepClone());
+            break;
+
+        case "terminal.read":
+            Answer(request, "result", new JsonObject { ["text"] = "\n  Do you trust this folder?  \n\n  No, exit\n" });
+            break;
+
+        case "terminal.kill":
+            terminals[address!]["state"] = "finished";
+            Answer(request, "result", terminals[address!].DeepClone());
+            break;
+
+        case "terminal.rm":
+            terminals.Remove(address!);
+            Answer(request, "result", new JsonObject { ["removed"] = address });
+            break;
+    }
+}
+
+void RunSession(JsonNode run)
+{
+    var mode = (string?)run["env"]!["FAKE_HC_MODE"] ?? "success";
+    if (mode == "stuck")
+    {
+        return;
+    }
+
+    var argv = run["argv"]!.AsArray().Select(a => (string)a!).ToList();
+    var settings = JsonNode.Parse(File.ReadAllText(argv[argv.IndexOf("--settings") + 1]))!;
+    Hook(settings, new JsonObject { ["hook_event_name"] = "SessionStart", ["session_id"] = "s-1" });
+    switch (mode)
+    {
+        case "success":
+            Hook(settings, new JsonObject { ["hook_event_name"] = "PreToolUse", ["session_id"] = "s-1", ["tool_name"] = "Write" });
+            Hook(settings, Permission());
+            Hook(settings, new JsonObject { ["hook_event_name"] = "PreToolUse", ["session_id"] = "s-1", ["tool_name"] = "AskUserQuestion" });
+            Hook(settings, Permission());
+            Hook(settings, new JsonObject { ["hook_event_name"] = "Stop", ["session_id"] = "s-1", ["last_assistant_message"] = "Готово." });
+            break;
+
+        case "failure":
+            Hook(settings, new JsonObject { ["hook_event_name"] = "StopFailure", ["session_id"] = "s-1", ["error"] = "authentication_failed", ["last_assistant_message"] = "Not logged in" });
+            break;
+
+        case "closed":
+            terminals.Remove("t1");
+            break;
+
+        case "exit":
+            terminals["t1"]["state"] = "finished";
+            terminals["t1"]["reason"] = "exited";
+            terminals["t1"]["exit_code"] = 3;
+            break;
+    }
+}
+
+static JsonObject Permission() => new()
+{
+    ["hook_event_name"] = "Notification",
+    ["session_id"] = "s-1",
+    ["notification_type"] = "permission_prompt",
+    ["message"] = "Claude needs your permission",
+};
+
+static void Hook(JsonNode settings, JsonObject input)
+{
+    // The command is a quoted program and its arguments.
+    var command = (string)settings["hooks"]![(string)input["hook_event_name"]!]![0]!["hooks"]![0]!["command"]!;
+    var end = command.IndexOf('"', 1);
+    var start = new ProcessStartInfo(command[1..end], command[(end + 1)..])
+    {
+        RedirectStandardInput = true,
+        RedirectStandardOutput = true,
+        UseShellExecute = false,
+        StandardInputEncoding = new UTF8Encoding(false),
+    };
+    using var process = Process.Start(start)!;
+    process.StandardInput.Write(input.ToJsonString());
+    process.StandardInput.Close();
+    process.StandardOutput.ReadToEnd();
+    process.WaitForExit();
+}
+
+static JsonObject Terminal(string address, JsonNode labels) => new()
+{
+    ["address"] = address,
+    ["labels"] = labels,
+    ["state"] = "live",
+    ["exit_code"] = null,
+    ["reason"] = null,
+};
+
+static void Answer(JsonNode request, string kind, JsonNode value) =>
+    Console.WriteLine(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = request["id"]!.DeepClone(), [kind] = value }.ToJsonString(new JsonSerializerOptions()));
