@@ -6,7 +6,7 @@ namespace AgentSwarm.Master.Tasks;
 public sealed record TaskCreationResult(TaskView? Task, IDictionary<string, string[]> Errors);
 
 /// <summary>
-/// Checks a request for a hand-written task against the catalog and queues it; the HTTP API and the MCP tools
+/// Checks a request for a hand-written task against the catalog and queues it, or keeps it as a draft; the HTTP API and the MCP tools
 /// both create tasks here.
 /// </summary>
 public sealed class TaskCreation(TaskStore store, IOptions<MasterOptions> options)
@@ -38,13 +38,21 @@ public sealed class TaskCreation(TaskStore store, IOptions<MasterOptions> option
             errors["title"] = ["Required."];
         }
 
+        if (request.Draft && (request.BaseBranches is { Count: > 0 } || request.Branches is { Count: > 0 }))
+        {
+            errors["draft"] = ["A draft takes its branches when it is queued."];
+        }
+
         if (errors.Count > 0)
         {
             return new TaskCreationResult(null, errors);
         }
 
         var model = string.IsNullOrWhiteSpace(request.Model) ? null : request.Model.Trim();
-        var task = await store.CreateAsync(request.Repository.Trim(), request.Title.Trim(), request.Description ?? "", cancellationToken, target, model);
+        var (repository, title, description) = (request.Repository.Trim(), request.Title.Trim(), request.Description ?? "");
+        var task = request.Draft
+            ? await store.CreateDraftAsync(repository, title, description, request.Members, model, cancellationToken)
+            : await store.CreateAsync(repository, title, description, cancellationToken, target, model);
         return new TaskCreationResult(task, errors);
     }
 }

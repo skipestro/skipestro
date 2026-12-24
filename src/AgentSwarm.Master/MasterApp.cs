@@ -18,15 +18,17 @@ namespace AgentSwarm.Master;
 /// Request body of POST /tasks. A task on a repository of a workspace runs in that workspace, with
 /// the members named here (or its defaults) and, per repository, a base branch other than the catalog's and the name
 /// of its task branch where the branch template should not make it. Without a model it runs on the master's default.
+/// A draft waits for POST /tasks/{id}/queue, needs no description and takes its branches there.
 /// </summary>
 public sealed record CreateTaskRequest(
     string Repository,
     string Title,
-    string Description,
+    string? Description,
     IReadOnlyList<string>? Members = null,
     IReadOnlyDictionary<string, string>? BaseBranches = null,
     string? Model = null,
-    IReadOnlyDictionary<string, string>? Branches = null);
+    IReadOnlyDictionary<string, string>? Branches = null,
+    bool Draft = false);
 
 /// <summary>Optional request body of POST /tasks/{id}/retry: a note the agent gets with the task.</summary>
 public sealed record RetryTaskRequest(string? Message = null);
@@ -80,6 +82,7 @@ public static class MasterApp
         builder.Services.AddSwarmMessaging(options.NodeId, options.DatabasePath, options.NatsUrl, MasterSchema.Migrations);
         builder.Services.AddSingleton<TaskStore>();
         builder.Services.AddSingleton<TaskCreation>();
+        builder.Services.AddSingleton<TaskDrafts>();
         builder.Services.AddSingleton<TaskControl>();
         builder.Services.AddSingleton<TaskQuestions>();
         builder.Services.AddSingleton<TaskDeletion>();
@@ -161,6 +164,16 @@ public static class MasterApp
                     await questions.ListAsync(id, ct)))
                 : Results.NotFound());
 
+        // Queues a draft for an agent, with the spec given or as it stands.
+        tasks.MapPost("/{id}/queue", async (string id, QueueDraftRequest? request, TaskDrafts drafts, TaskStore store, CancellationToken ct) =>
+            await drafts.QueueAsync(id, request, ct) switch
+            {
+                { Outcome: ControlOutcome.Done } => Results.Ok(await store.GetAsync(id, ct)),
+                { Outcome: ControlOutcome.NotFound } => Results.NotFound(),
+                { Outcome: ControlOutcome.Refused, Errors: var errors } => Results.ValidationProblem(errors),
+                _ => Results.Conflict(new { error = "The task is no draft." }),
+            });
+
         // Answers the open questions of a task waiting for answers, which carries it on.
         tasks.MapPost("/{id}/answers", async (string id, AnswerTaskRequest request, TaskQuestions questions, TaskStore store, CancellationToken ct) =>
             await questions.AnswerAsync(id, request.Answers ?? [], ct) switch
@@ -185,7 +198,7 @@ public static class MasterApp
         {
             ControlOutcome.Done => Results.NoContent(),
             ControlOutcome.NotFound => Results.NotFound(),
-            _ => Results.Conflict(new { error = "Only a task that is done, failed or cancelled can be deleted." }),
+            _ => Results.Conflict(new { error = TaskDeletion.WrongState }),
         });
 
         MapControl(tasks, "stop", (control, id, ct) => control.StopAsync(id, ct));

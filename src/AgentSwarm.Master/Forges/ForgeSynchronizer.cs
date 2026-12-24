@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 namespace AgentSwarm.Master.Forges;
 
 /// <summary>
-/// Keeps tasks and forges in step: imports issues assigned to the master's forge user as tasks,
+/// Keeps tasks and forges in step: imports issues assigned to the master's forge user as tasks and free ones as drafts,
 /// reports on them by comments, opens pull requests for pushed branches and acts on their reviews
 /// and merges. A task's state lives in the master's database only.
 /// </summary>
@@ -22,6 +22,7 @@ public sealed class ForgeSynchronizer(
     SqliteDatabase database,
     IForgeRegistry forges,
     TaskControl control,
+    TaskDrafts drafts,
     IOptions<MasterOptions> options,
     TimeProvider timeProvider,
     ILogger<ForgeSynchronizer> logger)
@@ -49,19 +50,51 @@ public sealed class ForgeSynchronizer(
     /// <summary>
     /// Creates a task for each assigned issue that has none yet, and cancels the task of an issue that was
     /// closed or taken off the master's user. An issue whose task ended stays with it: a failed or cancelled
-    /// task is started again from the master, not from the issue.
+    /// task is started again from the master, not from the issue. An issue nobody is assigned to is kept as a draft,
+    /// which is queued once the issue is the master's and dropped once it is a person's or closed.
     /// </summary>
     public async Task ImportIssuesAsync(CancellationToken cancellationToken)
     {
         foreach (var repository in forges.Repositories)
         {
-            var assigned = await repository.Issues.FetchAssignedAsync(repository.Project, cancellationToken);
-            foreach (var issue in assigned)
+            var open = await repository.Issues.FetchOpenAsync(repository.Project, cancellationToken);
+            foreach (var issue in open)
             {
-                await ImportAsync(repository.Name, issue, cancellationToken);
+                switch (issue.Assignee)
+                {
+                    case IssueAssignee.Master:
+                        await ImportAsync(repository.Name, issue, cancellationToken);
+                        break;
+                    case IssueAssignee.Nobody:
+                        await TrackAsync(repository.Name, issue, cancellationToken);
+                        break;
+                }
             }
 
-            await FollowIssuesAsync(repository, assigned.Select(i => i.Number).ToHashSet(), cancellationToken);
+            await FollowDraftsAsync(repository, IssuesOf(open, IssueAssignee.Nobody), cancellationToken);
+            await FollowIssuesAsync(repository, IssuesOf(open, IssueAssignee.Master), cancellationToken);
+        }
+    }
+
+    private static HashSet<long> IssuesOf(IReadOnlyList<SourceIssue> issues, IssueAssignee assignee) =>
+        issues.Where(i => i.Assignee == assignee).Select(i => i.Number).ToHashSet();
+
+    private Task TrackAsync(string repository, SourceIssue issue, CancellationToken cancellationToken) =>
+        drafts.TrackIssueAsync(repository, issue, ModelOf(issue), MembersOf(repository, issue), cancellationToken);
+
+    /// <summary>
+    /// Drops the drafts of issues that are missing from <paramref name="free"/>, each asked for on its own as in
+    /// <see cref="FollowIssuesAsync"/>.
+    /// </summary>
+    private async Task FollowDraftsAsync(ForgeRepository repository, HashSet<long> free, CancellationToken cancellationToken)
+    {
+        foreach (var number in (await drafts.IssuesAsync(repository.Name, cancellationToken)).Where(n => !free.Contains(n)))
+        {
+            if (await repository.Issues.GetIssueAsync(repository.Project, number, cancellationToken)
+                is null or { Open: false } or { Assignee: IssueAssignee.SomeoneElse })
+            {
+                await drafts.DropIssueAsync(repository.Name, number, cancellationToken);
+            }
         }
     }
 
@@ -78,9 +111,9 @@ public sealed class ForgeSynchronizer(
             tasks = (await connection.QueryAsync<(string, long)>(
                 """
                 SELECT id, issue_number FROM tasks
-                WHERE repository = @name AND issue_number IS NOT NULL AND status NOT IN @ended
+                WHERE repository = @name AND issue_number IS NOT NULL AND status NOT IN @passedOver
                 """,
-                new { name = repository.Name, ended = Ended })).ToList();
+                new { name = repository.Name, passedOver = (string[])[.. Ended, SwarmTaskStatus.Draft] })).ToList();
         }
 
         foreach (var (taskId, number) in tasks.Where(t => !assigned.Contains(t.IssueNumber)))
@@ -89,7 +122,7 @@ public sealed class ForgeSynchronizer(
             {
                 null => "The issue was deleted.",
                 { Open: false } => "The issue was closed.",
-                { Assigned: false } => "The issue is no longer assigned to AgentSwarm.",
+                { Assignee: not IssueAssignee.Master } => "The issue is no longer assigned to AgentSwarm.",
                 _ => null,
             };
             if (reason is null)
@@ -124,8 +157,9 @@ public sealed class ForgeSynchronizer(
                             WHERE q.task_id = t.id AND q.round = (SELECT MAX(round) FROM task_questions WHERE task_id = t.id)
                             ORDER BY q.position)) AS Questions
                 FROM tasks t
-                WHERE t.issue_number IS NOT NULL
-                """)).ToList();
+                WHERE t.issue_number IS NOT NULL AND t.status <> @draft
+                """,
+                new { draft = SwarmTaskStatus.Draft })).ToList();
         }
 
         foreach (var row in rows)
@@ -385,6 +419,18 @@ public sealed class ForgeSynchronizer(
 
     private async Task ImportAsync(string repository, SourceIssue issue, CancellationToken cancellationToken)
     {
+        if (await drafts.FindForIssueAsync(repository, issue.Number, cancellationToken) is { } draft)
+        {
+            await TrackAsync(repository, issue, cancellationToken);
+            var result = await drafts.QueueAsync(draft, null, cancellationToken);
+            if (result.Outcome == ControlOutcome.Refused)
+            {
+                logger.LogWarning("The draft of issue {Url} is not queued: {Errors}", issue.Url, string.Join(" ", result.Errors.SelectMany(e => e.Value)));
+            }
+
+            return;
+        }
+
         var now = Now();
         await using var connection = await database.OpenAsync(cancellationToken);
         var (target, errors) = TaskTargets.Resolve(options.Value, repository, MembersOf(repository, issue));
@@ -410,7 +456,7 @@ public sealed class ForgeSynchronizer(
                     repository,
                     workspace = target.Workspace,
                     issue.Title,
-                    description = $"{issue.Body.Trim()}\n\nIssue: {issue.Url}".Trim(),
+                    description = TaskDrafts.DescriptionOf(issue.Body, issue.Url),
                     queued = SwarmTaskStatus.Queued,
                     model = ModelOf(issue),
                     issue.Number,

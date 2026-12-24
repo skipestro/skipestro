@@ -9,6 +9,14 @@ a workspace's root with members, defaults and test dependencies) into `task_repo
 branch ([branch-names.md](branch-names.md)). `CatalogValidator` stops the master from starting with a catalog whose
 workspaces point at nothing.
 
+## Drafts
+
+A `Draft` is a task no worker gets: written by hand (`POST /tasks` with `draft`) or following a free issue
+([forge.md](forge.md)). `TaskDrafts.QueueAsync` (`POST /tasks/{id}/queue`, MCP `queue_draft`, a button on the task page)
+turns the same task into a queued one, with the spec given then. `task_repositories` is filled only at that moment,
+so that a draft reserves no branch name and its branch is named after the final title; the members it asks for wait in
+`tasks.draft_members`.
+
 ## Scheduling
 
 `Scheduler` (on a timer) picks a registered, online worker that serves every one of those repositories, runs no

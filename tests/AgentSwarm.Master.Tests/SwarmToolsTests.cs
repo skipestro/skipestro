@@ -23,6 +23,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
     private InboxProcessor _inbox = null!;
     private WorkerEventApplier _events = null!;
     private SwarmTools _tools = null!;
+    private TaskDrafts _drafts = null!;
 
     public async ValueTask InitializeAsync()
     {
@@ -39,9 +40,11 @@ public sealed class SwarmToolsTests : IAsyncLifetime
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(outbox, new UsagePricing(options), TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
         var control = new TaskControl(_db.Database, outbox, TimeProvider.System);
+        _drafts = new TaskDrafts(_db.Database, new FakeForges([]), options, TimeProvider.System);
         _tools = new SwarmTools(
             _store,
             new TaskCreation(_store, options),
+            _drafts,
             control,
             new TaskQuestions(_db.Database, outbox, TimeProvider.System),
             new TaskDeletion(_db.Database, outbox),
@@ -50,7 +53,11 @@ public sealed class SwarmToolsTests : IAsyncLifetime
             options);
     }
 
-    public async ValueTask DisposeAsync() => await _db.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        _drafts.Dispose();
+        await _db.DisposeAsync();
+    }
 
     [Fact]
     public async Task Create_task_queues_it_or_names_what_is_wrong()
@@ -63,6 +70,41 @@ public sealed class SwarmToolsTests : IAsyncLifetime
 
         Assert.Equal(("app", "Fix", "Do it.", "haiku", SwarmTaskStatus.Queued), (task.Repository, task.Title, task.Description, task.Model, task.Status));
         Assert.Equal(task.Id, Assert.Single(await _store.ListAsync(Ct)).Id);
+    }
+
+    [Fact]
+    public async Task Draft_waits_until_it_is_queued_with_its_spec()
+    {
+        var creation = new TaskCreation(_store, Options.Create(new MasterOptions { Repositories = { ["app"] = new CatalogRepository { Url = "x" } } }));
+        var early = await creation.CreateAsync(new CreateTaskRequest("app", "Fix", null, Branches: new Dictionary<string, string> { ["app"] = "agent/fix" }, Draft: true), Ct);
+        Assert.Equal(["draft"], early.Errors.Keys);
+        var draft = (await creation.CreateAsync(new CreateTaskRequest("app", "Fix", null, Draft: true), Ct)).Task!;
+
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
+        await _scheduler.AssignQueuedAsync(Ct);
+        Assert.Equal((SwarmTaskStatus.Draft, "", null), ((await _store.GetAsync(draft.Id, Ct))!.Status, draft.Description, draft.WorkerId));
+        Assert.Empty(await _tools.ListTasksAsync(cancellationToken: Ct));
+        Assert.Equal([draft.Id], (await _tools.ListTasksAsync("drafts", Ct)).Select(t => t.Id));
+
+        var refused = await Assert.ThrowsAsync<McpException>(() => _tools.QueueDraftAsync(draft.Id, "Do it.", branches: new Dictionary<string, string> { ["nope"] = "x" }, cancellationToken: Ct));
+        Assert.StartsWith("repository: 'nope'", refused.Message, StringComparison.Ordinal);
+        var queued = await _tools.QueueDraftAsync(draft.Id, "Do it.", "Fix the app", model: "haiku", branches: new Dictionary<string, string> { ["app"] = "agent/fix" }, cancellationToken: Ct);
+
+        Assert.Equal((draft.Id, "Fix the app", "Do it.", "haiku", SwarmTaskStatus.Queued), (queued.Id, queued.Title, queued.Description, queued.Model, queued.Status));
+        Assert.Equal("agent/fix", Assert.Single(await _store.GetRepositoriesAsync(draft.Id, Ct)).Branch);
+        Assert.Equal("The task is no draft.", (await Assert.ThrowsAsync<McpException>(() => _tools.QueueDraftAsync(draft.Id, "Again.", cancellationToken: Ct))).Message);
+        await _scheduler.AssignQueuedAsync(Ct);
+        Assert.Equal(SwarmTaskStatus.Assigned, (await _store.GetAsync(draft.Id, Ct))!.Status);
+    }
+
+    [Fact]
+    public async Task Draft_without_an_issue_can_be_deleted()
+    {
+        var draft = await _store.CreateDraftAsync("app", "Idea", "", null, null, Ct);
+
+        Assert.Null(await _tools.ControlTaskAsync(draft.Id, "delete", cancellationToken: Ct));
+
+        Assert.Empty(await _store.ListAsync(Ct));
     }
 
     [Fact]
@@ -96,7 +138,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
         Assert.Equal([cancelled.Id], (await _tools.ListTasksAsync("finished", Ct)).Select(t => t.Id));
         Assert.Equal(2, (await _tools.ListTasksAsync("all", Ct)).Count);
         var error = await Assert.ThrowsAsync<McpException>(() => _tools.ListTasksAsync("later", Ct));
-        Assert.Contains("open, review, finished, all", error.Message, StringComparison.Ordinal);
+        Assert.Contains("open, drafts, review, finished, all", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

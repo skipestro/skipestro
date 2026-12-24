@@ -52,6 +52,7 @@ public sealed class FormatTests
         Assert.Same(TaskFilter.Open, TaskFilter.Find("nonsense"));
         Assert.Same(TaskFilter.Finished, TaskFilter.Find("finished"));
         Assert.True(TaskFilter.Open.Matches(SwarmTaskStatus.InReview));
+        Assert.False(TaskFilter.Open.Matches(SwarmTaskStatus.Draft));
         Assert.False(TaskFilter.Open.Matches(SwarmTaskStatus.Failed));
         Assert.True(TaskFilter.All.Matches(SwarmTaskStatus.Failed));
     }

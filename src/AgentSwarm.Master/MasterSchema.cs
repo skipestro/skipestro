@@ -259,5 +259,12 @@ internal static class MasterSchema
             -- Grows each time the scheduler gives the task to a worker; events of an older assignment are ignored.
             ALTER TABLE tasks ADD COLUMN assignment INTEGER NOT NULL DEFAULT 0;
             """),
+        new(
+            29,
+            "drafts",
+            """
+            -- The workspace members a draft names, as JSON, until it is queued and task_repositories has them.
+            ALTER TABLE tasks ADD COLUMN draft_members TEXT;
+            """),
     ];
 }

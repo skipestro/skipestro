@@ -9,16 +9,20 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Only_open_issues_assigned_to_the_bot_are_fetched_with_their_labels()
+    public async Task Open_issues_are_fetched_with_their_labels_and_whether_the_bot_has_them()
     {
         var project = await fixture.RepositoryAsync();
         var member = await fixture.Server.CreateLabelAsync(project, "repo:api");
         var number = await fixture.Server.CreateIssueAsync(project, "Add a file", "Please.", "bot", member);
-        await fixture.Server.CreateIssueAsync(project, "Not for agents", "", null);
+        var free = await fixture.Server.CreateIssueAsync(project, "Not for agents yet", "", null);
+        await fixture.Server.CreateIssueAsync(project, "A person's", "", "root");
 
-        var issues = await fixture.Adapter.FetchAssignedAsync(project, Ct);
+        var issues = await fixture.Adapter.FetchOpenAsync(project, Ct);
 
-        var issue = Assert.Single(issues);
+        Assert.Equal([IssueAssignee.SomeoneElse, IssueAssignee.Nobody, IssueAssignee.Master], issues.OrderByDescending(i => i.Number).Select(i => i.Assignee));
+        await fixture.Adapter.AssignAsync(project, free, Ct);
+        Assert.Equal(new IssueStatus(true, IssueAssignee.Master), await fixture.Adapter.GetIssueAsync(project, free, Ct));
+        var issue = issues.Single(i => i.Assignee == IssueAssignee.Master);
         Assert.Equal(number, issue.Number);
         Assert.Equal("Add a file", issue.Title);
         Assert.Equal("Please.", issue.Body);
@@ -46,7 +50,7 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
         await fixture.Adapter.CloseIssueAsync(project, number, Ct);
 
         Assert.Equal(["Taken."], await fixture.Server.CommentsAsync(project, number));
-        Assert.Empty(await fixture.Adapter.FetchAssignedAsync(project, Ct));
+        Assert.Empty(await fixture.Adapter.FetchOpenAsync(project, Ct));
     }
 
     [Fact]
@@ -55,11 +59,11 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
         var project = await fixture.RepositoryAsync();
         var number = await fixture.Server.CreateIssueAsync(project, "Fix", "", "bot");
 
-        Assert.Equal(new IssueStatus(true, true), await fixture.Adapter.GetIssueAsync(project, number, Ct));
+        Assert.Equal(new IssueStatus(true, IssueAssignee.Master), await fixture.Adapter.GetIssueAsync(project, number, Ct));
         await fixture.Server.UnassignIssueAsync(project, number);
-        Assert.Equal(new IssueStatus(true, false), await fixture.Adapter.GetIssueAsync(project, number, Ct));
+        Assert.Equal(new IssueStatus(true, IssueAssignee.Nobody), await fixture.Adapter.GetIssueAsync(project, number, Ct));
         await fixture.Adapter.CloseIssueAsync(project, number, Ct);
-        Assert.Equal(new IssueStatus(false, false), await fixture.Adapter.GetIssueAsync(project, number, Ct));
+        Assert.Equal(new IssueStatus(false, IssueAssignee.Nobody), await fixture.Adapter.GetIssueAsync(project, number, Ct));
         Assert.Null(await fixture.Adapter.GetIssueAsync(project, number + 1000, Ct));
     }
 

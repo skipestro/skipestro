@@ -11,9 +11,15 @@ Open issues assigned to the master's forge user (the owner of its token) are imp
 `repo:<member>` labels pick a workspace task's members, a `model:<name>` label the model it runs on, else
 `Master:WorkspaceModel` for a root task with members or `Master:DefaultModel`, carried by `AssignTask`.
 
-The same round ends the task of an issue missing from that list, unless the task is `Done` or `Cancelled`: closed,
-deleted or taken off the master's user, it is `Cancelled` with that reason (see below). Each missing issue is asked
-for on its own (`ITaskSource.GetIssueAsync`), so a list the forge got wrong cancels nothing, and the task's pull
+An open issue nobody is assigned to is kept as a draft ([tasks.md](tasks.md)) and rewritten as the issue changes, without
+comments on the issue. The assignee says who works on it: the master's user makes the draft a queued task, a person
+makes it go, as closing the issue does. Queuing a draft from the master assigns the issue to the master's user; that and
+the import go through one gate in `TaskDrafts`, or the import could queue the draft as it stands before the spec is
+stored. Such a draft cannot be deleted, since the next round would bring it back.
+
+The same round ends the task of an issue that is no longer open and assigned to the master's user, unless the task is
+`Done` or `Cancelled`: closed, deleted or taken off the master's user, it is `Cancelled` with that reason (see below).
+Each missing issue is asked for on its own (`ITaskSource.GetIssueAsync`), so a list the forge got wrong cancels nothing, and the task's pull
 requests are checked first, since merging one with `Closes #N` closes the issue too and the task must end `Done`.
 A retried task whose issue is still closed or unassigned is cancelled again on the next round; the task of an
 issue assigned again is imported anew only once the old one is deleted.

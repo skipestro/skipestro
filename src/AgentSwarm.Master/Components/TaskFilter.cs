@@ -5,7 +5,7 @@ namespace AgentSwarm.Master.Components;
 /// <summary>The groups of tasks the task list shows, by what a person does with them.</summary>
 internal sealed record TaskFilter(string Key, string Title, IReadOnlyList<string>? Statuses)
 {
-    /// <summary>Every task not finished yet, those waiting for a review included: what the list shows first.</summary>
+    /// <summary>Every task given to an agent and not finished yet, those waiting for a review included: what the list shows first.</summary>
     public static readonly TaskFilter Open = new(
         "open",
         "Open",
@@ -13,6 +13,8 @@ internal sealed record TaskFilter(string Key, string Title, IReadOnlyList<string
             SwarmTaskStatus.Queued, SwarmTaskStatus.Assigned, SwarmTaskStatus.Running, SwarmTaskStatus.Stopped,
             SwarmTaskStatus.AwaitingAnswer, SwarmTaskStatus.InReview,
         ]);
+
+    public static readonly TaskFilter Drafts = new("drafts", "Drafts", [SwarmTaskStatus.Draft]);
 
     public static readonly TaskFilter Review = new("review", "In review", [SwarmTaskStatus.InReview]);
 
@@ -23,7 +25,7 @@ internal sealed record TaskFilter(string Key, string Title, IReadOnlyList<string
 
     public static readonly TaskFilter All = new("all", "All", null);
 
-    public static IReadOnlyList<TaskFilter> Each { get; } = [Open, Review, Finished, All];
+    public static IReadOnlyList<TaskFilter> Each { get; } = [Open, Drafts, Review, Finished, All];
 
     /// <summary>The filter with this key; the open tasks for none or an unknown one.</summary>
     public static TaskFilter Find(string? key) => Each.FirstOrDefault(f => f.Key == key) ?? Open;

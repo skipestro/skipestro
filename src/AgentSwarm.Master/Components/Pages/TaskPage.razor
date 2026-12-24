@@ -4,6 +4,7 @@
 @inject TaskControl Control
 @inject TaskReview Review
 @inject TaskDeletion Deletion
+@inject TaskDrafts Drafts
 @inject TaskQuestions Questions
 @inject IDialogService Dialogs
 @inject NavigationManager Navigation
@@ -38,6 +39,13 @@ else
     <div class="task-actions">
         @switch (_task.Status)
         {
+            case SwarmTaskStatus.Draft when !_deciding:
+                <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size20.Play())" OnClick="QueueDraftAsync">Queue as it is</FluentButton>
+                @if (_task.IssueUrl is null)
+                {
+                    <FluentButton IconStart="@(new Icons.Regular.Size20.Delete())" OnClick="DeleteAsync">Delete</FluentButton>
+                }
+                break;
             case SwarmTaskStatus.Queued or SwarmTaskStatus.Assigned or SwarmTaskStatus.Running:
                 <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size20.Stop())" OnClick="StopAsync">Stop</FluentButton>
                 break;
@@ -53,7 +61,7 @@ else
                 <FluentButton IconStart="@(new Icons.Regular.Size20.ArrowUndo())" OnClick="RequeueAsync">Back to the queue</FluentButton>
                 <FluentButton IconStart="@(new Icons.Regular.Size20.Dismiss())" OnClick="CancelAsync">Cancel</FluentButton>
                 break;
-            case SwarmTaskStatus.InReview when _deciding:
+            case SwarmTaskStatus.InReview or SwarmTaskStatus.Draft when _deciding:
                 <FluentSpinner Size="SpinnerSize.Tiny" /><span class="muted">Asking the forge…</span>
                 break;
             case SwarmTaskStatus.InReview:
@@ -76,7 +84,7 @@ else
         <FluentMessageBar Intent="MessageBarIntent.Error" Layout="MessageBarLayout.MultiLine" AllowDismiss="false" Class="task-error">@_task.Error</FluentMessageBar>
     }
 
-    @if (_refusal is not null && _task.Status == SwarmTaskStatus.InReview)
+    @if (_refusal is not null && _task.Status is SwarmTaskStatus.InReview or SwarmTaskStatus.Draft)
     {
         <FluentMessageBar Intent="MessageBarIntent.Warning" Layout="MessageBarLayout.MultiLine" AllowDismiss="false" Class="task-error">@_refusal</FluentMessageBar>
     }
@@ -84,6 +92,11 @@ else
     @if (_task.Status == SwarmTaskStatus.AwaitingAnswer && _questions.Any(q => q.IsOpen))
     {
         <QuestionForm TaskId="@Id" Open="@_questions.Where(q => q.IsOpen).ToList()" Answered="@(() => LoadAsync(CancellationToken.None))" />
+    }
+
+    @if (_task.Status == SwarmTaskStatus.Draft)
+    {
+        <div class="task-draft">@(_task.Description.Length > 0 ? _task.Description : "This draft says nothing yet beyond its title.")</div>
     }
 
     <div class="task-body">
@@ -258,7 +271,24 @@ else
             "Not yet");
         if (!answer.Cancelled)
         {
-            await DecideAsync(Review.AcceptAsync(Id, CancellationToken.None));
+            await DecideAsync(async () => (await Review.AcceptAsync(Id, CancellationToken.None)).Error);
+        }
+    }
+
+    private async Task QueueDraftAsync()
+    {
+        var answer = await Dialogs.ShowConfirmationAsync(
+            "An agent takes the task with this text as it stands" + (_task?.IssueUrl is null ? "." : ", and its issue is assigned to AgentSwarm."),
+            "Queue the draft?",
+            "Queue it",
+            "Not yet");
+        if (!answer.Cancelled)
+        {
+            await DecideAsync(async () =>
+            {
+                var result = await Drafts.QueueAsync(Id, null, CancellationToken.None);
+                return result.Outcome == ControlOutcome.Refused ? string.Join(" ", result.Errors.SelectMany(e => e.Value)) : null;
+            });
         }
     }
 
@@ -272,17 +302,19 @@ else
     private async Task SendRemarksAsync()
     {
         await _remarksDialog!.HideAsync();
-        await DecideAsync(_declining ? Review.DeclineAsync(Id, _remarks, CancellationToken.None) : Review.SendBackAsync(Id, _remarks, CancellationToken.None));
+        await DecideAsync(async () => (_declining
+            ? await Review.DeclineAsync(Id, _remarks, CancellationToken.None)
+            : await Review.SendBackAsync(Id, _remarks, CancellationToken.None)).Error);
     }
 
     /// <summary>Waits for a decision, which may take the forge some seconds, and shows why it was refused, if it was.</summary>
-    private async Task DecideAsync(Task<ReviewDecision> decision)
+    private async Task DecideAsync(Func<Task<string?>> decide)
     {
         (_deciding, _refusal) = (true, null);
         StateHasChanged();
         try
         {
-            _refusal = (await decision).Error;
+            _refusal = await decide();
         }
         finally
         {

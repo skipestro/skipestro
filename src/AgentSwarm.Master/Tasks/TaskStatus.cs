@@ -3,6 +3,8 @@ namespace AgentSwarm.Master.Tasks;
 /// <summary>States of a task on the master.</summary>
 public static class SwarmTaskStatus
 {
+    /// <summary>Not ready for an agent yet; a person or an orchestrating agent queues it once it says what to do.</summary>
+    public const string Draft = "Draft";
     public const string Queued = "Queued";
     public const string Assigned = "Assigned";
     public const string Running = "Running";
@@ -28,7 +30,7 @@ public static class SwarmTaskStatus
     public const string AwaitingAnswer = "AwaitingAnswer";
 
     /// <summary>Every state.</summary>
-    public static readonly IReadOnlyList<string> All = [Queued, Assigned, Running, Stopped, AwaitingAnswer, InReview, Done, Failed, Cancelled];
+    public static readonly IReadOnlyList<string> All = [Draft, Queued, Assigned, Running, Stopped, AwaitingAnswer, InReview, Done, Failed, Cancelled];
 
     /// <summary>States in which a task occupies its worker, which runs one task at a time.</summary>
     public static readonly IReadOnlyList<string> OccupyingWorker = [Assigned, Running];

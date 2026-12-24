@@ -32,6 +32,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
     private WorkerEventApplier _events = null!;
     private ForgeSynchronizer _sync = null!;
     private TaskReview _review = null!;
+    private TaskDrafts _drafts = null!;
 
     private InMemoryForge _forge => _forges["app"];
 
@@ -63,23 +64,29 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         _events = new WorkerEventApplier(outbox, new UsagePricing(options), TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
         var control = new TaskControl(_db.Database, outbox, TimeProvider.System);
         _review = new TaskReview(_db.Database, forges, control, NullLogger<TaskReview>.Instance);
+        _drafts = new TaskDrafts(_db.Database, forges, options, TimeProvider.System);
         _sync = new ForgeSynchronizer(
             _db.Database,
             forges,
             control,
+            _drafts,
             options,
             TimeProvider.System,
             NullLogger<ForgeSynchronizer>.Instance);
         await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
     }
 
-    public async ValueTask DisposeAsync() => await _db.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        _drafts.Dispose();
+        await _db.DisposeAsync();
+    }
 
     [Fact]
     public async Task Assigned_issue_becomes_one_task_and_is_told_so_once()
     {
         _forge.Issues.Add(new FakeIssue(7, "Add a file", "Please.", ["bug"]));
-        _forge.Issues.Add(new FakeIssue(8, "Not ours", "", [], assigned: false));
+        _forge.Issues.Add(new FakeIssue(8, "Not ours", "", [], IssueAssignee.SomeoneElse));
 
         await _sync.ImportIssuesAsync(Ct);
         await _sync.SyncIssuesAsync(Ct);
@@ -91,6 +98,68 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         Assert.Equal("Please.\n\nIssue: https://forge/team/app/issues/7", task.Description);
         Assert.Equal($"Taken by AgentSwarm as task `{task.Id}`.", Assert.Single(_forge.Issues[0].Comments));
         Assert.Empty(_forge.Issues[1].Comments);
+    }
+
+    [Fact]
+    public async Task Free_issue_is_a_draft_that_follows_it_and_is_queued_once_assigned()
+    {
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "Please.", ["model:haiku"], IssueAssignee.Nobody));
+        await _sync.ImportIssuesAsync(Ct);
+        _forge.Issues[0].Title = "Add two files";
+        await _sync.ImportIssuesAsync(Ct);
+        await _sync.SyncIssuesAsync(Ct);
+        await _scheduler.AssignQueuedAsync(Ct);
+
+        var draft = Assert.Single(await _tasks.ListAsync(Ct));
+        Assert.Equal((SwarmTaskStatus.Draft, "Add two files", "haiku"), (draft.Status, draft.Title, draft.Model));
+        Assert.Empty(_forge.Issues[0].Comments);
+
+        _forge.Issues[0].Assignee = IssueAssignee.Master;
+        await _sync.ImportIssuesAsync(Ct);
+        await _sync.ImportIssuesAsync(Ct);
+        await _sync.SyncIssuesAsync(Ct);
+
+        var task = Assert.Single(await _tasks.ListAsync(Ct));
+        Assert.Equal((draft.Id, SwarmTaskStatus.Queued, "Please.\n\nIssue: https://forge/team/app/issues/7"), (task.Id, task.Status, task.Description));
+        Assert.Equal($"Taken by AgentSwarm as task `{task.Id}`.", Assert.Single(_forge.Issues[0].Comments));
+    }
+
+    [Fact]
+    public async Task Queuing_the_draft_of_an_issue_takes_the_issue_and_keeps_the_spec()
+    {
+        _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "Totals.", ["repo:api"], IssueAssignee.Nobody));
+        await _sync.ImportIssuesAsync(Ct);
+        var draft = Assert.Single(await _tasks.ListAsync(Ct));
+
+        var result = await _drafts.QueueAsync(draft.Id, new QueueDraftRequest(Description: "The spec."), Ct);
+        await _sync.ImportIssuesAsync(Ct);
+
+        Assert.Equal(ControlOutcome.Done, result.Outcome);
+        Assert.Equal(IssueAssignee.Master, _forges["shop"].Issues[0].Assignee);
+        var task = Assert.Single(await _tasks.ListAsync(Ct));
+        Assert.Equal((SwarmTaskStatus.Queued, "shop", "The spec.\n\nIssue: https://forge/team/shop/issues/3"), (task.Status, task.Workspace, task.Description));
+        Assert.Equal(["shop", "api"], (await _tasks.GetRepositoriesAsync(task.Id, Ct)).Select(r => r.Repository));
+    }
+
+    [Fact]
+    public async Task Draft_goes_when_its_issue_is_closed_or_taken_by_a_person_but_not_when_the_list_is_wrong()
+    {
+        _forge.Issues.Add(new FakeIssue(7, "One", "", [], IssueAssignee.Nobody));
+        _forge.Issues.Add(new FakeIssue(8, "Two", "", [], IssueAssignee.Nobody));
+        await _sync.ImportIssuesAsync(Ct);
+        _forge.ListsNothing = true;
+        await _sync.ImportIssuesAsync(Ct);
+        var drafts = await _tasks.ListAsync(Ct);
+        Assert.Equal(2, drafts.Count);
+
+        _forge.ListsNothing = false;
+        _forge.Issues[0].Closed = true;
+        _forge.Issues[1].Assignee = IssueAssignee.SomeoneElse;
+        var taken = await _drafts.QueueAsync(drafts.Single(d => d.Title == "Two").Id, null, Ct);
+        await _sync.ImportIssuesAsync(Ct);
+
+        Assert.Equal("Its issue is assigned to someone else.", Assert.Single(taken.Errors["issue"]));
+        Assert.Empty(await _tasks.ListAsync(Ct));
     }
 
     [Fact]
@@ -352,7 +421,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
     {
         var task = await AssignedFromIssueAsync();
         await ExecuteAsync("UPDATE tasks SET status = 'Running' WHERE id = @id", new { id = task.Id });
-        _forge.Issues[0].IsAssigned = false;
+        _forge.Issues[0].Assignee = IssueAssignee.Nobody;
 
         await _sync.ImportIssuesAsync(Ct);
         await _sync.ImportIssuesAsync(Ct);
@@ -679,13 +748,13 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         return rows.Select(r => (r.Subject, ProtocolJson.Deserialize<Envelope>(r.Body))).Where(r => r.Item2.Type == type).ToList();
     }
 
-    private sealed class FakeIssue(long number, string title, string body, List<string> labels, bool assigned = true)
+    private sealed class FakeIssue(long number, string title, string body, List<string> labels, IssueAssignee assignee = IssueAssignee.Master)
     {
         public long Number { get; } = number;
-        public string Title { get; } = title;
+        public string Title { get; set; } = title;
         public string Body { get; } = body;
         public List<string> Labels { get; } = labels;
-        public bool IsAssigned { get; set; } = assigned;
+        public IssueAssignee Assignee { get; set; } = assignee;
         public List<string> Comments { get; } = [];
         public bool Closed { get; set; }
     }
@@ -712,17 +781,23 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         public string Project { get; } = project;
         public List<FakeIssue> Issues { get; } = [];
         public List<FakePull> Pulls { get; } = [];
-        public Task<IReadOnlyList<SourceIssue>> FetchAssignedAsync(string project, CancellationToken cancellationToken) =>
+        public Task<IReadOnlyList<SourceIssue>> FetchOpenAsync(string project, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<SourceIssue>>(Issues
-                .Where(i => i.IsAssigned && !i.Closed && !ListsNothing)
-                .Select(i => new SourceIssue(i.Number, i.Title, i.Body, $"https://forge/{project}/issues/{i.Number}", [.. i.Labels]))
+                .Where(i => !i.Closed && !ListsNothing)
+                .Select(i => new SourceIssue(i.Number, i.Title, i.Body, $"https://forge/{project}/issues/{i.Number}", i.Assignee, [.. i.Labels]))
                 .ToList());
 
-        /// <summary>Set to make the list of assigned issues come back empty, as a forge might by mistake.</summary>
+        /// <summary>Set to make the list of open issues come back empty, as a forge might by mistake.</summary>
         public bool ListsNothing { get; set; }
 
         public Task<IssueStatus?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken) =>
-            Task.FromResult(Issues.FirstOrDefault(i => i.Number == issue) is { } found ? new IssueStatus(!found.Closed, found.IsAssigned) : null);
+            Task.FromResult(Issues.FirstOrDefault(i => i.Number == issue) is { } found ? new IssueStatus(!found.Closed, found.Assignee) : null);
+
+        public Task AssignAsync(string project, long issue, CancellationToken cancellationToken)
+        {
+            Issues.Single(i => i.Number == issue).Assignee = IssueAssignee.Master;
+            return Task.CompletedTask;
+        }
 
         public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken)
         {

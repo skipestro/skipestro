@@ -102,6 +102,7 @@ internal static class Format
         "ToolUse" => "Tools",
         "SessionStarted" => "Session started",
         TaskEvents.ReviewRequested => "Review requested",
+        TaskEvents.DraftQueued => "Draft queued",
         _ => kind,
     };
 

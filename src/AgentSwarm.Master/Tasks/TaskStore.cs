@@ -85,6 +85,36 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         return (await GetAsync(id, cancellationToken))!;
     }
 
+    /// <summary>Keeps a task as a draft on <paramref name="repository"/> until it is queued (<see cref="TaskDrafts"/>).</summary>
+    public async Task<TaskView> CreateDraftAsync(
+        string repository,
+        string title,
+        string description,
+        IReadOnlyList<string>? members,
+        string? model,
+        CancellationToken cancellationToken)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        await using var connection = await database.OpenAsync(cancellationToken);
+        await connection.ExecuteAsync(
+            """
+            INSERT INTO tasks (id, repository, title, description, status, model, draft_members, created_at, updated_at)
+            VALUES (@id, @repository, @title, @description, @status, @model, @members, @now, @now)
+            """,
+            new
+            {
+                id,
+                repository,
+                title,
+                description,
+                status = SwarmTaskStatus.Draft,
+                model,
+                members = TaskDrafts.MembersJson(members),
+                now = timeProvider.GetUtcNow().ToString("O"),
+            });
+        return (await GetAsync(id, cancellationToken))!;
+    }
+
     // Heads a person's note on a retry in the new session's prompt.
     internal const string RetryNote =
         "A person started this task again. Work pushed by earlier attempts, if any, is on the task branches. Their note:\n\n";

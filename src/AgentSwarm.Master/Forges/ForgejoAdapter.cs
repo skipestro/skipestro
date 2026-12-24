@@ -34,16 +34,16 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }
 
-    public async Task<IReadOnlyList<SourceIssue>> FetchAssignedAsync(string project, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SourceIssue>> FetchOpenAsync(string project, CancellationToken cancellationToken)
     {
-        var login = Uri.EscapeDataString(await LoginAsync(cancellationToken));
+        var login = await LoginAsync(cancellationToken);
         var issues = new List<SourceIssue>();
         for (var page = 1; ; page++)
         {
             var batch = await GetAsync<List<IssueDto>>(
-                $"repos/{project}/issues?state=open&type=issues&assigned_by={login}&page={page}&limit={PageSize}",
+                $"repos/{project}/issues?state=open&type=issues&page={page}&limit={PageSize}",
                 cancellationToken);
-            issues.AddRange(batch.Select(i => new SourceIssue(i.Number, i.Title, i.Body ?? "", i.HtmlUrl, (i.Labels ?? []).Select(l => l.Name).ToList())));
+            issues.AddRange(batch.Select(i => new SourceIssue(i.Number, i.Title, i.Body ?? "", i.HtmlUrl, AssigneeOf(i.Assignees, login), (i.Labels ?? []).Select(l => l.Name).ToList())));
             if (batch.Count < PageSize)
             {
                 return issues;
@@ -62,10 +62,18 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
         await EnsureSuccessAsync(response, cancellationToken);
         var dto = (await response.Content.ReadFromJsonAsync<IssueStatusDto>(Json, cancellationToken))!;
         var login = await LoginAsync(cancellationToken);
-        return new IssueStatus(
-            dto.State == "open",
-            (dto.Assignees ?? []).Any(a => string.Equals(a.Login, login, StringComparison.OrdinalIgnoreCase)));
+        return new IssueStatus(dto.State == "open", AssigneeOf(dto.Assignees, login));
     }
+
+    private static IssueAssignee AssigneeOf(List<UserDto>? assignees, string login) => assignees switch
+    {
+        null or [] => IssueAssignee.Nobody,
+        _ when assignees.Any(a => string.Equals(a.Login, login, StringComparison.OrdinalIgnoreCase)) => IssueAssignee.Master,
+        _ => IssueAssignee.SomeoneElse,
+    };
+
+    public async Task AssignAsync(string project, long issue, CancellationToken cancellationToken) =>
+        await SendAsync(HttpMethod.Patch, $"repos/{project}/issues/{issue}", new { assignees = new[] { await LoginAsync(cancellationToken) } }, cancellationToken);
 
     public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Post, $"repos/{project}/issues/{issue}/comments", new { body }, cancellationToken);
@@ -221,7 +229,7 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
 
     private sealed record LabelDto(long Id, string Name);
 
-    private sealed record IssueDto(long Number, string Title, string? Body, string HtmlUrl, List<LabelDto>? Labels);
+    private sealed record IssueDto(long Number, string Title, string? Body, string HtmlUrl, List<LabelDto>? Labels, List<UserDto>? Assignees);
 
     private sealed record IssueStatusDto(string State, List<UserDto>? Assignees);
 

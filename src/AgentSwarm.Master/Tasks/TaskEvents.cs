@@ -23,6 +23,9 @@ public static class TaskEvents
     /// <summary>The scheduler gave the task to a worker; the summary names it.</summary>
     public const string Assigned = "Assigned";
 
+    /// <summary>The draft became a task for an agent.</summary>
+    public const string DraftQueued = "DraftQueued";
+
     /// <summary>A person stopped the task.</summary>
     public const string Stopped = "Stopped";
 
@@ -63,7 +66,7 @@ public static class TaskEvents
 
     /// <summary>True for an event the master wrote, not one its worker reported.</summary>
     public static bool IsMasters(string kind) =>
-        kind is Assigned or Stopped or Continued or Requeued or Retried or ReviewRequested or Answered or Done or Cancelled or BranchUnnamed or Reconciled;
+        kind is DraftQueued or Assigned or Stopped or Continued or Requeued or Retried or ReviewRequested or Answered or Done or Cancelled or BranchUnnamed or Reconciled;
 
     /// <summary>Records something the master did with a task.</summary>
     public static Task AddAsync(IDbTransaction transaction, string taskId, string kind, string? summary, DateTimeOffset at) =>

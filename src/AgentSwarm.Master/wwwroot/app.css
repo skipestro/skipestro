@@ -58,6 +58,7 @@
 .task-head fluent-badge { vertical-align: middle; }
 .task-issue { font-weight: var(--fontWeightRegular); color: var(--colorBrandForegroundLink); text-decoration: none; margin-right: 0.25rem; }
 .task-issue:hover { text-decoration: underline; }
+.task-draft { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 1rem; }
 .task-actions { display: flex; align-items: center; gap: 0.5rem; min-height: 2rem; margin-bottom: 1rem; }
 .task-error { margin-bottom: 1rem; white-space: pre-wrap; }
 .question-form { margin-bottom: 1.5rem; max-width: 60rem; }

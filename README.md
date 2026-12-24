@@ -112,7 +112,8 @@ $env:Master__Repositories__app__Forge = "forgejo"
 $env:Master__Repositories__app__Project = "team/app"
 ```
 
-An open issue assigned to the bot becomes a task, once: the task's state lives in the master and is shown in the
+An open issue nobody is assigned to is listed as a draft (see *Drafts* below) and left alone until it is ready for an
+agent. An open issue assigned to the bot becomes a task, once: the task's state lives in the master and is shown in the
 web UI, and the master tells the issue by comments when it takes it, when the pull request waits for review, when
 a review is worked in, and why the task failed or was cancelled. The pull request says `Closes #<issue>`, so
 merging it closes the issue and ends the task. A review that requests changes sends its comments to the same agent session, which pushes to the
@@ -162,6 +163,19 @@ A task goes `Queued` → `Assigned` → `Running` → `InReview` → `Done` (or 
 `POST /tasks/<task id>/retry` queues it again, with an optional `{"message": "..."}` for the agent); the details include the repositories
 of its working copy, the pushed branch and commit per repository, the model (null for the default), the session id,
 turns, tokens, cost and the recorded events. `model` is optional, as for issues.
+
+### Drafts
+
+A draft is a task not ready for an agent yet: no worker gets it. Add `"draft": true` when creating a task, which then
+needs no description, or leave an issue on the forge without an assignee. Queue it with the button on its page or with
+
+```shell
+curl -X POST http://localhost:5080/tasks/<id>/queue -H "Content-Type: application/json" -d "{\"description\":\"The spec.\"}"
+```
+
+whose body is optional and may also give `title`, `members`, `baseBranches`, `branches` and `model`; what is left out
+stays as the draft has it. The issue of a draft is assigned to the bot by this. Assigning it to the bot on the forge
+queues the draft as it stands; assigning it to a person or closing it removes the draft.
 
 ### Reviewing a task
 

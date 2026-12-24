@@ -37,6 +37,7 @@ public sealed record McpTaskWait(TaskView Task, bool TimedOut, IReadOnlyList<Tas
 public sealed class SwarmTools(
     TaskStore store,
     TaskCreation creation,
+    TaskDrafts drafts,
     TaskControl control,
     TaskQuestions questions,
     TaskDeletion deletion,
@@ -72,7 +73,7 @@ public sealed class SwarmTools(
     [McpServerTool(Name = "list_tasks", ReadOnly = true)]
     [Description("Lists tasks, newest first.")]
     public async Task<IReadOnlyList<TaskView>> ListTasksAsync(
-        [Description("Which tasks: open (not finished, the default), review (in review), finished (done, failed or cancelled) or all.")]
+        [Description("Which tasks: open (being worked on or waiting for a person, the default), drafts (not given to an agent yet), review (in review), finished (done, failed or cancelled) or all.")]
         string filter = "open",
         CancellationToken cancellationToken = default)
     {
@@ -126,7 +127,7 @@ public sealed class SwarmTools(
     public async Task<McpTaskWait> WaitForTaskAsync(
         [Description("The task id.")] string id,
         [Description("The states to wait for; by default AwaitingAnswer, InReview, Stopped, Done, Failed and Cancelled. " +
-            "Others: Queued, Assigned, Running.")]
+            "Others: Draft, Queued, Assigned, Running.")]
         IReadOnlyList<string>? until = null,
         [Description("Return only log events after this id; 0 for the start.")] long afterEventId = 0,
         [Description("How long to wait at most, in seconds, up to 600.")] int timeoutSeconds = 120,
@@ -192,13 +193,42 @@ public sealed class SwarmTools(
         CancellationToken cancellationToken = default)
     {
         var result = await creation.CreateAsync(new CreateTaskRequest(repository, title, description, members, baseBranches, model, branches), cancellationToken);
-        return result.Task ?? throw new McpException(string.Join(" ", result.Errors.Select(e => $"{e.Key}: {string.Join(" ", e.Value)}")));
+        return result.Task ?? throw new McpException(Joined(result.Errors));
+    }
+
+    private static string Joined(IDictionary<string, string[]> errors) =>
+        string.Join(" ", errors.Select(e => $"{e.Key}: {string.Join(" ", e.Value)}"));
+
+    [McpServerTool(Name = "queue_draft")]
+    [Description("Queues a draft for an agent, with the spec worked out for it: the same task goes on, no other is created. If it follows an " +
+        "issue, the issue is assigned to AgentSwarm's user.")]
+    public async Task<TaskView> QueueDraftAsync(
+        [Description("The draft's task id.")] string id,
+        [Description("What the agent is to do, in place of the draft's text.")] string description,
+        [Description("A better title; omit to keep the draft's.")] string? title = null,
+        [Description("For a workspace task: the member repositories to check out; omit for those the draft names or the workspace's defaults.")]
+        IReadOnlyList<string>? members = null,
+        [Description("Per repository, a base branch other than the catalog's.")]
+        IReadOnlyDictionary<string, string>? baseBranches = null,
+        [Description("The model to run on; omit for the draft's or the master's default.")] string? model = null,
+        [Description("Per repository, the name of its task branch; omit for the name the branch template makes.")]
+        IReadOnlyDictionary<string, string>? branches = null,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await drafts.QueueAsync(id, new QueueDraftRequest(title, description, members, baseBranches, model, branches), cancellationToken);
+        if (result.Outcome == ControlOutcome.Refused)
+        {
+            throw new McpException(Joined(result.Errors));
+        }
+
+        Check(id, "", result.Outcome, "The task is no draft.");
+        return await FindAsync(id, cancellationToken);
     }
 
     [McpServerTool(Name = "control_task", Destructive = true)]
     [Description("Acts on a task as the buttons of its page do. stop: a queued, assigned or running task. continue, requeue, cancel: " +
         "a stopped task once its worker confirmed the stop. retry: a failed or cancelled task, with an optional note for the agent. " +
-        "delete: a done, failed or cancelled task, for good. Returns the task as it is afterwards; null after delete.")]
+        "delete: a done, failed or cancelled task, or a draft of no issue, for good. Returns the task as it is afterwards; null after delete.")]
     public async Task<TaskView?> ControlTaskAsync(
         [Description("The task id.")] string id,
         [Description("One of: stop, continue, requeue, cancel, retry, delete.")] string action,
@@ -223,7 +253,7 @@ public sealed class SwarmTools(
 
                 break;
             case "delete":
-                Check(id, action, await deletion.DeleteAsync(id, cancellationToken), "Only a task that is done, failed or cancelled can be deleted.");
+                Check(id, action, await deletion.DeleteAsync(id, cancellationToken), TaskDeletion.WrongState);
                 return null;
             case "stop":
                 Check(id, action, await control.StopAsync(id, cancellationToken));
