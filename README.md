@@ -279,6 +279,12 @@ List the projects in `~/.config/herdr-app/projects.json`, as in [herdr/projects.
 `folder` is where sessions start, `repository` and `members` are names from the master's catalog. The panel shows changes to
 the file within seconds. It comes in a layout of its own, `projects`; `ctrl-shift-l` switches between layouts.
 
+"Overview" at the top of the panel opens a tab with the agents' sessions of every connected machine, those waiting for you
+first, and a board of the master's tasks. A click on a card opens the agent's terminal, or the pull request or the task's
+page once the terminal is gone. `+` adds a draft; "Write spec" on a draft opens a Claude Code session that works out its
+spec with you (it needs the `orchestrate` skill); a task in review can be accepted, sent back or declined there. The board
+talks to the master on this computer, `http://localhost:5080`.
+
 ### Repository hooks
 
 A repository tells workers what working on it needs with scripts under `.agentswarm/hooks/`, named after the event

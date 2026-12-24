@@ -1,0 +1,82 @@
+// The dialogs of the overview: a new draft, and the decisions on a task in review.
+import { div } from "gpui-kit";
+import { h_flex, v_flex, Input, InputState } from "gpui-base";
+import { closeOverlay, notify, setShared, theme } from "herdr";
+import { post } from "./master.js";
+
+/** What each decision asks and sends. */
+const DECISIONS = {
+  accept: { title: "Accept the task", text: "Its pull requests are merged into their base branches.", button: "Accept" },
+  "send-back": { title: "Send the task back", text: "The agent goes on in its session with your remarks.", button: "Send back", field: "What to change", required: true },
+  decline: { title: "Decline the task", text: "Its pull requests are closed without merging and the task is cancelled.", button: "Decline", field: "Why (optional)" },
+};
+
+export class Form {
+  init(p, cx) {
+    this.p = p;
+    this.repository = p.repositories?.[0];
+    this.handle = cx.focus_handle();
+    if (p.form === "draft" || DECISIONS[p.form].field) {
+      this.input = InputState.new({ value: "" });
+      this.input.on("submit", (_e, cx) => this.send(cx));
+      this.input.focus();
+    } else {
+      this.handle.focus();
+    }
+  }
+
+  send(cx) {
+    if (this.busy) return;
+    const { form, id } = this.p;
+    const text = (this.input?.value() ?? "").trim();
+    if (!text && (form === "draft" || DECISIONS[form].required)) return;
+    this.busy = true;
+    this.error = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        if (form === "draft") await post("/tasks", { repository: this.repository, title: text, draft: true });
+        else await post(`/tasks/${id}/${form}`, text ? { message: text } : {});
+        setShared("agentswarm.changed", Date.now());
+        closeOverlay(this.p.overlay);
+        if (form === "accept") notify({ title: "Task accepted", body: this.p.title, level: "success" });
+      } catch (e) {
+        this.error = String(e?.message ?? e);
+      }
+      this.busy = false;
+      cx.notify();
+    });
+  }
+
+  button(id, text, primary, action) {
+    const t = theme();
+    return h_flex().id(id).h(32).px(14).items_center().rounded(8).border_1()
+      .border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
+      .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium()
+      .hover((s) => s.opacity(0.88)).on_click(action).child(text);
+  }
+
+  render() {
+    const t = theme();
+    const { form, title, repositories, overlay } = this.p;
+    const about = form === "draft"
+      ? { title: "New draft", text: "Kept on the board until its spec is worked out.", button: "Create", field: "Title" }
+      : DECISIONS[form];
+    return v_flex().id("overview-form").track_focus(this.handle).w_full().p(18).gap(10).rounded(11).bg(t.popover).text_color(t.foreground).text_size(12.8)
+      .on_key_down((e, cx) => { if (e.key === "enter" && !this.input) this.send(cx); })
+      .child(div().text_size(15).font_semibold().child(about.title))
+      .when(Boolean(title), (el) => el.child(div().font_medium().child(title ?? "")))
+      .child(div().text_color(t.muted).child(about.text))
+      .when(form === "draft", (el) => el.child(h_flex().flex_wrap().gap(6).children((repositories ?? []).map((name) =>
+        h_flex().id(`r-${name}`).h(24).px(9).items_center().rounded(12).text_size(11.5).border_1()
+          .border_color(name === this.repository ? t.accent : t.border).text_color(name === this.repository ? t.foreground : t.muted)
+          .on_click((_e, cx) => { this.repository = name; cx.notify(); }).child(name)))))
+      .when(Boolean(this.input), (el) => el
+        .child(div().text_size(11.5).text_color(t.dim).child(about.field ?? ""))
+        .child(Input.new(this.input).h(36).px(10).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8).text_color(t.foreground)))
+      .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error ?? "")))
+      .child(h_flex().pt(6).gap(8).justify_end()
+        .child(this.button("form-close", "Close", false, () => closeOverlay(overlay)))
+        .child(this.button("form-send", this.busy ? "Wait…" : about.button, true, (_e, cx) => this.send(cx))));
+  }
+}

@@ -1,0 +1,25 @@
+// The AgentSwarm master on this computer.
+export const MASTER = "http://localhost:5080";
+
+/** The board's cards. */
+export async function cards() {
+  const response = await fetch(`${MASTER}/board`);
+  if (!response.ok) throw new Error(response.status === 404 ? "The master is too old for the board." : `The master answered ${response.status}.`);
+  return response.json();
+}
+
+/** Posts to the master; throws an Error with its reason if it refuses. */
+export async function post(path, body) {
+  const response = await fetch(MASTER + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body ?? {}),
+  });
+  if (response.ok) return;
+  let reason = `The master answered ${response.status}.`;
+  try {
+    const answer = JSON.parse(await response.text());
+    reason = answer.error ?? (answer.errors ? Object.values(answer.errors).flat().join(" ") : reason);
+  } catch { /* no reason given */ }
+  throw new Error(reason);
+}

@@ -1,7 +1,7 @@
 #Requires -Version 7
 <#
 .SYNOPSIS
-    Copies the projects panel into the Herdr app of the current user, over an earlier copy.
+    Copies the projects panel and the overview into the Herdr app of the current user, over an earlier copy.
 
 .DESCRIPTION
     The app's own layouts are read-only, so the panel goes into a copy of its default one, named "projects": made
@@ -26,7 +26,7 @@ $source = Join-Path $PSScriptRoot '../herdr/mods/projects'
 $target = Join-Path $AppHome 'mods/projects'
 New-Item -ItemType Directory -Force -Path $target | Out-Null
 Copy-Item -Path (Join-Path $source '*') -Destination $target -Force
-Write-Host "Installed the projects panel into $target"
+Write-Host "Installed the projects panel and the overview into $target"
 
 $projects = Join-Path $AppHome 'projects.json'
 if (-not (Test-Path -LiteralPath $projects)) {

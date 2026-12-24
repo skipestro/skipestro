@@ -87,6 +87,7 @@ public static class MasterApp
         builder.Services.AddSingleton<TaskQuestions>();
         builder.Services.AddSingleton<TaskDeletion>();
         builder.Services.AddSingleton<TaskAttention>();
+        builder.Services.AddSingleton<TaskBoard>();
         builder.Services.AddSingleton<Scheduler>();
         builder.Services.AddSingleton<WorkerEventApplier>();
         builder.Services.AddSingleton<UsagePricing>();
@@ -143,6 +144,8 @@ public static class MasterApp
 
     private static void MapTaskApi(WebApplication app)
     {
+        app.MapGet("/board", (TaskBoard board, CancellationToken ct) => board.ListAsync(ct));
+
         var tasks = app.MapGroup("/tasks");
 
         tasks.MapPost("/", async (CreateTaskRequest request, TaskCreation creation, CancellationToken ct) =>

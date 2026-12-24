@@ -1,5 +1,5 @@
 ---
-title: The Projects Panel in Herdr
+title: The Projects Panel and the Overview in Herdr
 ---
 
 `herdr/mods/projects` is a mod of the Herdr app: a flat list of the person's projects, the workspaces of each and the
@@ -7,8 +7,8 @@ sessions open in them. A session is a person's own Claude Code in a tab, not a t
 the session creates a task through [MCP](mcp.md).
 
 - `projects.json` lies in the app's folder, not in the master's catalog: it holds folders of one machine, and a
-  project need not be known to the master. `repository` and `members` name the catalog's entries; the panel ignores them,
-  they are for the session, whose skills can read the file.
+  project need not be known to the master. `repository` and `members` name the catalog's entries: the overview maps
+  tasks to projects by them, and a session's skills read them.
 - A workspace may be a root repository with members, or a member alone. A member alone suits tasks only if its catalog
   entry names no `Workspace`, since otherwise the master checks out the root as well ([tasks.md](tasks.md)).
 - A workspace's space is found by its name (`<project> / <workspace>`), as `space.new` gives a mod no id. Renaming the
@@ -20,3 +20,18 @@ the session creates a task through [MCP](mcp.md).
   the mod they are called after the working copy's folder.
 - Herdr overwrites its own layouts at every start and docks no mod into them, so the installer puts the panel into a
   copy named `projects`. That copy misses Herdr's later changes to `main`; delete it and install again to take them over.
+
+## The overview
+
+A tab with the agents' sessions of every machine and a board of the master's tasks. It is the same mod, opened with
+`props: { view: "overview" }`, since a mod cannot import another one's files; its dialogs are copies of it too.
+
+- It asks the master's `GET /board` every few seconds, hence a request of its own without descriptions and logs
+  (`TaskBoard`). The address is fixed to `localhost:5080`: the board is for the person at the master's machine.
+- "Needs you" holds the tasks that go nowhere without a person outside a review, failed and stopped ones included. An
+  agent asking in its terminal leaves its task `Running`; the master tells it by the last message in the task's log, whose
+  wording the worker and the master share as `TerminalWait`.
+- A card finds its terminal by the label `herdr.tab`, the name of the working copy's folder, which is the task's id. A
+  terminal lives only as long as a turn, so at other times the card opens the pull request or the task's page.
+- "Write spec" starts a session with `/orchestrate <task id>` in the workspace whose own `repository` is the task's. Its
+  tab carries the task's title and is found again by it, so renaming either makes the button start a second session.

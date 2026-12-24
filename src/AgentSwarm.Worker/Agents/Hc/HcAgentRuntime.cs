@@ -1,3 +1,4 @@
+using AgentSwarm.Contracts;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
@@ -198,14 +199,14 @@ internal sealed class HcAgentRuntime(
                 yield return new AgentEvent(AgentEvent.ToolUse, Name: tool);
                 if (tool == QuestionTool)
                 {
-                    yield return new AgentEvent(AgentEvent.AgentMessage, Text: "Waiting for an answer in the herdr terminal.");
+                    yield return new AgentEvent(AgentEvent.AgentMessage, Text: TerminalWait.Question);
                 }
 
                 break;
 
             // A question is followed by one too, though it needs no permission.
             case "Notification" when (string?)input["notification_type"] == "permission_prompt" && lastTool != QuestionTool:
-                yield return new AgentEvent(AgentEvent.AgentMessage, Text: $"Waiting in the herdr terminal: {(string?)input["message"]}");
+                yield return new AgentEvent(AgentEvent.AgentMessage, Text: TerminalWait.Permission + (string?)input["message"]);
                 break;
 
             case "Stop":
