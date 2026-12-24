@@ -1,6 +1,8 @@
 <Project>
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Versions below also apply to packages that only come in through others. -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Dapper" Version="2.1.100" />
@@ -13,6 +15,8 @@
     <PackageVersion Include="Microsoft.FluentUI.AspNetCore.Components.Charts" Version="5.1.0" />
     <PackageVersion Include="Microsoft.FluentUI.AspNetCore.Components.Icons" Version="5.1.0" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.15" />
+    <!-- Comes in through Fluent UI, which still asks for 10.0.15 (GHSA-rqwp-67g9-2w53). -->
+    <PackageVersion Include="Microsoft.Extensions.Validation" Version="10.0.16" />
     <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
     <PackageVersion Include="NATS.Net" Version="3.4.1" />
     <PackageVersion Include="Testcontainers" Version="4.17.0" />
