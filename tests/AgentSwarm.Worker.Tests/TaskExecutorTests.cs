@@ -518,6 +518,61 @@ public sealed class TaskExecutorTests : IDisposable
         await using var check = await db.Database.OpenAsync(Ct);
         Assert.Equal((2, "Again"), await check.QuerySingleAsync<(int, string)>("SELECT assignment, title FROM local_tasks"));
     }
+
+    [Fact]
+    public async Task Finished_work_waits_for_a_remote_that_cannot_be_reached_and_is_then_pushed()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var cache = Path.Combine(_remote.WorkspaceRoot, "cache", "app.git");
+        var runtime = new ScriptedRuntime(Run.Committing()) { BeforeResult = () => TempGitRepository.Run(cache, "config", "remote.origin.url", Unreachable) };
+        await InsertTaskAsync(db, "t1");
+
+        var run = Executor(db, runtime).RunAsync(Task("t1"), Ct);
+        await WaitsForRemoteAsync(db, run);
+        TempGitRepository.Run(cache, "config", "remote.origin.url", _remote.RepositoryPath);
+        await run;
+
+        var messages = await OutboxAsync(db);
+        Assert.Single(messages, SaysItWaits);
+        var result = messages[^1].PayloadAs<TaskResult>();
+        Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
+        Assert.Equal(_remote.Git("rev-parse", "agent/t1"), Assert.Single(result.Changes!).CommitSha);
+    }
+
+    [Fact]
+    public async Task Task_waits_to_start_while_the_remote_cannot_be_reached_and_can_be_stopped()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var runtime = new ScriptedRuntime();
+        await InsertTaskAsync(db, "t1");
+        var executor = Executor(db, runtime);
+
+        var run = executor.RunAsync(Task("t1", repositories: [_remote.AsTaskRepository() with { RemoteUrl = Unreachable, Branch = "agent/t1" }]), Ct);
+        await WaitsForRemoteAsync(db, run);
+        await SetStatusAsync(db, "t1", LocalTaskStatus.Stopping);
+        await executor.CancelStoppingAsync(Ct);
+        await run;
+
+        Assert.Empty(runtime.Requests);
+        Assert.Equal(TaskOutcome.Cancelled, (await OutboxAsync(db))[^1].PayloadAs<TaskResult>().Outcome);
+    }
+
+    // Nothing listens on the discard port of a machine that runs tests.
+    private const string Unreachable = "http://127.0.0.1:9/app.git";
+
+    private static bool SaysItWaits(Envelope message) =>
+        message.Type == MessageTypes.TaskProgress &&
+        message.PayloadAs<TaskProgress>().Summary?.Contains("cannot reach the remote of 'app'", StringComparison.Ordinal) == true;
+
+    private static async Task WaitsForRemoteAsync(TestDatabase db, Task run)
+    {
+        while (!(await OutboxAsync(db)).Any(SaysItWaits))
+        {
+            Assert.False(run.IsCompleted, "The run ended instead of waiting for the remote.");
+            await System.Threading.Tasks.Task.Delay(50, Ct);
+        }
+    }
+
     public void Dispose() => _remote.Dispose();
 
     /// <summary>A session that commits if asked to and then works until it is cancelled.</summary>
@@ -575,7 +630,10 @@ public sealed class TaskExecutorTests : IDisposable
             runtime,
             options,
             clock,
-            NullLogger<TaskExecutor>.Instance);
+            NullLogger<TaskExecutor>.Instance)
+        {
+            RemoteRetryDelay = TimeSpan.FromMilliseconds(100),
+        };
     }
 
     private LocalTask Task(
@@ -642,6 +700,8 @@ public sealed class TaskExecutorTests : IDisposable
     {
         public bool ProposesBranchNames { get; init; } = true;
 
+        public Action? BeforeResult { get; init; }
+
         public List<AgentRunRequest> Requests { get; } = [];
 
         public async IAsyncEnumerable<AgentEvent> RunAsync(
@@ -676,6 +736,7 @@ public sealed class TaskExecutorTests : IDisposable
                 }
             }
 
+            BeforeResult?.Invoke();
             yield return new AgentEvent(AgentEvent.Result, SessionId: "s-1", IsError: false, NumTurns: 4);
         }
 

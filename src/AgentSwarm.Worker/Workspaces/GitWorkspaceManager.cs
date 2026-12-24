@@ -296,7 +296,10 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
         // GIT_SSH_COMMAND runs through a POSIX shell, also on Windows: forward slashes, quoted.
         static string Quote(string path) => $"\"{Path.GetFullPath(path).Replace('\\', '/')}\"";
         var knownHosts = Path.Combine(Root, "known_hosts");
-        return $"ssh -i {Quote(keyPath)} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={Quote(knownHosts)}";
+
+        // The timeouts end a connection that went silent, which git would wait on forever.
+        return $"ssh -i {Quote(keyPath)} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={Quote(knownHosts)}" +
+            " -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4";
     }
 
     private static void DeleteDirectory(string path)
@@ -350,8 +353,9 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
 
         if (process.ExitCode != 0 && !allowFailure)
         {
-            throw new InvalidOperationException(
-                $"git {string.Join(' ', arguments)} failed with exit code {process.ExitCode}: {(await error).Trim()}");
+            var reason = (await error).Trim();
+            var message = $"git {string.Join(' ', arguments)} failed with exit code {process.ExitCode}: {reason}";
+            throw RemoteUnreachableException.Explains(reason) ? new RemoteUnreachableException(message) : new InvalidOperationException(message);
         }
 
         return (process.ExitCode, await output);

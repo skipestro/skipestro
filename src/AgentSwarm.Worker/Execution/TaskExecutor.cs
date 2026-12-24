@@ -35,6 +35,9 @@ public sealed class TaskExecutor(
     /// <summary>How long a working copy that could not be removed waits before the next attempt.</summary>
     internal static readonly TimeSpan ReleaseRetryDelay = TimeSpan.FromSeconds(30);
 
+    /// <summary>How long a run waits before it tries a remote it could not reach again.</summary>
+    internal TimeSpan RemoteRetryDelay { get; init; } = TimeSpan.FromSeconds(10);
+
     // Working copies that could not be removed yet, by task, with the time of the next attempt.
     private readonly Dictionary<string, DateTimeOffset> _releaseRetries = new(StringComparer.Ordinal);
 
@@ -171,7 +174,7 @@ public sealed class TaskExecutor(
             var prepared = new List<Workspace>();
             foreach (var repository in task.Repositories.OrderBy(r => r.Path.Length))
             {
-                prepared.Add(await workspaces.PrepareAsync(repository, task.TaskId, cancellationToken));
+                prepared.Add(await WhenReachableAsync(task, repository.Name, () => workspaces.PrepareAsync(repository, task.TaskId, cancellationToken), cancellationToken));
                 await workspaces.ExcludeNestedAsync(repository.Name, NestedFolders(repository, task.Repositories), cancellationToken);
             }
 
@@ -217,7 +220,7 @@ public sealed class TaskExecutor(
             {
                 foreach (var workspace in prepared)
                 {
-                    if (await workspaces.PushAsync(workspace, cancellationToken) is { } change)
+                    if (await WhenReachableAsync(task, workspace.Repository, () => workspaces.PushAsync(workspace, cancellationToken), cancellationToken) is { } change)
                     {
                         changes.Add(change);
                     }
@@ -387,6 +390,34 @@ public sealed class TaskExecutor(
 
         shutdown.ThrowIfCancellationRequested();
         return (null, sessionId);
+    }
+
+    /// <summary>
+    /// Does what needs a repository's remote, waiting for as long as the remote cannot be reached: a failed task
+    /// loses its working copy, and with it commits not pushed yet. The task's log says once that it waits.
+    /// </summary>
+    private async Task<T> WhenReachableAsync<T>(LocalTask task, string repository, Func<Task<T>> action, CancellationToken cancellationToken)
+    {
+        for (var reported = false; ; reported = true)
+        {
+            try
+            {
+                return await action();
+            }
+            catch (RemoteUnreachableException ex)
+            {
+                if (!reported)
+                {
+                    logger.LogWarning(ex, "Task {TaskId} waits until the remote of '{Repository}' can be reached.", task.TaskId, repository);
+                    var message = Truncate($"The worker cannot reach the remote of '{repository}' and keeps trying. {ex.Message}");
+                    await InTransactionAsync(
+                        tx => ReportProgressAsync(task, new TaskProgress(task.TaskId, ProgressKind.AgentMessage, message, Assignment: task.Assignment), tx),
+                        cancellationToken);
+                }
+            }
+
+            await Task.Delay(RemoteRetryDelay, timeProvider, cancellationToken);
+        }
     }
 
     private async Task<List<string>> DirtyAsync(IReadOnlyList<Workspace> prepared, CancellationToken cancellationToken)

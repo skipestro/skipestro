@@ -47,6 +47,11 @@ It pushes the branches that moved past their base (a rewritten one with `--force
 remote-tracking ref, so only a branch nobody else moved is replaced) and reports the result with the pushed
 changes — all via the outbox.
 
+A remote that cannot be reached, at the push or while the working copy is prepared, fails nothing: the run waits and
+tries again without a limit, and the task's log says so once. A failed task's working copy is released, so commits not
+yet pushed would go with it. Whether git failed for want of a connection is read from its words
+(`RemoteUnreachableException`), as its exit code does not tell; a refusal still fails the task.
+
 ## Registration and stale tasks
 
 `WorkerMessagingService` registers at start-up and again on every `ConnectionOpened` after the first, listing each

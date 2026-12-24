@@ -68,6 +68,32 @@ public sealed class GitWorkspaceManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task Push_repeated_after_its_answer_was_lost_reports_the_same_change()
+    {
+        var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+        Commit(workspace, "new.txt");
+        var pushed = await _manager.PushAsync(workspace, Ct);
+        // The remote took the branch, but the worker never heard of it.
+        TempGitRepository.Run(workspace.Path, "update-ref", "-d", "refs/remotes/origin/agent/t1");
+
+        Assert.Equal(pushed, await _manager.PushAsync(workspace, Ct));
+    }
+
+    [Theory]
+    [InlineData("ssh: connect to host localhost port 2222: Connection refused\nfatal: Could not read from remote repository.", true)]
+    [InlineData("kex_exchange_identification: Connection closed by remote host\nfatal: Could not read from remote repository.", true)]
+    [InlineData("Connection to localhost closed by remote host.\nfatal: the remote end hung up unexpectedly", true)]
+    [InlineData("Timeout, server localhost not responding.", true)]
+    [InlineData("ssh: Could not resolve hostname forge: Name or service not known", true)]
+    [InlineData("fatal: unable to access 'http://forge/a.git/': Failed to connect to forge port 80: Connection refused", true)]
+    [InlineData("git@localhost: Permission denied (publickey).\nfatal: Could not read from remote repository.", false)]
+    [InlineData("Forgejo: Cannot find repository: a/b\nfatal: Could not read from remote repository.", false)]
+    [InlineData("remote: hook: connection refused\n ! [remote rejected] HEAD -> agent/t1 (pre-receive hook declined)", false)]
+    [InlineData(" ! [rejected] HEAD -> agent/t1 (stale info)", false)]
+    public void Lost_connection_is_told_from_a_refusal(string gitError, bool unreachable) =>
+        Assert.Equal(unreachable, RemoteUnreachableException.Explains(gitError));
+
+    [Fact]
     public async Task Branch_the_master_named_is_the_one_worked_on_pushed_and_released()
     {
         var repository = _remote.AsTaskRepository() with { Branch = "feature/42-retry" };
