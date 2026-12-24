@@ -17,6 +17,9 @@ public enum ControlOutcome
 
     /// <summary>The task is stopped, but its worker has not yet confirmed that the run ended.</summary>
     StillStopping,
+
+    /// <summary>The request fits the task's state but could not be carried out, for the reason given with it.</summary>
+    Refused,
 }
 
 /// <summary>
@@ -32,6 +35,10 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
 {
     /// <summary>What a continued session is told.</summary>
     public const string ContinueMessage = "A person stopped this task and now asks you to go on. Carry on with the task from where you left off, commit your work and stop.";
+
+    // Heads a review for a session that starts afresh, since the worker that held the task is gone.
+    internal const string ReviewForNewSession =
+        "An earlier attempt at this task was reviewed; its work is on the task branches. Address this review:\n\n";
 
     /// <summary>
     /// Stops a queued, assigned or running task. A queued task has no worker and is stopped at once; for
@@ -108,6 +115,44 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
                 await SetAsync(tx, id, SwarmTaskStatus.Cancelled);
                 await ReleaseAsync(tx, task);
                 await RecordAsync(tx, id, TaskEvents.Cancelled, "Cancelled by a person.");
+            },
+            cancellationToken);
+
+    /// <summary>
+    /// Sends a task in review back to work: to its session on its worker, or, if the worker is gone, to the queue
+    /// with <paramref name="message"/> in the next session's prompt.
+    /// </summary>
+    /// <param name="id">The task.</param>
+    /// <param name="message">What the session is told.</param>
+    /// <param name="reviewCursor">The last review on the forge the message covers, or null if it covers none.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    public Task<ControlOutcome> SendBackAsync(string id, string message, long? reviewCursor, CancellationToken cancellationToken) =>
+        ControlAsync(
+            id,
+            [SwarmTaskStatus.InReview],
+            requireConfirmed: false,
+            async (tx, task) =>
+            {
+                await RecordAsync(tx, id, TaskEvents.ReviewRequested, message);
+                await tx.Connection!.ExecuteAsync(
+                    """
+                    UPDATE tasks SET status = @status, pending_message = COALESCE(@pending, pending_message),
+                                     review_cursor = COALESCE(@reviewCursor, review_cursor), updated_at = @now
+                    WHERE id = @id
+                    """,
+                    new
+                    {
+                        status = task.WorkerId is null ? SwarmTaskStatus.Queued : SwarmTaskStatus.Assigned,
+                        pending = task.WorkerId is null ? ReviewForNewSession + message : null,
+                        reviewCursor,
+                        now = Now(),
+                        id,
+                    },
+                    tx);
+                if (task.WorkerId is not null)
+                {
+                    await SendAsync(tx, task.WorkerId, MessageTypes.ContinueTask, id, new ContinueTask(id, message));
+                }
             },
             cancellationToken);
 

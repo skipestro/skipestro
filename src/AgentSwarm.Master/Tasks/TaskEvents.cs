@@ -35,16 +35,16 @@ public static class TaskEvents
     /// <summary>A person started a failed or cancelled task again; the summary is their note, if any.</summary>
     public const string Retried = "Retried";
 
-    /// <summary>Reviews asked for changes and the task went back to work; the summary is what the session is told.</summary>
+    /// <summary>A review on the forge or in the master asked for changes and the task went back to work; the summary is what the session is told.</summary>
     public const string ReviewRequested = "ReviewRequested";
 
     /// <summary>A person answered the agent's questions; the summary is what the session is told.</summary>
     public const string Answered = "Answered";
 
-    /// <summary>All pull requests of the task were merged.</summary>
+    /// <summary>The task was accepted, or all its pull requests were merged; the summary says which.</summary>
     public const string Done = "Done";
 
-    /// <summary>The task was cancelled by a person or by a pull request closed unmerged; the summary says why.</summary>
+    /// <summary>The task was cancelled or declined by a person, or by a pull request closed unmerged; the summary says why.</summary>
     public const string Cancelled = "Cancelled";
 
     /// <summary>A repository's task branch got no name from its template when the task was created; the summary says why.</summary>

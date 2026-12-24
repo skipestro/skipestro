@@ -31,6 +31,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
     private InboxProcessor _inbox = null!;
     private WorkerEventApplier _events = null!;
     private ForgeSynchronizer _sync = null!;
+    private TaskReview _review = null!;
 
     private InMemoryForge _forge => _forges["app"];
 
@@ -60,11 +61,12 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         _scheduler = new Scheduler(_db.Database, outbox, forges, options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(outbox, new UsagePricing(options), TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
+        var control = new TaskControl(_db.Database, outbox, TimeProvider.System);
+        _review = new TaskReview(_db.Database, forges, control, NullLogger<TaskReview>.Instance);
         _sync = new ForgeSynchronizer(
             _db.Database,
-            outbox,
             forges,
-            new TaskControl(_db.Database, outbox, TimeProvider.System),
+            control,
             options,
             TimeProvider.System,
             NullLogger<ForgeSynchronizer>.Instance);
@@ -212,7 +214,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         Assert.Equal(SwarmTaskStatus.Assigned, view.Status);
         Assert.Equal("w2", view.WorkerId);
         var assign = (await CommandsAsync(MessageTypes.AssignTask))[^1].Envelope.PayloadAs<AssignTask>();
-        Assert.StartsWith($"{task.Description}\n\n{ForgeSynchronizer.ReviewForNewSession}", assign.Description, StringComparison.Ordinal);
+        Assert.StartsWith($"{task.Description}\n\n{TaskControl.ReviewForNewSession}", assign.Description, StringComparison.Ordinal);
         Assert.Contains("Rename it.", assign.Description, StringComparison.Ordinal);
         Assert.Null(assign.ResumeSessionId);
     }
@@ -518,6 +520,105 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         Assert.Equal("haiku", Assert.Single(await CommandsAsync(MessageTypes.AssignTask)).Envelope.PayloadAs<AssignTask>().Model);
     }
 
+    [Fact]
+    public async Task Accepting_merges_the_reported_commit_and_ends_the_task()
+    {
+        var task = await InReviewWithPullRequestAsync();
+
+        Assert.Equal(ReviewDecision.Done, await _review.AcceptAsync(task.Id, Ct));
+        await _sync.CheckPullRequestsAsync(Ct);
+        await _sync.SyncIssuesAsync(Ct);
+
+        Assert.Equal("abc", _forge.Pulls[0].MergedCommit);
+        Assert.Equal(SwarmTaskStatus.Done, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+        Assert.Equal((TaskEvents.Done, "Accepted. Merged: app."), Last(await _tasks.GetEventsAsync(task.Id, Ct)));
+        Assert.Single(await CommandsAsync(MessageTypes.ReleaseTask));
+        Assert.True(_forge.Issues[0].Closed);
+        Assert.Equal(ControlOutcome.WrongState, (await _review.AcceptAsync(task.Id, Ct)).Outcome);
+    }
+
+    [Fact]
+    public async Task Accepting_a_task_that_cannot_be_merged_whole_leaves_it_in_review_until_accepted_again()
+    {
+        var task = await WorkspaceTaskInReviewAsync();
+        await _sync.OpenPullRequestsAsync(Ct);
+        var (api, shop) = (_forges["api"].Pulls[0], _forges["shop"].Pulls[0]);
+        shop.Conflict = "it conflicts with its base branch.";
+
+        var refused = await _review.AcceptAsync(task.Id, Ct);
+        await _sync.CheckPullRequestsAsync(Ct);
+
+        Assert.Equal(
+            new ReviewDecision(ControlOutcome.Refused, "The pull request in shop was not merged: it conflicts with its base branch. Already merged: api."),
+            refused);
+        Assert.Equal((PullRequestState.Merged, PullRequestState.Open), (api.State, shop.State));
+        Assert.Equal(SwarmTaskStatus.InReview, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+
+        shop.Conflict = null;
+        Assert.Equal(ReviewDecision.Done, await _review.AcceptAsync(task.Id, Ct));
+        Assert.Equal(SwarmTaskStatus.Done, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+    }
+
+    [Fact]
+    public async Task Accepting_before_the_pull_request_is_opened_or_while_the_forge_is_down_changes_nothing()
+    {
+        var task = await InReviewAsync();
+
+        var early = await _review.AcceptAsync(task.Id, Ct);
+        await _sync.OpenPullRequestsAsync(Ct);
+        _forge.Unreachable = true;
+        var down = await _review.AcceptAsync(task.Id, Ct);
+
+        Assert.Contains("not opened yet", early.Error, StringComparison.Ordinal);
+        Assert.Contains("no connection", down.Error, StringComparison.Ordinal);
+        Assert.Equal(SwarmTaskStatus.InReview, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+    }
+
+    [Fact]
+    public async Task Accepting_a_task_of_a_repository_on_no_forge_ends_it_and_names_the_branch_left()
+    {
+        var task = await InReviewAsync();
+        await ExecuteAsync("UPDATE task_changes SET repository = 'local', branch = 'agent/x' WHERE task_id = @id", new { id = task.Id });
+
+        Assert.Equal(ReviewDecision.Done, await _review.AcceptAsync(task.Id, Ct));
+
+        Assert.Equal(
+            (TaskEvents.Done, "Accepted. Pushed, but on no forge to merge it: local (agent/x)."),
+            Last(await _tasks.GetEventsAsync(task.Id, Ct)));
+    }
+
+    [Fact]
+    public async Task Sending_back_continues_the_session_with_the_remarks_and_leaves_them_on_the_pull_request()
+    {
+        var task = await InReviewWithPullRequestAsync();
+
+        Assert.Equal(ControlOutcome.Refused, (await _review.SendBackAsync(task.Id, " ", Ct)).Outcome);
+        Assert.Equal(ReviewDecision.Done, await _review.SendBackAsync(task.Id, " Rename it. ", Ct));
+
+        Assert.Equal(SwarmTaskStatus.Assigned, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+        Assert.Equal(TaskReview.Remarks + "Rename it.", Assert.Single(await CommandsAsync(MessageTypes.ContinueTask)).Envelope.PayloadAs<ContinueTask>().Message);
+        Assert.Equal((TaskEvents.ReviewRequested, TaskReview.Remarks + "Rename it."), Last(await _tasks.GetEventsAsync(task.Id, Ct)));
+        Assert.Equal(["Sent back to the agent:\n\nRename it."], _forge.Pulls[0].Comments);
+        Assert.Equal(ControlOutcome.WrongState, (await _review.SendBackAsync(task.Id, "Again.", Ct)).Outcome);
+    }
+
+    [Fact]
+    public async Task Declining_closes_the_open_pull_requests_and_cancels_the_task_with_the_reason()
+    {
+        var task = await WorkspaceTaskInReviewAsync();
+        await _sync.OpenPullRequestsAsync(Ct);
+        _forges["api"].Pulls[0].State = PullRequestState.Merged;
+
+        Assert.Equal(ReviewDecision.Done, await _review.DeclineAsync(task.Id, "Not needed.", Ct));
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal((SwarmTaskStatus.Cancelled, "Declined: Not needed. Already merged: api."), (view.Status, view.Error));
+        Assert.Equal(PullRequestState.ClosedWithoutMerge, _forges["shop"].Pulls[0].State);
+        Assert.Equal(["Declined: Not needed."], _forges["shop"].Pulls[0].Comments);
+        Assert.Equal(PullRequestState.Merged, _forges["api"].Pulls[0].State);
+        Assert.Single(await CommandsAsync(MessageTypes.ReleaseTask));
+    }
+
     private async Task<TaskView> WorkspaceTaskInReviewAsync()
     {
         _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "", ["repo:api"]));
@@ -598,6 +699,11 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         public string Url => $"https://forge/{project}/pulls/{Number}";
         public PullRequestState State { get; set; } = PullRequestState.Open;
         public List<ChangesRequested> ChangeRequests { get; } = [];
+        public List<string> Comments { get; } = [];
+
+        /// <summary>Why the forge will not merge it, or null if it will.</summary>
+        public string? Conflict { get; set; }
+        public string? MergedCommit { get; set; }
     }
 
     /// <summary>One project of a forge in memory: issues with assignment, labels and comments, pull requests with states and reviews.</summary>
@@ -620,7 +726,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
 
         public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken)
         {
-            Issues.Single(i => i.Number == issue).Comments.Add(body);
+            (Pulls.FirstOrDefault(p => p.Number == issue)?.Comments ?? Issues.Single(i => i.Number == issue).Comments).Add(body);
             return Task.CompletedTask;
         }
 
@@ -640,6 +746,31 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         {
             var pull = Pulls.Single(p => p.Number == number);
             return Task.FromResult(new PullRequestStatus(pull.State, [.. pull.ChangeRequests]));
+        }
+
+        /// <summary>Set to make every merge fail as an unreachable forge does.</summary>
+        public bool Unreachable { get; set; }
+
+        public Task<string?> MergePullRequestAsync(string project, long number, string headCommit, CancellationToken cancellationToken)
+        {
+            if (Unreachable)
+            {
+                throw new HttpRequestException("no connection");
+            }
+
+            var pull = Pulls.Single(p => p.Number == number);
+            if (pull.Conflict is null)
+            {
+                (pull.State, pull.MergedCommit) = (PullRequestState.Merged, headCommit);
+            }
+
+            return Task.FromResult(pull.Conflict);
+        }
+
+        public Task ClosePullRequestAsync(string project, long number, CancellationToken cancellationToken)
+        {
+            Pulls.Single(p => p.Number == number).State = PullRequestState.ClosedWithoutMerge;
+            return Task.CompletedTask;
         }
 
         public Task UpdatePullRequestBodyAsync(string project, long number, string body, CancellationToken cancellationToken)

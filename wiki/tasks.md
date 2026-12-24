@@ -54,7 +54,7 @@ that number; they are never numbered by the master's own control paths.
 ## The task log
 
 What the worker reports and every step the master takes with a task (assignment, stop, continue, requeue, cancel,
-retry, review sent back, merge) go into `task_events` through `TaskEvents`, in the transaction of the change they
+retry, review sent back, merge, accept, decline) go into `task_events` through `TaskEvents`, in the transaction of the change they
 record.
 
 ## Stop, continue, requeue, cancel
@@ -63,7 +63,8 @@ record.
 or running task: it becomes `Stopped` at once and `CancelTask` goes to its worker, whose cancelled result
 (`stop_pending` until it arrives) says the run ended; the worker pushes nothing and keeps the working copy. Only then
 are Continue (`ContinueTask`; queued again if no session started), Back to the queue (`ReleaseTask`, `Queued`) and
-Cancel (`ReleaseTask`, `Cancelled`) possible.
+Cancel (`ReleaseTask`, `Cancelled`) possible. A task in review is accepted, sent back or declined instead
+([forge.md](forge.md)).
 
 ## Retry
 

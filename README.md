@@ -163,6 +163,18 @@ A task goes `Queued` → `Assigned` → `Running` → `InReview` → `Done` (or 
 of its working copy, the pushed branch and commit per repository, the model (null for the default), the session id,
 turns, tokens, cost and the recorded events. `model` is optional, as for issues.
 
+### Reviewing a task
+
+A task in review is decided on with its pull requests on Forgejo, or without leaving the master, with the buttons on
+its page or the API:
+
+- **Accept** (`POST /tasks/<id>/accept`) merges its pull requests, each the way its repository merges by default, and
+  the task is `Done`. If one cannot be merged, for a conflict say, the answer tells why and the task stays in review.
+- **Send back** (`POST /tasks/<id>/send-back` with `{"message": "..."}`) gives the remarks to the same agent session
+  and leaves them as a comment on the pull requests.
+- **Decline** (`POST /tasks/<id>/decline`, optionally with `{"message": "..."}`) closes the pull requests without
+  merging and cancels the task.
+
 ### Stopping a task
 
 A queued, assigned or running task can be stopped with the **Stop** button on its page or

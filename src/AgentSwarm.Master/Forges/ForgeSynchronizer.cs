@@ -20,7 +20,6 @@ namespace AgentSwarm.Master.Forges;
 /// </remarks>
 public sealed class ForgeSynchronizer(
     SqliteDatabase database,
-    Outbox outbox,
     IForgeRegistry forges,
     TaskControl control,
     IOptions<MasterOptions> options,
@@ -274,7 +273,7 @@ public sealed class ForgeSynchronizer(
         {
             tasks = (await connection.QueryAsync<ReviewedTaskRow>(
                 """
-                SELECT id AS TaskId, status AS Status, worker_id AS WorkerId, review_cursor AS ReviewCursor,
+                SELECT id AS TaskId, status AS Status, review_cursor AS ReviewCursor,
                        (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id AND c.pr_number IS NULL) AS ChangesWithoutPullRequest
                 FROM tasks t
                 WHERE status NOT IN @ended AND (@taskId IS NULL OR id = @taskId)
@@ -486,38 +485,14 @@ public sealed class ForgeSynchronizer(
         }
     }
 
-    // Heads a review for a session that starts afresh, since the worker that held the task is gone.
-    internal const string ReviewForNewSession =
-        "An earlier attempt at this task was reviewed; its work is on the task branches. Address this review:\n\n";
-
     private async Task SendBackAsync(ReviewedTaskRow task, IReadOnlyList<RepositoryReview> requests, bool namesRepositories, CancellationToken cancellationToken)
     {
         var message = ReviewMessage(requests, namesRepositories);
         var cursor = requests.Max(r => r.Review.ReviewId);
-        await InTransactionAsync(
-            async tx =>
-            {
-                await TaskEvents.AddAsync(tx, task.TaskId, TaskEvents.ReviewRequested, message, timeProvider.GetUtcNow());
-                if (task.WorkerId is null)
-                {
-                    await tx.Connection!.ExecuteAsync(
-                        """
-                        UPDATE tasks SET status = @queued, pending_message = @message, review_cursor = @cursor, updated_at = @now
-                        WHERE id = @TaskId
-                        """,
-                        new { queued = SwarmTaskStatus.Queued, message = ReviewForNewSession + message, cursor, now = Now(), task.TaskId },
-                        tx);
-                    return;
-                }
-
-                await tx.Connection!.ExecuteAsync(
-                    "UPDATE tasks SET status = @assigned, review_cursor = @cursor, updated_at = @now WHERE id = @TaskId",
-                    new { assigned = SwarmTaskStatus.Assigned, cursor, now = Now(), task.TaskId },
-                    tx);
-                await outbox.EnqueueAsync(tx, Subjects.WorkerCommands(task.WorkerId), MessageTypes.ContinueTask, task.TaskId, new ContinueTask(task.TaskId, message));
-            },
-            cancellationToken);
-        logger.LogInformation("Task {TaskId} goes back to work on a review.", task.TaskId);
+        if (await control.SendBackAsync(task.TaskId, message, cursor, cancellationToken) == ControlOutcome.Done)
+        {
+            logger.LogInformation("Task {TaskId} goes back to work on a review.", task.TaskId);
+        }
     }
 
     private static string Stage(IssueRow row) => row.Status switch
@@ -546,15 +521,6 @@ public sealed class ForgeSynchronizer(
         Reported.InProgress when row.Reported?.StartsWith(Reported.QuestionsPrefix, StringComparison.Ordinal) == true => "Answered; the task goes on.",
         _ => null,
     };
-
-    private async Task InTransactionAsync(Func<System.Data.IDbTransaction, Task> work, CancellationToken cancellationToken)
-    {
-        await using var connection = await database.OpenAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        await work(transaction);
-        await transaction.CommitAsync(cancellationToken);
-        outbox.NotifyEnqueued();
-    }
 
     private string Now() => timeProvider.GetUtcNow().ToString("O");
 
@@ -598,7 +564,6 @@ public sealed class ForgeSynchronizer(
         public string TaskId { get; init; } = "";
         public string Status { get; init; } = "";
         public long ChangesWithoutPullRequest { get; init; }
-        public string? WorkerId { get; init; }
         public long ReviewCursor { get; init; }
     }
 

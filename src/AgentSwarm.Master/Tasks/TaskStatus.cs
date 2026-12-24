@@ -10,7 +10,7 @@ public static class SwarmTaskStatus
     /// <summary>The agent finished; its pull requests wait for a human.</summary>
     public const string InReview = "InReview";
 
-    /// <summary>Every pull request of the task is merged.</summary>
+    /// <summary>The task was accepted, or every pull request of it is merged.</summary>
     public const string Done = "Done";
     public const string Failed = "Failed";
     public const string Cancelled = "Cancelled";

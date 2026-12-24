@@ -111,6 +111,33 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
         Assert.Equal(PullRequestState.Open, (await fixture.Adapter.GetPullRequestAsync(project, reopened.Number, Ct)).State);
     }
 
+    [Fact]
+    public async Task Merge_takes_the_reported_commit_only_and_says_why_it_is_refused()
+    {
+        var project = await fixture.RepositoryAsync();
+        await fixture.Server.CommitOnNewBranchAsync(project, "agent/t4", "file.txt", "one");
+        await fixture.Server.CommitOnNewBranchAsync(project, "agent/t5", "file.txt", "two");
+        var first = await fixture.Adapter.FindOrCreatePullRequestAsync(project, "agent/t4", "main", "One", "", Ct);
+        var second = await fixture.Adapter.FindOrCreatePullRequestAsync(project, "agent/t5", "main", "Two", "", Ct);
+
+        var moved = await fixture.Adapter.MergePullRequestAsync(project, first.Number, await HeadAsync(project, "agent/t5"), Ct);
+        Assert.NotNull(moved);
+        Assert.Equal(PullRequestState.Open, (await fixture.Adapter.GetPullRequestAsync(project, first.Number, Ct)).State);
+
+        Assert.Null(await fixture.Adapter.MergePullRequestAsync(project, first.Number, await HeadAsync(project, "agent/t4"), Ct));
+        Assert.Equal(PullRequestState.Merged, (await fixture.Adapter.GetPullRequestAsync(project, first.Number, Ct)).State);
+
+        var conflict = await fixture.Adapter.MergePullRequestAsync(project, second.Number, await HeadAsync(project, "agent/t5"), Ct);
+        Assert.Contains("conflict", conflict, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(PullRequestState.Open, (await fixture.Adapter.GetPullRequestAsync(project, second.Number, Ct)).State);
+
+        await fixture.Adapter.ClosePullRequestAsync(project, second.Number, Ct);
+        Assert.Equal(PullRequestState.ClosedWithoutMerge, (await fixture.Adapter.GetPullRequestAsync(project, second.Number, Ct)).State);
+    }
+
+    private async Task<string> HeadAsync(string project, string branch) =>
+        (await fixture.Server.GetAsync($"repos/{project}/branches/{Uri.EscapeDataString(branch)}"))["commit"]!["id"]!.GetValue<string>();
+
     /// <summary>One Forgejo for all tests here, with a bot user the adapter signs in as.</summary>
     public sealed class Fixture : IAsyncLifetime
     {

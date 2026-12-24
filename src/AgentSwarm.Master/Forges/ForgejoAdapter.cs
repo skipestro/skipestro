@@ -12,6 +12,10 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
 {
     private const int PageSize = 50;
 
+    // About ten seconds: how long a merge waits for Forgejo to decide whether a fresh push can be merged.
+    private const int MergeAttempts = 20;
+    private static readonly TimeSpan MergeRetryDelay = TimeSpan.FromMilliseconds(500);
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -126,6 +130,40 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
         return new PullRequestStatus(state, requests);
     }
 
+    public async Task<string?> MergePullRequestAsync(string project, long number, string headCommit, CancellationToken cancellationToken)
+    {
+        var repository = await GetAsync<RepositoryDto>($"repos/{project}", cancellationToken);
+        var body = new Dictionary<string, object>
+        {
+            ["Do"] = repository.DefaultMergeStyle is { Length: > 0 } style ? style : "merge",
+            ["head_commit_id"] = headCommit,
+            ["delete_branch_after_merge"] = repository.DefaultDeleteBranchAfterMerge,
+        };
+        for (var attempt = 1; ; attempt++)
+        {
+            using var response = await _http.PostAsJsonAsync(new Uri($"repos/{project}/pulls/{number}/merge", UriKind.Relative), body, cancellationToken);
+            if (response.StatusCode is not (HttpStatusCode.MethodNotAllowed or HttpStatusCode.Conflict))
+            {
+                await EnsureSuccessAsync(response, cancellationToken);
+                return null;
+            }
+
+            // Forgejo answers the same while it still checks a fresh push and once it has found a conflict.
+            var text = await response.Content.ReadAsStringAsync(cancellationToken);
+            var undecided = text.Contains("try again later", StringComparison.OrdinalIgnoreCase);
+            if (undecided && attempt < MergeAttempts)
+            {
+                await Task.Delay(MergeRetryDelay, cancellationToken);
+                continue;
+            }
+
+            return undecided ? "it conflicts with its base branch." : $"Forgejo refused: {text.Trim()}";
+        }
+    }
+
+    public Task ClosePullRequestAsync(string project, long number, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Patch, $"repos/{project}/pulls/{number}", new { state = "closed" }, cancellationToken);
+
     public void Dispose() => _http.Dispose();
 
     public async Task<CommitAuthor> GetCommitAuthorAsync(CancellationToken cancellationToken)
@@ -176,6 +214,8 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
                 response.StatusCode == 0 ? HttpStatusCode.InternalServerError : response.StatusCode);
         }
     }
+
+    private sealed record RepositoryDto(string? DefaultMergeStyle, bool DefaultDeleteBranchAfterMerge);
 
     private sealed record UserDto(string Login, string? FullName, string? Email);
 

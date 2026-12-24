@@ -3,6 +3,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AgentSwarm.Master.Components;
+using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Master.Workers;
 using Microsoft.Extensions.Options;
@@ -39,6 +40,7 @@ public sealed class SwarmTools(
     TaskControl control,
     TaskQuestions questions,
     TaskDeletion deletion,
+    TaskReview review,
     WorkerRegistry workers,
     IOptions<MasterOptions> options)
 {
@@ -242,6 +244,32 @@ public sealed class SwarmTools(
         return await FindAsync(id, cancellationToken);
     }
 
+    [McpServerTool(Name = "accept_task", Destructive = true)]
+    [Description("Accepts a task in review: merges its pull requests into their base branches and ends the task as done. " +
+        "Accepting is a person's decision; ask before calling. If a pull request cannot be merged, the error says why and the task stays in review.")]
+    public Task<TaskView> AcceptTaskAsync(
+        [Description("The task id.")] string id,
+        CancellationToken cancellationToken = default) =>
+        DecidedAsync(id, review.AcceptAsync(id, cancellationToken), cancellationToken);
+
+    [McpServerTool(Name = "send_back_task", Destructive = false)]
+    [Description("Sends a task in review back to its agent's session with remarks to work in; the task runs again and returns to review. " +
+        "The remarks are also left on its pull requests.")]
+    public Task<TaskView> SendBackTaskAsync(
+        [Description("The task id.")] string id,
+        [Description("What to change and why, complete in itself: the agent sees nothing else of the review.")] string remarks,
+        CancellationToken cancellationToken = default) =>
+        DecidedAsync(id, review.SendBackAsync(id, remarks, cancellationToken), cancellationToken);
+
+    [McpServerTool(Name = "decline_task", Destructive = true)]
+    [Description("Declines a task in review: closes its pull requests without merging and cancels the task. Declining is a person's " +
+        "decision; ask before calling.")]
+    public Task<TaskView> DeclineTaskAsync(
+        [Description("The task id.")] string id,
+        [Description("Why, left on the pull requests and the task.")] string? reason = null,
+        CancellationToken cancellationToken = default) =>
+        DecidedAsync(id, review.DeclineAsync(id, reason, cancellationToken), cancellationToken);
+
     [McpServerTool(Name = "answer_questions")]
     [Description("Answers the open questions of a task awaiting answers, which carries it on. Give an answer to every open " +
         "question: the ids of the chosen options (exactly one unless the question is multiSelect) and an optional note. A question " +
@@ -269,6 +297,18 @@ public sealed class SwarmTools(
         "and its latest event, and the version each registered with.")]
     public Task<IReadOnlyList<WorkerView>> ListWorkersAsync(CancellationToken cancellationToken = default) =>
         workers.ListAsync(cancellationToken);
+
+    private async Task<TaskView> DecidedAsync(string id, Task<ReviewDecision> decision, CancellationToken cancellationToken)
+    {
+        var (outcome, error) = await decision;
+        if (error is not null)
+        {
+            throw new McpException(error);
+        }
+
+        Check(id, "", outcome, "The task is not in review.");
+        return await FindAsync(id, cancellationToken);
+    }
 
     private async Task<TaskView> FindAsync(string id, CancellationToken cancellationToken) =>
         await store.GetAsync(id, cancellationToken) ?? throw NotFound(id);

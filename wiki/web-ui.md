@@ -29,7 +29,8 @@ it registered with, in red when it is not the master's own, which the header sho
 The task list (`/ui/tasks`) filters by `TaskFilter` (kept in `?filter=`).
 
 The task page offers the stop, continue, requeue, cancel and retry actions of `TaskControl` and `TaskStore`
-([tasks.md](tasks.md)), shows a task awaiting answers its open questions (`QuestionForm`: a radio group for a
+([tasks.md](tasks.md)) and, for a task in review, those of `TaskReview` ([forge.md](forge.md)), shows a task
+awaiting answers its open questions (`QuestionForm`: a radio group for a
 question with one answer, checkboxes for one with several, the recommended options chosen at first; what the person
 chose is kept in the component across the page's reloads until it is sent) and every round of them under Decisions
 (`DecisionList`), and shows the task's events by run (`EventRuns`, the run kept in `?run=`, the latest followed

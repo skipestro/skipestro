@@ -2,6 +2,7 @@
 @inherits LivePage
 @inject TaskStore Store
 @inject TaskControl Control
+@inject TaskReview Review
 @inject TaskDeletion Deletion
 @inject TaskQuestions Questions
 @inject IDialogService Dialogs
@@ -52,6 +53,14 @@ else
                 <FluentButton IconStart="@(new Icons.Regular.Size20.ArrowUndo())" OnClick="RequeueAsync">Back to the queue</FluentButton>
                 <FluentButton IconStart="@(new Icons.Regular.Size20.Dismiss())" OnClick="CancelAsync">Cancel</FluentButton>
                 break;
+            case SwarmTaskStatus.InReview when _deciding:
+                <FluentSpinner Size="SpinnerSize.Tiny" /><span class="muted">Asking the forge…</span>
+                break;
+            case SwarmTaskStatus.InReview:
+                <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size20.Checkmark())" OnClick="AcceptAsync">Accept</FluentButton>
+                <FluentButton IconStart="@(new Icons.Regular.Size20.ArrowUndo())" OnClick="@(() => OpenRemarksAsync(declining: false))">Send back</FluentButton>
+                <FluentButton IconStart="@(new Icons.Regular.Size20.Dismiss())" OnClick="@(() => OpenRemarksAsync(declining: true))">Decline</FluentButton>
+                break;
             case SwarmTaskStatus.Failed or SwarmTaskStatus.Cancelled:
                 <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size20.ArrowClockwise())" OnClick="OpenRetryAsync">Start again</FluentButton>
                 <FluentButton IconStart="@(new Icons.Regular.Size20.Delete())" OnClick="DeleteAsync">Delete</FluentButton>
@@ -65,6 +74,11 @@ else
     @if (_task.Error is not null)
     {
         <FluentMessageBar Intent="MessageBarIntent.Error" Layout="MessageBarLayout.MultiLine" AllowDismiss="false" Class="task-error">@_task.Error</FluentMessageBar>
+    }
+
+    @if (_refusal is not null && _task.Status == SwarmTaskStatus.InReview)
+    {
+        <FluentMessageBar Intent="MessageBarIntent.Warning" Layout="MessageBarLayout.MultiLine" AllowDismiss="false" Class="task-error">@_refusal</FluentMessageBar>
     }
 
     @if (_task.Status == SwarmTaskStatus.AwaitingAnswer && _questions.Any(q => q.IsOpen))
@@ -139,6 +153,24 @@ else
             </ActionTemplate>
         </FluentDialogBody>
     </FluentDialog>
+
+    <FluentDialog @ref="_remarksDialog">
+        <FluentDialogBody>
+            <TitleTemplate>@(_declining ? "Decline the task" : "Send the task back")</TitleTemplate>
+            <ChildContent>
+                <p>
+                    @(_declining
+                        ? "Its pull requests are closed without merging and the task is cancelled. The reason, if given, is left on them."
+                        : "The agent goes on in its session with these remarks, which are also left on the pull requests.")
+                </p>
+                <FluentTextArea @bind-Value="_remarks" Placeholder="@(_declining ? "Why (optional)" : "What to change")" Width="100%" Height="8rem" AriaLabel="@(_declining ? "Reason" : "Remarks for the agent")" />
+            </ChildContent>
+            <ActionTemplate>
+                <FluentButton Appearance="ButtonAppearance.Primary" OnClick="SendRemarksAsync">@(_declining ? "Decline" : "Send back")</FluentButton>
+                <FluentButton OnClick="@(() => _remarksDialog!.HideAsync())">Close</FluentButton>
+            </ActionTemplate>
+        </FluentDialogBody>
+    </FluentDialog>
 }
 
 @code {
@@ -153,6 +185,11 @@ else
     private string? _tab = "activity";
     private string? _retryNote;
     private FluentDialog? _retryDialog;
+    private bool _deciding;
+    private bool _declining;
+    private string? _remarks;
+    private string? _refusal;
+    private FluentDialog? _remarksDialog;
 
     [Parameter]
     public string Id { get; set; } = "";
@@ -210,6 +247,49 @@ else
         {
             await ControlAsync(Control.CancelAsync);
         }
+    }
+
+    private async Task AcceptAsync()
+    {
+        var answer = await Dialogs.ShowConfirmationAsync(
+            "Its pull requests are merged into their base branches and the task is done.",
+            "Accept the task?",
+            "Accept the task",
+            "Not yet");
+        if (!answer.Cancelled)
+        {
+            await DecideAsync(Review.AcceptAsync(Id, CancellationToken.None));
+        }
+    }
+
+    private async Task OpenRemarksAsync(bool declining)
+    {
+        _declining = declining;
+        _remarks = null;
+        await _remarksDialog!.ShowAsync();
+    }
+
+    private async Task SendRemarksAsync()
+    {
+        await _remarksDialog!.HideAsync();
+        await DecideAsync(_declining ? Review.DeclineAsync(Id, _remarks, CancellationToken.None) : Review.SendBackAsync(Id, _remarks, CancellationToken.None));
+    }
+
+    /// <summary>Waits for a decision, which may take the forge some seconds, and shows why it was refused, if it was.</summary>
+    private async Task DecideAsync(Task<ReviewDecision> decision)
+    {
+        (_deciding, _refusal) = (true, null);
+        StateHasChanged();
+        try
+        {
+            _refusal = (await decision).Error;
+        }
+        finally
+        {
+            _deciding = false;
+        }
+
+        await LoadAsync(CancellationToken.None);
     }
 
     private async Task DeleteAsync()

@@ -63,6 +63,16 @@ public interface IForge
 
     Task<PullRequestStatus> GetPullRequestAsync(string project, long number, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Merges the pull request the way its repository merges by default, if its head is still
+    /// <paramref name="headCommit"/>.
+    /// </summary>
+    /// <returns>Null once it is merged, else why the forge would not merge it, as a sentence.</returns>
+    Task<string?> MergePullRequestAsync(string project, long number, string headCommit, CancellationToken cancellationToken);
+
+    /// <summary>Closes the pull request without merging it.</summary>
+    Task ClosePullRequestAsync(string project, long number, CancellationToken cancellationToken);
+
     /// <summary>Replaces the pull request's description.</summary>
     Task UpdatePullRequestBodyAsync(string project, long number, string body, CancellationToken cancellationToken);
 

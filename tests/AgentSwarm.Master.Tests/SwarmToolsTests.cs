@@ -1,5 +1,6 @@
 using AgentSwarm.Contracts;
 using AgentSwarm.Master.Events;
+using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Mcp;
 using AgentSwarm.Master.Scheduling;
 using AgentSwarm.Master.Tasks;
@@ -37,12 +38,14 @@ public sealed class SwarmToolsTests : IAsyncLifetime
         _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(outbox, new UsagePricing(options), TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
+        var control = new TaskControl(_db.Database, outbox, TimeProvider.System);
         _tools = new SwarmTools(
             _store,
             new TaskCreation(_store, options),
-            new TaskControl(_db.Database, outbox, TimeProvider.System),
+            control,
             new TaskQuestions(_db.Database, outbox, TimeProvider.System),
             new TaskDeletion(_db.Database, outbox),
+            new TaskReview(_db.Database, new FakeForges([]), control, NullLogger<TaskReview>.Instance),
             _registry,
             options);
     }
@@ -60,6 +63,25 @@ public sealed class SwarmToolsTests : IAsyncLifetime
 
         Assert.Equal(("app", "Fix", "Do it.", "haiku", SwarmTaskStatus.Queued), (task.Repository, task.Title, task.Description, task.Model, task.Status));
         Assert.Equal(task.Id, Assert.Single(await _store.ListAsync(Ct)).Id);
+    }
+
+    [Fact]
+    public async Task Decisions_on_a_task_not_in_review_are_refused()
+    {
+        var task = await _tools.CreateTaskAsync("app", "Queued", "", cancellationToken: Ct);
+
+        foreach (var decide in new Func<string, Task>[]
+        {
+            id => _tools.AcceptTaskAsync(id, Ct),
+            id => _tools.SendBackTaskAsync(id, "Rename it.", Ct),
+            id => _tools.DeclineTaskAsync(id, null, Ct),
+        })
+        {
+            Assert.Equal("The task is not in review.", (await Assert.ThrowsAsync<McpException>(() => decide(task.Id))).Message);
+            Assert.Equal("There is no task 'nope'.", (await Assert.ThrowsAsync<McpException>(() => decide("nope"))).Message);
+        }
+
+        Assert.Equal(SwarmTaskStatus.Queued, (await _store.GetAsync(task.Id, Ct))!.Status);
     }
 
     [Fact]

@@ -31,6 +31,12 @@ public sealed record CreateTaskRequest(
 /// <summary>Optional request body of POST /tasks/{id}/retry: a note the agent gets with the task.</summary>
 public sealed record RetryTaskRequest(string? Message = null);
 
+/// <summary>
+/// The body of POST /tasks/{id}/send-back, whose message says what to change, and the optional one of
+/// POST /tasks/{id}/decline, whose message says why.
+/// </summary>
+public sealed record ReviewTaskRequest(string? Message = null);
+
 /// <summary>The body of POST /tasks/{id}/answers: an answer to each open question of the task.</summary>
 public sealed record AnswerTaskRequest(IReadOnlyList<QuestionAnswer>? Answers);
 
@@ -88,6 +94,7 @@ public static class MasterApp
         builder.Services.AddHostedService<SchedulerService>();
         builder.Services.AddSingleton<IForgeRegistry, ForgeRegistry>();
         builder.Services.AddSingleton<ForgeSynchronizer>();
+        builder.Services.AddSingleton<TaskReview>();
         builder.Services.AddHostedService<ForgeSyncService>();
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
         builder.Services.AddFluentUIComponents();
@@ -185,7 +192,24 @@ public static class MasterApp
         MapControl(tasks, "continue", (control, id, ct) => control.ContinueAsync(id, ct));
         MapControl(tasks, "requeue", (control, id, ct) => control.RequeueAsync(id, ct));
         MapControl(tasks, "cancel", (control, id, ct) => control.CancelAsync(id, ct));
+
+        // Decide on a task in review from here rather than on its pull requests.
+        tasks.MapPost("/{id}/accept", (string id, TaskReview review, TaskStore store, CancellationToken ct) =>
+            DecidedAsync(review.AcceptAsync(id, ct), id, store, ct));
+        tasks.MapPost("/{id}/send-back", (string id, ReviewTaskRequest request, TaskReview review, TaskStore store, CancellationToken ct) =>
+            DecidedAsync(review.SendBackAsync(id, request.Message, ct), id, store, ct));
+        tasks.MapPost("/{id}/decline", (string id, ReviewTaskRequest? request, TaskReview review, TaskStore store, CancellationToken ct) =>
+            DecidedAsync(review.DeclineAsync(id, request?.Message, ct), id, store, ct));
     }
+
+    private static async Task<IResult> DecidedAsync(Task<ReviewDecision> decision, string id, TaskStore store, CancellationToken cancellationToken) =>
+        await decision switch
+        {
+            { Outcome: ControlOutcome.Done } => Results.Ok(await store.GetAsync(id, cancellationToken)),
+            { Outcome: ControlOutcome.NotFound } => Results.NotFound(),
+            { Error: { } error } => Results.Conflict(new { error }),
+            _ => Results.Conflict(new { error = "The task is not in review." }),
+        };
 
     private static void MapControl(
         RouteGroupBuilder tasks,

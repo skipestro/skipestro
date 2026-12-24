@@ -30,6 +30,21 @@ closed while a review is worked in or while the task is stopped:
 - new changes-requested reviews, for a task in review only → `ContinueTask` to the same worker's session, grouped
   by repository, or back to the queue with the reviews in the prompt if the worker was removed.
 
+## Deciding from the master
+
+`TaskReview` decides on a task in review without going to the forge (`POST /tasks/{id}/accept|send-back|decline`,
+buttons on the task page, MCP tools): accept merges its pull requests and ends it `Done`, send back is a review
+whose remarks are also left as a comment, decline closes the pull requests and ends it `Cancelled`. The forge is
+called first and the task changed after, so a decision that failed halfway is made by asking again.
+
+- Only the commit the worker reported (`task_changes.commit_sha`) is merged; a branch someone moved is refused.
+- The way of merging and deleting the branch follow the repository's own defaults on Forgejo.
+- Pull requests of several repositories cannot be merged as one: a refused one leaves the task in review with the
+  others merged already, which the error names.
+- Forgejo answers "try again later" both while it checks a fresh push and for a conflict; the adapter retries for
+  about ten seconds and then calls it a conflict.
+- A repository on no forge has nothing to merge: accepting ends the task and names the branch left.
+
 ## Ending a task from the forge
 
 `TaskControl.EndFromForgeAsync` ends a task at once (`ReleaseTask` to its worker) unless its session runs. A running
