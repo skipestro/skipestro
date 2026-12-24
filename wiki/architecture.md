@@ -21,5 +21,7 @@ Each node has its own SQLite file with embedded migrations: `MessagingSchema` (v
 ## Configuration binding
 
 Configuration binding appends to pre-filled collections, so option classes start lists and dictionaries empty and
-defaults live in `appsettings.json`. Where a node's configuration comes from is in
+defaults live in `appsettings.json`. The worker's
+`Agent` section is the exception (`AgentOptions.Bind`): installed settings files still carry its keys under `Sidecar`,
+and a default in `appsettings.json` would win over them, so its defaults are in code. Where a node's configuration comes from is in
 [deployment.md](deployment.md).

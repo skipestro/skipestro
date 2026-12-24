@@ -28,6 +28,7 @@ public static class WorkerApp
 
         var section = builder.Configuration.GetSection(WorkerOptions.Section);
         builder.Services.Configure<WorkerOptions>(section);
+        builder.Services.Configure<AgentOptions>(agent => agent.Bind(builder.Configuration));
         builder.Services.Configure<SidecarOptions>(builder.Configuration.GetSection(SidecarOptions.Section));
         var options = section.Get<WorkerOptions>() ?? new WorkerOptions();
         if (!Subjects.IsValidToken(options.Id))

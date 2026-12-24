@@ -235,7 +235,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
         await master.StartAsync(ct);
 
         var workerSettings = FakeSidecar.Configuration();
-        workerSettings["Sidecar:Environment:FAKE_SIDECAR_MODE"] = "hang";
+        workerSettings["Agent:Environment:FAKE_SIDECAR_MODE"] = "hang";
         workerSettings["Worker:Id"] = "worker-1";
         workerSettings["Worker:NatsUrl"] = _nats.Url;
         workerSettings["Worker:DatabasePath"] = Path.Combine(_repo.Root, "worker.db");
@@ -297,7 +297,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
         await master.StartAsync(ct);
 
         var workerSettings = FakeSidecar.Configuration();
-        workerSettings["Sidecar:Environment:FAKE_SIDECAR_MODE"] = "questions";
+        workerSettings["Agent:Environment:FAKE_SIDECAR_MODE"] = "questions";
         workerSettings["Worker:Id"] = "worker-1";
         workerSettings["Worker:NatsUrl"] = _nats.Url;
         workerSettings["Worker:DatabasePath"] = Path.Combine(_repo.Root, "worker.db");

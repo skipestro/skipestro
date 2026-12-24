@@ -12,7 +12,10 @@ namespace AgentSwarm.Worker.Agents;
 /// one JSON event per line from its stdout. Cancelling sends a cancel request and kills
 /// the process if it does not stop within the grace period.
 /// </summary>
-public sealed class SidecarAgentRuntime(IOptions<SidecarOptions> options, ILogger<SidecarAgentRuntime> logger) : IAgentRuntime
+public sealed class SidecarAgentRuntime(
+    IOptions<SidecarOptions> options,
+    IOptions<AgentOptions> agentOptions,
+    ILogger<SidecarAgentRuntime> logger) : IAgentRuntime
 {
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -27,8 +30,9 @@ public sealed class SidecarAgentRuntime(IOptions<SidecarOptions> options, ILogge
     {
         ArgumentNullException.ThrowIfNull(request);
         var settings = options.Value;
+        var agent = agentOptions.Value;
 
-        using var process = Start(settings);
+        using var process = Start(settings, agent);
         var stderr = PumpStderrAsync(process);
 
         await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(
@@ -36,12 +40,12 @@ public sealed class SidecarAgentRuntime(IOptions<SidecarOptions> options, ILogge
                 "start",
                 request.Prompt,
                 request.WorkingDirectory,
-                settings.AllowedTools,
-                settings.PermissionMode,
+                agent.AllowedTools,
+                agent.PermissionMode,
                 settings.MaxTurns,
                 settings.MaxBudgetUsd,
-                request.Model ?? settings.Model,
-                AgentRules.SystemPrompt,
+                request.Model ?? agent.Model,
+                AgentRules.Unattended,
                 request.ResumeSessionId,
                 request.UnnamedBranches?.Select(b => new UnnamedBranch(b.Key, b.Value)).ToList()),
             Json));
@@ -78,7 +82,7 @@ public sealed class SidecarAgentRuntime(IOptions<SidecarOptions> options, ILogge
         }
     }
 
-    private Process Start(SidecarOptions settings)
+    private Process Start(SidecarOptions settings, AgentOptions agent)
     {
         var start = new ProcessStartInfo(settings.Command)
         {
@@ -97,7 +101,7 @@ public sealed class SidecarAgentRuntime(IOptions<SidecarOptions> options, ILogge
 
         start.Environment["PYTHONUNBUFFERED"] = "1";
         start.Environment["PYTHONIOENCODING"] = "utf-8";
-        foreach (var (name, value) in settings.Environment)
+        foreach (var (name, value) in agent.Environment)
         {
             start.Environment[name] = value;
         }

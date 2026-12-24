@@ -31,9 +31,9 @@ public sealed class SidecarAgentRuntimeTests : IDisposable
     [Fact]
     public async Task Model_of_the_request_wins_over_the_settings()
     {
-        var options = FakeSidecar.Options();
-        options.Model = "sonnet";
-        var runtime = new SidecarAgentRuntime(Options.Create(options), NullLogger<SidecarAgentRuntime>.Instance);
+        var agent = FakeSidecar.Agent();
+        agent.Model = "sonnet";
+        var runtime = Runtime(agent);
         var texts = new List<string?>();
 
         await foreach (var agentEvent in runtime.RunAsync(new AgentRunRequest("Fix the bug", _workDir, Model: "haiku"), TestContext.Current.CancellationToken))
@@ -48,15 +48,13 @@ public sealed class SidecarAgentRuntimeTests : IDisposable
     public async Task Session_is_told_how_AgentSwarm_runs_it()
     {
         var rulesFile = Path.Combine(Directory.CreateTempSubdirectory("agentswarm-rules-").FullName, "rules.txt");
-        var options = FakeSidecar.Options();
-        options.Environment["FAKE_SIDECAR_RULES_FILE"] = rulesFile;
-        var runtime = new SidecarAgentRuntime(Options.Create(options), NullLogger<SidecarAgentRuntime>.Instance);
+        var runtime = Runtime(FakeSidecar.Agent(("FAKE_SIDECAR_RULES_FILE", rulesFile)));
 
         await foreach (var _ in runtime.RunAsync(new AgentRunRequest("Fix the bug", _workDir), TestContext.Current.CancellationToken))
         {
         }
 
-        Assert.Equal(AgentRules.SystemPrompt, await File.ReadAllTextAsync(rulesFile, TestContext.Current.CancellationToken));
+        Assert.Equal(AgentRules.Unattended, await File.ReadAllTextAsync(rulesFile, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -133,10 +131,8 @@ public sealed class SidecarAgentRuntimeTests : IDisposable
         return events;
     }
 
-    private static SidecarAgentRuntime Runtime(string mode)
-    {
-        var options = FakeSidecar.Options();
-        options.Environment["FAKE_SIDECAR_MODE"] = mode;
-        return new SidecarAgentRuntime(Options.Create(options), NullLogger<SidecarAgentRuntime>.Instance);
-    }
+    private static SidecarAgentRuntime Runtime(string mode) => Runtime(FakeSidecar.Agent(("FAKE_SIDECAR_MODE", mode)));
+
+    private static SidecarAgentRuntime Runtime(AgentOptions agent) =>
+        new(Options.Create(FakeSidecar.Options()), Options.Create(agent), NullLogger<SidecarAgentRuntime>.Instance);
 }

@@ -84,7 +84,7 @@ public sealed class WorkerMessagingServiceTests : IAsyncLifetime
             new InboxProcessor(db.Database, new Inbox(TimeProvider.System), outbox),
             applier,
             options,
-            Options.Create(new SidecarOptions()),
+            Options.Create(new AgentOptions()),
             TimeProvider.System,
             NullLogger<WorkerMessagingService>.Instance);
     }

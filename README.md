@@ -140,7 +140,7 @@ repository; one closed without merging cancels the task, and the issue's comment
 A label such as `model:haiku` on the issue picks the model its task runs on (`Master:ModelLabelPrefix`): an alias
 Claude Code knows (`haiku`, `sonnet`, `opus`) or a full model id. A task that names none runs on
 `Master:WorkspaceModel` if it works across a workspace (an issue in its root, with members), else on
-`Master:DefaultModel`, and without those on the worker's `Sidecar:Model` or Claude Code's default. The model is not
+`Master:DefaultModel`, and without those on the worker's `Agent:Model` or Claude Code's default. The model is not
 checked in advance: a name Claude Code does not know fails the task. A rule of thumb: Haiku for simple changes that
 need no design decisions (its label set by hand), Sonnet as the default, Opus for work across a workspace.
 
@@ -225,8 +225,8 @@ curl -X POST http://localhost:5080/tasks -H "Content-Type: application/json" \
   -d "{\"repository\":\"shop\",\"title\":\"Show order totals\",\"description\":\"\",\"members\":[\"backend\"],\"baseBranches\":{\"backend\":\"feature/totals\"}}"
 ```
 
-The sidecar's limits (allowed tools, permission mode, turns, budget, model) are under `Sidecar` in the worker's
-`appsettings.json`. A session may take 500 turns and cost $100 (`Sidecar:MaxTurns`, `Sidecar:MaxBudgetUsd`, to be set
+What a session may do (allowed tools, permission mode, model, environment variables) is under `Agent` in the worker's
+settings; files that still have these under `Sidecar` keep working. A session may take 500 turns and cost $100 (`Sidecar:MaxTurns`, `Sidecar:MaxBudgetUsd`, to be set
 in the worker's settings file to change them): ceilings against a session that runs away, not a budget for a task. The agent runs without anyone to approve a request, so whatever is not allowed there is refused:
 by default it may edit files and run any command in Bash or PowerShell, which it needs to commit, build and test.
 What keeps it in bounds is the account it runs as, without administrator rights on an installed worker.

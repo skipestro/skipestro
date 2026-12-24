@@ -24,7 +24,7 @@ public sealed class WorkerMessagingService(
     InboxProcessor inboxProcessor,
     WorkerCommandApplier commandApplier,
     IOptions<WorkerOptions> options,
-    IOptions<SidecarOptions> sidecar,
+    IOptions<AgentOptions> agent,
     TimeProvider timeProvider,
     ILogger<WorkerMessagingService> logger) : BackgroundService
 {
@@ -124,15 +124,15 @@ public sealed class WorkerMessagingService(
 
     private AgentAuth DetectAuth()
     {
-        var auth = AgentCredentials.Detect(sidecar.Value, Environment.GetEnvironmentVariable, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        var auth = AgentCredentials.Detect(agent.Value, Environment.GetEnvironmentVariable, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         if (auth == AgentAuth.None)
         {
             logger.LogWarning(
-                "No Claude credentials: set {ApiKey} or {Token} in Sidecar:Environment and restart the worker. The master gives it no tasks until then.",
+                "No Claude credentials: set {ApiKey} or {Token} in Agent:Environment and restart the worker. The master gives it no tasks until then.",
                 AgentCredentials.ApiKeyVariable,
                 AgentCredentials.TokenVariable);
         }
-        else if (AgentCredentials.HasKeyAndToken(sidecar.Value, Environment.GetEnvironmentVariable))
+        else if (AgentCredentials.HasKeyAndToken(agent.Value, Environment.GetEnvironmentVariable))
         {
             logger.LogWarning(
                 "Both {ApiKey} and {Token} are set; the agent signs in with the API key. Remove the one not meant.",

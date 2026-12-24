@@ -60,7 +60,49 @@ public sealed class RepositoryAccess
     public string? SshKeyPath { get; set; }
 }
 
-/// <summary>How to start the agent sidecar and what the session may do, section "Sidecar".</summary>
+/// <summary>
+/// What an agent session may do and how it signs in, whichever way it is started, section "Agent". Settings files
+/// from before this section name the same keys under "Sidecar"; they still count where "Agent" does not set them.
+/// </summary>
+public sealed class AgentOptions
+{
+    public const string Section = "Agent";
+
+    // Not in appsettings.json: a default there would win over what an older settings file has under "Sidecar".
+    private static readonly string[] DefaultTools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "PowerShell"];
+
+    /// <summary>Tools the agent may use without asking; without any set, the ones a coding task needs.</summary>
+    public List<string> AllowedTools { get; set; } = [];
+
+    public string? PermissionMode { get; set; } = "acceptEdits";
+
+    /// <summary>The model for tasks that name none; unset, Claude Code's own default.</summary>
+    public string? Model { get; set; }
+
+    /// <summary>Extra environment variables for the session, the Claude credentials among them.</summary>
+    public Dictionary<string, string> Environment { get; set; } = [];
+
+    /// <summary>Fills these options from a node's configuration.</summary>
+    public void Bind(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        configuration.GetSection(SidecarOptions.Section).Bind(this);
+        var section = configuration.GetSection(Section);
+        if (section.GetSection(nameof(AllowedTools)).GetChildren().Any())
+        {
+            // Binding appends to a list that already has entries.
+            AllowedTools = [];
+        }
+
+        section.Bind(this);
+        if (AllowedTools.Count == 0)
+        {
+            AllowedTools = [.. DefaultTools];
+        }
+    }
+}
+
+/// <summary>How to start the agent sidecar and when to stop it, section "Sidecar".</summary>
 public sealed class SidecarOptions
 {
     public const string Section = "Sidecar";
@@ -71,14 +113,8 @@ public sealed class SidecarOptions
     /// </summary>
     public string Command { get; set; } = "agentswarm-sidecar";
 
-    // Collections start empty: configuration binding appends to a pre-filled list
-    // instead of replacing it. Defaults live in appsettings.json.
+    // Collections start empty: configuration binding appends to a pre-filled list instead of replacing it.
     public List<string> Arguments { get; set; } = [];
-
-    /// <summary>Tools the agent may use without asking.</summary>
-    public List<string> AllowedTools { get; set; } = [];
-
-    public string? PermissionMode { get; set; } = "acceptEdits";
 
     /// <summary>
     /// Turns a session may take. Like <see cref="MaxBudgetUsd"/> it is a ceiling against a session that
@@ -88,11 +124,6 @@ public sealed class SidecarOptions
 
     /// <summary>What a session may cost, as Claude Code reckons it; on a subscription the reckoning only.</summary>
     public decimal? MaxBudgetUsd { get; set; } = 100m;
-
-    public string? Model { get; set; }
-
-    /// <summary>Extra environment variables for the sidecar process.</summary>
-    public Dictionary<string, string> Environment { get; set; } = [];
 
     /// <summary>Time given to the sidecar to stop after a cancel before it is killed.</summary>
     public TimeSpan CancelGracePeriod { get; set; } = TimeSpan.FromSeconds(10);

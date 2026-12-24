@@ -658,7 +658,7 @@ internal sealed class LocalTask
     /// <summary>The message a continued session resumes with, instead of the task's prompt.</summary>
     public string? NextMessage { get; init; }
 
-    /// <summary>The model the master chose for the task; without one the sidecar's setting applies.</summary>
+    /// <summary>The model the master chose for the task; without one the worker's setting applies.</summary>
     public string? Model { get; init; }
 
     /// <summary>The number of the master's assignment this task is held under, put on every event of it.</summary>

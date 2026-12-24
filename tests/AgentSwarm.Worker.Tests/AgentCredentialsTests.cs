@@ -15,10 +15,10 @@ public sealed class AgentCredentialsTests : IDisposable
     [Fact]
     public void Api_key_wins_over_a_subscription_token_and_both_are_noticed()
     {
-        var sidecar = Sidecar(("ANTHROPIC_API_KEY", "sk-ant-x"), ("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-y"));
+        var agent = Agent(("ANTHROPIC_API_KEY", "sk-ant-x"), ("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-y"));
 
-        Assert.Equal(AgentAuth.ApiKey, Detect(sidecar));
-        Assert.True(AgentCredentials.HasKeyAndToken(sidecar, Lookup));
+        Assert.Equal(AgentAuth.ApiKey, Detect(agent));
+        Assert.True(AgentCredentials.HasKeyAndToken(agent, Lookup));
     }
 
     [Fact]
@@ -26,8 +26,8 @@ public sealed class AgentCredentialsTests : IDisposable
     {
         _environment["CLAUDE_CODE_OAUTH_TOKEN"] = "sk-ant-oat-y";
 
-        Assert.Equal(AgentAuth.SubscriptionToken, Detect(Sidecar()));
-        Assert.False(AgentCredentials.HasKeyAndToken(Sidecar(), Lookup));
+        Assert.Equal(AgentAuth.SubscriptionToken, Detect(Agent()));
+        Assert.False(AgentCredentials.HasKeyAndToken(Agent(), Lookup));
     }
 
     [Fact]
@@ -35,28 +35,28 @@ public sealed class AgentCredentialsTests : IDisposable
     {
         _environment["ANTHROPIC_API_KEY"] = "sk-ant-x";
 
-        Assert.Equal(AgentAuth.None, Detect(Sidecar(("ANTHROPIC_API_KEY", ""))));
+        Assert.Equal(AgentAuth.None, Detect(Agent(("ANTHROPIC_API_KEY", ""))));
     }
 
     [Fact]
     public void Stored_sign_in_is_found_in_the_profile_or_the_configured_folder()
     {
-        Assert.Equal(AgentAuth.None, Detect(Sidecar()));
+        Assert.Equal(AgentAuth.None, Detect(Agent()));
 
         Directory.CreateDirectory(Path.Combine(_profile, ".claude"));
         File.WriteAllText(Path.Combine(_profile, ".claude", ".credentials.json"), "{}");
-        Assert.Equal(AgentAuth.SubscriptionLogin, Detect(Sidecar()));
+        Assert.Equal(AgentAuth.SubscriptionLogin, Detect(Agent()));
 
-        Assert.Equal(AgentAuth.None, Detect(Sidecar(("CLAUDE_CONFIG_DIR", Path.Combine(_profile, "elsewhere")))));
+        Assert.Equal(AgentAuth.None, Detect(Agent(("CLAUDE_CONFIG_DIR", Path.Combine(_profile, "elsewhere")))));
     }
 
-    private AgentAuth Detect(SidecarOptions sidecar) => AgentCredentials.Detect(sidecar, Lookup, _profile);
+    private AgentAuth Detect(AgentOptions agent) => AgentCredentials.Detect(agent, Lookup, _profile);
 
     private string? Lookup(string name) => _environment.GetValueOrDefault(name);
 
-    private static SidecarOptions Sidecar(params (string Name, string Value)[] variables)
+    private static AgentOptions Agent(params (string Name, string Value)[] variables)
     {
-        var options = new SidecarOptions();
+        var options = new AgentOptions();
         foreach (var (name, value) in variables)
         {
             options.Environment[name] = value;

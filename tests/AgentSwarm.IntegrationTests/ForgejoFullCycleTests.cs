@@ -212,7 +212,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
 
         var workerSettings = WorkerSettings();
         workerSettings["Worker:Repositories:app:SshKeyPath"] = deployKey;
-        workerSettings["Sidecar:Environment:FAKE_SIDECAR_MODE"] = "error";
+        workerSettings["Agent:Environment:FAKE_SIDECAR_MODE"] = "error";
         using var worker = WorkerApp.Build([], builder => Use(builder.Configuration, workerSettings));
         await worker.StartAsync(Ct);
 
