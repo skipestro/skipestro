@@ -3,7 +3,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, notify, panes, readTextFile, run, shared, spaces, terminals, theme } from "herdr";
 import { parseProjects } from "./catalog.js";
-import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, reasonOf, repositoriesOf, spent, stateOf, tabOf, timeOf, waitOf, workspaceFor } from "./board.js";
+import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, reasonOf, repositoriesOf, reviewsOf, spent, stateOf, tabOf, timeOf, waitOf, workspaceFor } from "./board.js";
 import { MASTER, cards } from "./master.js";
 import { action, ask } from "./ui.js";
 
@@ -89,11 +89,10 @@ export class Overview {
     else run("tab.new", { name, mod: "projects", props: { view: "diff", task: card.id, repository: change.repository } });
   }
 
-  /** A repository a task in review changed. The decisions are made beside the changes, not blindly here. */
-  renderChange(card, change) {
+  /** What a task in review changed in a repository. The decisions are made beside the changes, not blindly here. */
+  changeButtons(card, change) {
     const id = `${card.id}-${change.repository}`;
-    return h_flex().gap(5).items_center()
-      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(theme().muted).child(change.repository))
+    return h_flex().flex_none().gap(5)
       .when(Boolean(change.pullRequestUrl), (el) => el.child(action(`pr-${id}`, "Open PR", (cx) => cx.open_url(change.pullRequestUrl))))
       .child(action(`diff-${id}`, "View diff", () => this.openDiff(card, change)));
   }
@@ -115,23 +114,34 @@ export class Overview {
   }
 
   /** The tasks that wait for a person, of all projects whatever the filter, each with the whole reason. */
-  renderAttention(list) {
+  renderAttention(urgent, reviews) {
     const t = theme();
-    const row = (card, index) => v_flex().id(`a-${card.id}`).px(10).py(8).gap(3).when(index > 0, (el) => el.border_t_1().border_color(t.border))
-      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.open(card, cx))
-      .child(h_flex().gap(6).items_start().when(Boolean(card.agent), (el) => el.child(this.agentIcon(card, "attention")))
-        .child(div().flex_1().min_w(0).text_size(12.8).child(card.title))
-        .child(div().flex_none().mt(2).text_size(11).text_color(t.dim)
-          .child([...(card.workerId ? [card.workerId] : []), ...spent(card), ago(card.updatedAt, Date.now())].join(" · "))))
-      .child(h_flex().items_start().text_size(11.5).text_color(t.dim).child(div().flex_none().child(`${card.repository} · `))
-        .child(div().flex_1().min_w(0).text_color(this.stateColor(waitOf(card))).child(reasonOf(card))));
+    const row = (card, index) => {
+      const changes = card.status === "InReview" ? card.changes ?? [] : [];
+      // The buttons fit beside the reason unless they have to tell which repository they are for.
+      const own = changes.length === 1 && changes[0].repository === card.repository;
+      return v_flex().id(`a-${card.id}`).px(10).py(8).gap(3).when(index > 0, (el) => el.border_t_1().border_color(t.border))
+        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.open(card, cx))
+        .child(h_flex().gap(6).items_start().when(Boolean(card.agent), (el) => el.child(this.agentIcon(card, "attention")))
+          .child(div().flex_1().min_w(0).text_size(12.8).child(card.title))
+          .child(div().flex_none().mt(2).text_size(11).text_color(t.dim)
+            .child([...(card.workerId ? [card.workerId] : []), ...spent(card), ago(card.updatedAt, Date.now())].join(" · "))))
+        .child(h_flex().items_start().text_size(11.5).text_color(t.dim).child(div().flex_none().child(`${card.repository} · `))
+          .child(div().flex_1().min_w(0).text_color(this.stateColor(waitOf(card))).child(reasonOf(card)))
+          .when(own, (el) => el.child(this.changeButtons(card, changes[0]))))
+        .children(own ? [] : changes.map((change) => h_flex().items_center().text_size(11.5).text_color(t.dim)
+          .child(div().flex_1().min_w(0).truncate().child(change.repository)).child(this.changeButtons(card, change))));
+    };
+    const count = (title, list, color) => h_flex().gap(6).text_color(color).child(title).child(div().text_color(t.dim).child(String(list.length)));
     // A long list scrolls, so that the board keeps half of the panel.
     return v_flex().flex_none().max_h("50%").gap(8)
-      .child(h_flex().h(24).gap(6).items_center().text_size(11.5).font_semibold().text_color(t.blocked)
-        .child("Needs your attention").child(div().text_color(t.dim).child(String(list.length))))
+      // Each count has its own title, since reviews may be out of sight below the rest.
+      .child(h_flex().h(24).gap(14).items_center().text_size(11.5).font_semibold()
+        .when(urgent.length > 0, (el) => el.child(count("Needs your attention", urgent, t.blocked)))
+        .when(reviews.length > 0, (el) => el.child(count("In review", reviews, t.muted))))
       // The frame is around what scrolls, not on it, or its lower edge would scroll out of sight.
       .child(v_flex().min_h(0).rounded(8).overflow_hidden().bg(t.surface).border_1().border_color(t.border)
-        .child(v_flex().id("attention").min_h(0).overflow_y_scrollbar().children(list.map(row))));
+        .child(v_flex().id("attention").min_h(0).overflow_y_scrollbar().children([...urgent, ...reviews].map(row))));
   }
 
   renderCard(card) {
@@ -149,8 +159,7 @@ export class Overview {
       // Why a task waits is said once, in the list above the board.
       .when(Boolean(card.note) && !wait, (el) => el.child(div().text_size(11.5).text_color(t.muted).child(short(card.note))))
       .when(card.status === "Draft", (el) => el.child(h_flex()
-        .child(action(`spec-${card.id}`, this.specTab(card).tab ? "Open spec" : "Write spec", () => this.writeSpec(card)))))
-      .when(card.status === "InReview", (el) => el.children((card.changes ?? []).map((change) => this.renderChange(card, change))));
+        .child(action(`spec-${card.id}`, this.specTab(card).tab ? "Open spec" : "Write spec", () => this.writeSpec(card)))));
   }
 
   renderColumn(column, list) {
@@ -172,12 +181,13 @@ export class Overview {
     const project = this.projects.find((p) => p.name === this.filter);
     const repositories = project && repositoriesOf(project);
     const attention = attentionOf(this.cards);
+    const reviews = reviewsOf(this.cards);
     const shown = repositories ? this.cards.filter((card) => repositories.has(card.repository)) : this.cards;
     const chip = (id, text, on, name) => h_flex().id(id).h(24).px(10).items_center().rounded(12).text_size(11.5)
       .bg(on ? t.selected : t.background).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.choose(name, cx)).child(text);
     return v_flex().id("overview").size_full().p(14).gap(10).bg(t.background).text_color(t.foreground).text_size(12.8)
-      .when(attention.length > 0, (el) => el.child(this.renderAttention(attention)))
+      .when(attention.length + reviews.length > 0, (el) => el.child(this.renderAttention(attention, reviews)))
       .child(h_flex().gap(5).flex_wrap().child(chip("f-all", "All projects", !project, null))
         .children(this.projects.map((p) => chip(`f-${p.name}`, p.name, p === project, p.name))))
       .when(Boolean(this.error), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.error ?? "")))

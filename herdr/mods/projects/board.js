@@ -4,16 +4,15 @@ export const COLUMNS = [
   { id: "drafts", title: "Drafts" },
   { id: "queued", title: "Queued" },
   { id: "working", title: "Working" },
-  { id: "review", title: "In review" },
   { id: "done", title: "Done" },
 ];
 
-/** The column a card belongs to. */
+/** The column a card belongs to, or null for a task in review, which is only in the list above the board. */
 export function columnOf(card) {
   switch (card.status) {
     case "Draft": return "drafts";
     case "Queued": return "queued";
-    case "InReview": return "review";
+    case "InReview": return null;
     case "Done": case "Cancelled": case "Failed": return "done";
     default: return "working";
   }
@@ -28,6 +27,7 @@ export function waitOf(card) {
 /** Why a task waits for a person, led by what happened to it. */
 export function reasonOf(card) {
   const note = card.note ?? "";
+  if (card.status === "InReview") return note ? `In review: ${note}` : "In review";
   const wait = waitOf(card);
   // A click opens the terminal anyway, so where an agent waits is left out before what it asks permission for.
   if (wait === "waiting") return `Reason: ${note.replace(/^Waiting in the herdr terminal: /, "")}`;
@@ -44,6 +44,11 @@ export function stateOf(card) {
 /** The tasks that wait for a person: agents that wait hold a worker, so they come first, then stopped and failed tasks. */
 export function attentionOf(cards) {
   return ["waiting", "stopped", "failed"].flatMap((wait) => cards.filter((card) => waitOf(card) === wait));
+}
+
+/** The tasks in review, the one waiting longest first. They hold up nothing, so they are listed after the others. */
+export function reviewsOf(cards) {
+  return cards.filter((card) => card.status === "InReview").sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt));
 }
 
 /** The tab an agent works on a task in, on any machine, or null while no agent does. */
