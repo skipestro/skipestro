@@ -148,7 +148,7 @@ export class Review {
       : !this.files ? "Loading the changes…"
       : !files.length ? "Nothing is left to show: the base branch has these changes already."
       : this.card?.status !== "InReview" ? `The task is not in review now (${this.card?.status}).` : null;
-    return v_flex().id("review").size_full().p(14).gap(10).bg(t.background).text_color(t.foreground).text_size(12.8)
+    return v_flex().id("review").size_full().px(14).pb(14).pt(4).gap(10).bg(t.background).text_color(t.foreground).text_size(12.8)
       .child(this.renderHead())
       .when(Boolean(note), (el) => el.child(div().flex_none().text_size(11.5).text_color(this.error ? t.blocked : t.muted).child(note ?? "")))
       .when(files.length > 0, (el) => el.child(h_flex().flex_1().min_h(0).gap(12).items_start()

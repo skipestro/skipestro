@@ -127,16 +127,21 @@ export class Overview {
   renderAttention(urgent, reviews) {
     const t = theme();
     const row = (card, index) => {
-      const changed = card.status === "InReview" && card.changes?.length > 0;
+      const review = card.status === "InReview";
+      const changed = review && card.changes?.length > 0;
+      // The repositories a review changed are named beside their buttons.
+      const about = [changed ? null : card.repository, reasonOf(card)].filter(Boolean);
       return v_flex().id(`a-${card.id}`).px(10).py(8).gap(3).when(index > 0, (el) => el.border_t_1().border_color(t.border))
         .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.open(card, cx))
         .child(h_flex().gap(6).items_start().when(Boolean(card.agent), (el) => el.child(this.agentIcon(card, "attention")))
-          .child(div().flex_1().min_w(0).text_size(12.8).child(card.title))
+          // The status follows the title, away from the numbers at the right edge.
+          .child(h_flex().flex_1().min_w(0).gap(8).items_start().child(div().min_w(0).text_size(12.8).child(card.title))
+            .when(review, (el) => el.child(div().flex_none().mt(2).text_size(11).text_color(t.muted).child("In review"))))
           .child(div().flex_none().mt(2).text_size(11).text_color(t.dim)
             .child([...(card.workerId ? [card.workerId] : []), ...spent(card), ago(card.updatedAt, Date.now())].join(" · "))))
-        .child(h_flex().items_start().text_size(11.5).text_color(t.dim)
-          .when(!changed, (el) => el.child(div().flex_none().child(`${card.repository} · `)))
-          .child(div().flex_1().min_w(0).text_color(this.stateColor(waitOf(card))).child(reasonOf(card))))
+        .when(about.length > 0, (el) => el.child(h_flex().items_start().text_size(11.5).text_color(t.dim)
+          .when(about.length > 1, (el) => el.child(div().flex_none().child(`${about[0]} · `)))
+          .child(div().flex_1().min_w(0).text_color(this.stateColor(waitOf(card))).child(about.at(-1) ?? ""))))
         .when(changed, (el) => el.child(this.renderChanges(card)));
     };
     const count = (title, list, color) => h_flex().gap(6).text_color(color).child(title).child(div().text_color(t.dim).child(String(list.length)));
@@ -193,7 +198,7 @@ export class Overview {
     const chip = (id, text, on, name) => h_flex().id(id).h(24).px(10).items_center().rounded(12).text_size(11.5)
       .bg(on ? t.selected : t.background).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.choose(name, cx)).child(text);
-    return v_flex().id("overview").size_full().p(14).gap(10).bg(t.background).text_color(t.foreground).text_size(12.8)
+    return v_flex().id("overview").size_full().px(14).pb(14).pt(2).gap(10).bg(t.background).text_color(t.foreground).text_size(12.8)
       .when(attention.length + reviews.length > 0, (el) => el.child(this.renderAttention(attention, reviews)))
       .child(h_flex().gap(5).flex_wrap().child(chip("f-all", "All projects", !project, null))
         .children(this.projects.map((p) => chip(`f-${p.name}`, p.name, p === project, p.name))))

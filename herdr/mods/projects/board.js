@@ -27,7 +27,7 @@ export function waitOf(card) {
 /** Why a task waits for a person, led by what happened to it. */
 export function reasonOf(card) {
   const note = card.note ?? "";
-  if (card.status === "InReview") return note ? `In review: ${note}` : "In review";
+  if (card.status === "InReview") return note;
   const wait = waitOf(card);
   // A click opens the terminal anyway, so where an agent waits is left out before what it asks permission for.
   if (wait === "waiting") return `Reason: ${note.replace(/^Waiting in the herdr terminal: /, "")}`;
