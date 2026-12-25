@@ -18,7 +18,8 @@ public sealed class TaskBoardTests : IAsyncLifetime
     {
         _db = await TestDatabase.CreateAsync([.. MasterSchema.Migrations]);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
-        _board = new TaskBoard(_db.Database, new TaskAttention(_db.Database, Options.Create(new MasterOptions()), TimeProvider.System), TimeProvider.System);
+        var options = Options.Create(new MasterOptions { Repositories = { ["app"] = new CatalogRepository { Url = "x", BaseBranch = "trunk" } } });
+        _board = new TaskBoard(_db.Database, new TaskAttention(_db.Database, options, TimeProvider.System), options, TimeProvider.System);
     }
 
     public async ValueTask DisposeAsync() => await _db.DisposeAsync();
@@ -43,13 +44,12 @@ public sealed class TaskBoardTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Only_the_latest_ended_tasks_are_kept_with_their_pull_requests()
+    public async Task Only_the_latest_ended_tasks_are_kept()
     {
         for (var i = 0; i < TaskBoard.EndedTasks + 2; i++)
         {
             var id = await TaskAsync($"Done {i}", SwarmTaskStatus.Done);
             await ExecuteAsync("UPDATE tasks SET updated_at = @at WHERE id = @id", new { id, at = DateTimeOffset.UtcNow.AddHours(-i).ToString("O") });
-            await ExecuteAsync("INSERT INTO task_changes (task_id, repository, branch, commit_sha, updated_at, pr_url) VALUES (@id, 'app', 'b', 'c', '', 'https://forge/1')", new { id });
         }
 
         var old = await TaskAsync("Failed long ago", SwarmTaskStatus.Failed);
@@ -58,7 +58,38 @@ public sealed class TaskBoardTests : IAsyncLifetime
         var cards = await _board.ListAsync(Ct);
 
         Assert.Equal(Enumerable.Range(0, TaskBoard.EndedTasks).Select(i => $"Done {i}"), cards.Select(c => c.Title));
-        Assert.Equal(["https://forge/1"], cards[0].PullRequests);
+    }
+
+    [Fact]
+    public async Task Cards_tell_what_was_pushed_and_against_which_branch()
+    {
+        var id = await TaskAsync("In review", SwarmTaskStatus.InReview);
+        await ExecuteAsync("DELETE FROM task_repositories WHERE task_id = @id", new { id });
+        await ChangeAsync(id, "gone", "libs/gone", null, null);
+        await ChangeAsync(id, "lib", "libs/lib", "release", null);
+        await ChangeAsync(id, "app", "", null, "https://forge/1");
+        await TaskAsync("Working", SwarmTaskStatus.Running);
+
+        var cards = (await _board.ListAsync(Ct)).ToDictionary(c => c.Title, c => c.Changes);
+
+        Assert.Equal(
+            [
+                new BoardChange("app", "", "b", "trunk", "c", "https://forge/1"),
+                new BoardChange("gone", "libs/gone", "b", null, "c", null),
+                new BoardChange("lib", "libs/lib", "b", "release", "c", null),
+            ],
+            cards["In review"]);
+        Assert.Empty(cards["Working"]);
+    }
+
+    private async Task ChangeAsync(string task, string repository, string path, string? baseBranch, string? pullRequest)
+    {
+        await ExecuteAsync(
+            "INSERT INTO task_repositories (task_id, repository, path, base_branch, branch) VALUES (@task, @repository, @path, @baseBranch, 'b')",
+            new { task, repository, path, baseBranch });
+        await ExecuteAsync(
+            "INSERT INTO task_changes (task_id, repository, branch, commit_sha, updated_at, pr_url) VALUES (@task, @repository, 'b', 'c', '', @pullRequest)",
+            new { task, repository, pullRequest });
     }
 
     [Fact]

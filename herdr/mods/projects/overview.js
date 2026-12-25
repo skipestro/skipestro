@@ -81,7 +81,13 @@ export class Overview {
   open(card, cx) {
     const tab = tabOf(card.id, panes(), terminals());
     if (tab) run("tab.select", { id: tab });
-    else cx.open_url(card.pullRequests[0] || (card.status === "Draft" && card.issueUrl) || `${MASTER}/ui/task/${card.id}`);
+    else cx.open_url(card.changes?.find((change) => change.pullRequestUrl)?.pullRequestUrl || (card.status === "Draft" && card.issueUrl) || `${MASTER}/ui/task/${card.id}`);
+  }
+
+  renderChange(card, change) {
+    return h_flex().gap(5).items_center()
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(theme().muted).child(change.repository))
+      .when(Boolean(change.pullRequestUrl), (el) => el.child(this.action(`pr-${card.id}-${change.repository}`, "Open PR", (cx) => cx.open_url(change.pullRequestUrl))));
   }
 
   action(id, text, act) {
@@ -145,6 +151,7 @@ export class Overview {
         .child(div().flex_none().child([...spent(card), timeOf(card, Date.now())].join(" · "))))
       // Why a task waits is said once, in the list above the board.
       .when(Boolean(card.note) && !wait, (el) => el.child(div().text_size(11.5).text_color(t.muted).child(short(card.note))))
+      .when(card.status === "InReview", (el) => el.children((card.changes ?? []).map((change) => this.renderChange(card, change))))
       .when(actions.length > 0, (el) => el.child(h_flex().flex_wrap().gap(5).children(actions)));
   }
 

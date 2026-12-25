@@ -2,6 +2,7 @@ using System.Globalization;
 using AgentSwarm.Contracts;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
+using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master.Tasks;
 
@@ -23,15 +24,22 @@ public sealed record BoardCard(
     long? Tokens,
     decimal? CostUsd,
     string? IssueUrl,
-    IReadOnlyList<string> PullRequests,
+    IReadOnlyList<BoardChange> Changes,
     DateTimeOffset? TakenAt,
     DateTimeOffset UpdatedAt);
+
+/// <summary>
+/// What a task pushed to one repository, enough to show its diff: <paramref name="CommitSha"/> on
+/// <paramref name="Branch"/> against <paramref name="BaseBranch"/>, null for a repository no longer in the catalog.
+/// <paramref name="Path"/> is where the repository lies in its workspace, empty for the root.
+/// </summary>
+public sealed record BoardChange(string Repository, string Path, string Branch, string? BaseBranch, string CommitSha, string? PullRequestUrl);
 
 /// <summary>
 /// The tasks for a board that asks often: the drafts, those going on and the latest ended ones, without the
 /// descriptions and logs that make the full list heavy.
 /// </summary>
-public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, TimeProvider timeProvider)
+public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, IOptions<MasterOptions> options, TimeProvider timeProvider)
 {
     /// <summary>How many done and cancelled tasks the board keeps.</summary>
     public const int EndedTasks = 15;
@@ -41,11 +49,10 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
     {
         var reasons = (await attention.ListAsync(cancellationToken)).ToDictionary(i => i.TaskId, i => i.Reason);
         await using var connection = await database.OpenAsync(cancellationToken);
-        var rows = await connection.QueryAsync<CardRow>(
+        var rows = (await connection.QueryAsync<CardRow>(
             """
             SELECT t.id AS Id, t.title AS Title, t.repository AS Repository, t.status AS Status, t.worker_id AS WorkerId, t.agent AS Agent,
                    t.error AS Error, t.issue_url AS IssueUrl, t.updated_at AS UpdatedAt,
-                   (SELECT GROUP_CONCAT(c.pr_url, ' ') FROM task_changes c WHERE c.task_id = t.id) AS PullRequests,
                    (SELECT SUM(u.input_tokens + u.cache_creation_tokens + u.cache_read_tokens + u.output_tokens)
                     FROM message_usage u WHERE u.task_id = t.id) AS Tokens,
                    (SELECT SUM(u.cost_micro_usd) FROM message_usage u WHERE u.task_id = t.id) AS CostMicroUsd,
@@ -68,7 +75,17 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
                 ended = new[] { SwarmTaskStatus.Done, SwarmTaskStatus.Cancelled },
                 since = (timeProvider.GetUtcNow() - TaskAttention.RecentFailures).ToString("O"),
                 limit = EndedTasks,
-            });
+            })).ToList();
+        var changes = (await connection.QueryAsync<ChangeRow>(
+            """
+            SELECT c.task_id AS TaskId, c.repository AS Repository, COALESCE(r.path, '') AS Path, c.branch AS Branch,
+                   r.base_branch AS BaseBranch, c.commit_sha AS CommitSha, c.pr_url AS PullRequestUrl
+            FROM task_changes c
+            LEFT JOIN task_repositories r ON r.task_id = c.task_id AND r.repository = c.repository
+            WHERE c.task_id IN @ids
+            ORDER BY r.path, c.repository
+            """,
+            new { ids = rows.Select(r => r.Id).ToArray() })).ToLookup(c => c.TaskId);
         return rows.Select(row =>
         {
             var atTerminal = TerminalWait.Is(row.LastEvent);
@@ -84,7 +101,13 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
                 row.Tokens,
                 row.CostMicroUsd / 1_000_000m,
                 row.IssueUrl,
-                row.PullRequests?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [],
+                changes[row.Id].Select(c => new BoardChange(
+                    c.Repository,
+                    c.Path,
+                    c.Branch,
+                    c.BaseBranch ?? options.Value.Repositories.GetValueOrDefault(c.Repository)?.BaseBranch,
+                    c.CommitSha,
+                    c.PullRequestUrl)).ToList(),
                 row.TakenAt is null ? null : DateTimeOffset.Parse(row.TakenAt, CultureInfo.InvariantCulture),
                 DateTimeOffset.Parse(row.UpdatedAt, CultureInfo.InvariantCulture));
         }).ToList();
@@ -102,9 +125,19 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
         public long? CostMicroUsd { get; init; }
         public string? Error { get; init; }
         public string? IssueUrl { get; init; }
-        public string? PullRequests { get; init; }
         public string? LastEvent { get; init; }
         public string? TakenAt { get; init; }
         public string UpdatedAt { get; init; } = "";
+    }
+
+    private sealed class ChangeRow
+    {
+        public string TaskId { get; init; } = "";
+        public string Repository { get; init; } = "";
+        public string Path { get; init; } = "";
+        public string Branch { get; init; } = "";
+        public string? BaseBranch { get; init; }
+        public string CommitSha { get; init; } = "";
+        public string? PullRequestUrl { get; init; }
     }
 }
