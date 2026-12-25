@@ -135,8 +135,8 @@ export class Overview {
         .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.open(card, cx))
         .child(h_flex().gap(6).items_start().when(Boolean(card.agent), (el) => el.child(this.agentIcon(card, "attention")))
           // The status follows the title, away from the numbers at the right edge.
-          .child(h_flex().flex_1().min_w(0).gap(8).items_start().child(div().min_w(0).text_size(12.8).child(card.title))
-            .when(review, (el) => el.child(div().flex_none().mt(2).text_size(11).text_color(t.muted).child("In review"))))
+          .child(h_flex().flex_1().min_w(0).gap(5).items_start().child(div().min_w(0).text_size(12.8).child(card.title))
+            .when(review, (el) => el.child(div().flex_none().mt(2).text_size(11).text_color(t.muted).child("· In review"))))
           .child(div().flex_none().mt(2).text_size(11).text_color(t.dim)
             .child([...(card.workerId ? [card.workerId] : []), ...spent(card), ago(card.updatedAt, Date.now())].join(" · "))))
         .when(about.length > 0, (el) => el.child(h_flex().items_start().text_size(11.5).text_color(t.dim)
