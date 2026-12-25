@@ -20,6 +20,7 @@ export class Overview {
   }
 
   reload(cx) {
+    this.namePane();
     if (this.loading) return;
     this.loading = true;
     this.changed = shared("agentswarm.changed");
@@ -34,6 +35,12 @@ export class Overview {
       this.loading = false;
       cx.notify();
     });
+  }
+
+  // A pane without a name is headed by its mod's, "projects". Only the overview is in a pane: the panel is a block of the
+  // layout, and the dialogs are overlays.
+  namePane() {
+    for (const { pane } of panes().filter((p) => p.mod === "projects" && !p.name)) run("pane.rename", { pane, name: "Tasks" });
   }
 
   choose(name, cx) {
