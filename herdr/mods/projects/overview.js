@@ -103,7 +103,8 @@ export class Overview {
   changeButtons(card, change) {
     const id = `${card.id}-${change.repository}`;
     return h_flex().gap(5)
-      .when(Boolean(change.pullRequestUrl), (el) => el.child(action(`pr-${id}`, "Open PR", (cx) => cx.open_url(change.pullRequestUrl))))
+      // Always there, so that "View diff" is at the same place for every repository.
+      .child(action(`pr-${id}`, "View PR", change.pullRequestUrl ? (cx) => cx.open_url(change.pullRequestUrl) : null).tooltip(change.pullRequestUrl ?? "No pull request"))
       .child(action(`diff-${id}`, "View diff", () => this.openDiff(card, change)));
   }
 
@@ -136,7 +137,7 @@ export class Overview {
         .child(h_flex().gap(6).items_start().when(Boolean(card.agent), (el) => el.child(this.agentIcon(card, "attention")))
           // The status follows the title, away from the numbers at the right edge.
           .child(h_flex().flex_1().min_w(0).gap(5).items_start().child(div().min_w(0).text_size(12.8).child(card.title))
-            .when(review, (el) => el.child(div().flex_none().mt(2).text_size(11).text_color(t.muted).child("· In review"))))
+            .when(review, (el) => el.children(["·", "In review"].map((text) => div().flex_none().mt(2).text_size(11).text_color(t.muted).child(text)))))
           .child(div().flex_none().mt(2).text_size(11).text_color(t.dim)
             .child([...(card.workerId ? [card.workerId] : []), ...spent(card), ago(card.updatedAt, Date.now())].join(" · "))))
         .when(about.length > 0, (el) => el.child(h_flex().items_start().text_size(11.5).text_color(t.dim)

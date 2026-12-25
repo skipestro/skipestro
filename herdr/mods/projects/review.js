@@ -91,7 +91,7 @@ export class Review {
           ? `${change.repository} · ${change.branch} → ${change.baseBranch} · ${change.commitSha.slice(0, 10)}`
           : this.p.repository)))
       .child(h_flex().flex_none().gap(6)
-        .when(Boolean(change?.pullRequestUrl), (el) => el.child(action("open-pr", "Open PR", (cx) => cx.open_url(change.pullRequestUrl))))
+        .when(Boolean(change?.pullRequestUrl), (el) => el.child(action("open-pr", "View PR", (cx) => cx.open_url(change.pullRequestUrl))))
         .when(card?.status === "InReview" && Boolean(change) && !this.gone, (el) => el
           .child(action("accept", none ? "Done, keep branch" : "Accept", () => decide("accept", card)))
           .child(action("send-back", "Send back", () => decide("send-back", card)))

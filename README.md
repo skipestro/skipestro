@@ -273,7 +273,7 @@ and out together, cache reads included) and their cost, if the model has a price
 long its run has been going on, for any other how long ago it changed. Tasks of any project that wait for you, stopped
 and failed ones included, are listed above the board with the reason, those in review last. `+` adds a draft; "Write spec" on a draft opens a
 Claude Code session that works out its spec with you (it needs the `orchestrate` skill). A task in review lists
-the repositories it changed: "Open PR" opens the pull request in the browser, "View diff" a tab with the changes, where
+the repositories it changed: "View PR" opens the pull request in the browser, "View diff" a tab with the changes, where
 the task is accepted, sent back or declined. The diff is read with git from your clone in `projects.json`: the branch is
 fetched there, nothing in the working copy changes. The board talks to the master on this computer, `http://localhost:5080`.
 
