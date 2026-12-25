@@ -29,7 +29,7 @@ The turn ends with the session's `Stop` hook.
 
 The agent asks in the terminal, as it always does, and its turn goes on once answered. Until then the task stays
 `Running` and the worker takes no other. The master learns of it only from the messages in `TerminalWait`, by which the
-[overview](herdr-panel.md) puts the task under "Needs you". A question asked in the final message instead of through
+[overview](herdr-panel.md) lists the task under "Needs your attention". A question asked in the final message instead of through
 the agent's question tool counts as finished work.
 
 ## Hooks, not status

@@ -3,7 +3,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, notify, openOverlay, panes, readTextFile, run, shared, spaces, terminals, theme } from "herdr";
 import { parseProjects } from "./catalog.js";
-import { COLUMNS, columnOf, iconOf, repositoriesOf, spent, tabOf, timeOf, workspaceFor } from "./board.js";
+import { COLUMNS, ago, attentionOf, columnOf, iconOf, reasonOf, repositoriesOf, spent, stateOf, tabOf, timeOf, waitOf, workspaceFor } from "./board.js";
 import { MASTER, cards } from "./master.js";
 
 /** A card has room for the beginning of a note; the task's page has the rest. */
@@ -90,10 +90,40 @@ export class Overview {
       .hover((s) => s.bg(t.selected)).on_click((_e, cx) => { cx.stop_propagation(); act(cx); }).child(text);
   }
 
-  agentIcon(card) {
+  agentIcon(card, place = "board") {
     const icon = iconOf(card.agent);
-    return div().id(`agent-${card.id}`).flex_none().mt(4).tooltip(card.agent)
+    return div().id(`agent-${place}-${card.id}`).flex_none().mt(4).tooltip(card.agent)
       .child(icon.tint ? svg(icon.path).size(14).text_color(theme().foreground) : image(icon.path).w(14).h(14));
+  }
+
+  /** Red is for what went wrong alone, so that it stands out in the list and on the board. */
+  stateColor(state) {
+    const t = theme();
+    return { waiting: t.foreground, failed: t.blocked, done: t.done }[state] ?? t.dim;
+  }
+
+  place(card) {
+    return `${card.repository}${card.workerId ? ` · ${card.workerId}` : ""}`;
+  }
+
+  /** The tasks that wait for a person, of all projects whatever the filter, each with the whole reason. */
+  renderAttention(list) {
+    const t = theme();
+    const row = (card, index) => v_flex().id(`a-${card.id}`).px(10).py(8).gap(3).when(index > 0, (el) => el.border_t_1().border_color(t.border))
+      .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.open(card, cx))
+      .child(h_flex().gap(6).items_start().when(Boolean(card.agent), (el) => el.child(this.agentIcon(card, "attention")))
+        .child(div().flex_1().min_w(0).text_size(12.8).child(card.title))
+        .child(div().flex_none().mt(2).text_size(11).text_color(t.dim)
+          .child([...(card.workerId ? [card.workerId] : []), ...spent(card), ago(card.updatedAt, Date.now())].join(" · "))))
+      .child(h_flex().items_start().text_size(11.5).text_color(t.dim).child(div().flex_none().child(`${card.repository} · `))
+        .child(div().flex_1().min_w(0).text_color(this.stateColor(waitOf(card))).child(reasonOf(card))));
+    // A long list scrolls, so that the board keeps half of the panel.
+    return v_flex().flex_none().max_h("50%").gap(8)
+      .child(h_flex().h(24).gap(6).items_center().text_size(11.5).font_semibold().text_color(t.blocked)
+        .child("Needs your attention").child(div().text_color(t.dim).child(String(list.length))))
+      // The frame is around what scrolls, not on it, or its lower edge would scroll out of sight.
+      .child(v_flex().min_h(0).rounded(8).overflow_hidden().bg(t.surface).border_1().border_color(t.border)
+        .child(v_flex().id("attention").min_h(0).overflow_y_scrollbar().children(list.map(row))));
   }
 
   renderCard(card) {
@@ -103,15 +133,18 @@ export class Overview {
       : card.status === "InReview"
         ? [["accept", "Accept"], ["send-back", "Send back"], ["decline", "Decline"]].map(([form, text]) => this.action(`${form}-${card.id}`, text, () => this.ask(form, card)))
         : [];
-    const ended = card.status === "Cancelled" || card.status === "Failed" || card.status === "Stopped" ? `${card.status} · ` : "";
+    const wait = waitOf(card);
+    const state = stateOf(card);
     return v_flex().id(`c-${card.id}`).p(9).gap(5).rounded(8).bg(t.surface).border_1().border_color(t.border).hover((s) => s.border_color(t.input))
       .on_click((_e, cx) => this.open(card, cx))
       .child(h_flex().gap(6).items_start().when(Boolean(card.agent), (el) => el.child(this.agentIcon(card)))
-        .child(div().flex_1().min_w(0).text_size(12.8).child(card.title)))
+        .child(div().flex_1().min_w(0).text_size(12.8).child(card.title))
+        .when(Boolean(state), (el) => el.child(div().flex_none().mt(2).text_size(11).text_color(this.stateColor(state)).child(state ?? ""))))
       .child(h_flex().gap(8).text_size(11).text_color(t.dim)
-        .child(div().flex_1().min_w(0).truncate().child(`${ended}${card.repository}${card.workerId ? ` · ${card.workerId}` : ""}`))
+        .child(div().flex_1().min_w(0).truncate().child(this.place(card)))
         .child(div().flex_none().child([...spent(card), timeOf(card, Date.now())].join(" · "))))
-      .when(Boolean(card.note), (el) => el.child(div().text_size(11.5).text_color(card.waiting ? t.blocked : t.muted).child(short(card.note))))
+      // Why a task waits is said once, in the list above the board.
+      .when(Boolean(card.note) && !wait, (el) => el.child(div().text_size(11.5).text_color(t.muted).child(short(card.note))))
       .when(actions.length > 0, (el) => el.child(h_flex().flex_wrap().gap(5).children(actions)));
   }
 
@@ -120,7 +153,7 @@ export class Overview {
     // Empty columns leave their room to the others, so that all fit side by side.
     return v_flex().h_full().gap(8).when(list.length > 0, (el) => el.flex_1().min_w(0)).when(!list.length, (el) => el.w(78).flex_none())
       .child(h_flex().h(24).gap(6).items_center().text_size(11.5).font_semibold()
-        .text_color(column.id === "waiting" && list.length ? t.blocked : t.muted)
+        .text_color(t.muted)
         .child(column.title).child(div().text_color(t.dim).child(String(list.length)))
         .when(column.id === "drafts", (el) => el.child(div().flex_1()).child(
           h_flex().id("new-draft").size(20).items_center().justify_center().rounded(5).text_size(15).text_color(t.muted)
@@ -133,11 +166,13 @@ export class Overview {
     const t = theme();
     const project = this.projects.find((p) => p.name === this.filter);
     const repositories = project && repositoriesOf(project);
+    const attention = attentionOf(this.cards);
     const shown = repositories ? this.cards.filter((card) => repositories.has(card.repository)) : this.cards;
     const chip = (id, text, on, name) => h_flex().id(id).h(24).px(10).items_center().rounded(12).text_size(11.5)
       .bg(on ? t.selected : t.background).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.choose(name, cx)).child(text);
     return v_flex().id("overview").size_full().p(14).gap(10).bg(t.background).text_color(t.foreground).text_size(12.8)
+      .when(attention.length > 0, (el) => el.child(this.renderAttention(attention)))
       .child(h_flex().gap(5).flex_wrap().child(chip("f-all", "All projects", !project, null))
         .children(this.projects.map((p) => chip(`f-${p.name}`, p.name, p === project, p.name))))
       .when(Boolean(this.error), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.error ?? "")))

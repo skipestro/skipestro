@@ -4,21 +4,46 @@ export const COLUMNS = [
   { id: "drafts", title: "Drafts" },
   { id: "queued", title: "Queued" },
   { id: "working", title: "Working" },
-  { id: "waiting", title: "Needs you" },
   { id: "review", title: "In review" },
   { id: "done", title: "Done" },
 ];
 
 /** The column a card belongs to. */
 export function columnOf(card) {
-  if (card.waiting) return "waiting";
   switch (card.status) {
     case "Draft": return "drafts";
     case "Queued": return "queued";
     case "InReview": return "review";
-    case "Done": case "Cancelled": return "done";
+    case "Done": case "Cancelled": case "Failed": return "done";
     default: return "working";
   }
+}
+
+/** What a task that waits for a person does, in a word, or null for one that does not wait. */
+export function waitOf(card) {
+  if (!card.waiting) return null;
+  return card.status === "Stopped" ? "stopped" : card.status === "Failed" ? "failed" : "waiting";
+}
+
+/** Why a task waits for a person, led by what happened to it. */
+export function reasonOf(card) {
+  const note = card.note ?? "";
+  const wait = waitOf(card);
+  // A click opens the terminal anyway, so where an agent waits is left out before what it asks permission for.
+  if (wait === "waiting") return `Reason: ${note.replace(/^Waiting in the herdr terminal: /, "")}`;
+  // The master's own words for a stopped task, and for a failed one without an error, say what happened already.
+  const lead = wait === "failed" ? "Failed" : "Stopped";
+  return !note ? `${lead}.` : /^(Stopped|Stopping|Failed)[:.]/.test(note) ? note : `${lead}: ${note}`;
+}
+
+/** The word on a card for what its column does not tell: why it waits, or how it ended. Null when the column says it all. */
+export function stateOf(card) {
+  return waitOf(card) ?? { Done: "done", Cancelled: "cancelled" }[card.status] ?? null;
+}
+
+/** The tasks that wait for a person: agents that wait hold a worker, so they come first, then stopped and failed tasks. */
+export function attentionOf(cards) {
+  return ["waiting", "stopped", "failed"].flatMap((wait) => cards.filter((card) => waitOf(card) === wait));
 }
 
 /** The tab an agent works on a task in, on any machine, or null while no agent does. */

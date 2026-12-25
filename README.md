@@ -249,8 +249,8 @@ What keeps it in bounds is the account it runs as, which should have no administ
 
 Sessions run in terminals of [herdr](https://herdr.dev), in the space "Agent tasks" with a tab per task
 (names the [panel](#projects-panel-in-herdr) below gives them): watch them there, answer the agent's questions and
-permission requests, or take over. While the agent waits for an answer its task stays `Running`, its card is under "Needs
-you" on the [overview](#projects-panel-in-herdr), and the worker takes no other task. The worker has to run as the user
+permission requests, or take over. While the agent waits for an answer its task stays `Running` and is listed under
+"Needs your attention" on the [overview](#projects-panel-in-herdr), and the worker takes no other task. The worker has to run as the user
 whose Herdr is to show the terminals, and the agent then has that user's access to files. More in
 [wiki/hc-runtime.md](wiki/hc-runtime.md).
 
@@ -270,8 +270,9 @@ the file within seconds. It comes in a layout of its own, `projects`; `ctrl-shif
 "Overview" at the top of the panel opens a tab with a board of the master's tasks. A click on a card opens the agent's
 terminal, or the pull request or the task's page once the terminal is gone. A card shows the task's agent, its tokens (in
 and out together, cache reads included) and their cost, if the model has a price, then for a task at work how
-long its run has been going on, for any other how long ago it changed. `+` adds a draft; "Write spec" on a draft
-opens a Claude Code session that works out its spec with you (it needs the `orchestrate` skill); a task in review can be
+long its run has been going on, for any other how long ago it changed. Tasks of any project that wait for you, stopped
+and failed ones included, are listed above the board with the reason. `+` adds a draft; "Write spec" on a draft opens a
+Claude Code session that works out its spec with you (it needs the `orchestrate` skill); a task in review can be
 accepted, sent back or declined there. The board talks to the master on this computer, `http://localhost:5080`.
 
 ### Repository hooks

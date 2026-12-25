@@ -28,8 +28,9 @@ A tab with a board of the master's tasks; sessions are left to the side panels. 
 
 - It asks the master's `GET /board` every few seconds, hence a request of its own without descriptions and logs
   (`TaskBoard`). The address is fixed to `localhost:5080`: the board is for the person at the master's machine.
-- "Needs you" holds the tasks that go nowhere without a person outside a review, failed and stopped ones included. An
-  agent asking in its terminal leaves its task `Running`; the master tells it by the last message in the task's log, whose
+- "Needs your attention" lists the tasks that go nowhere without a person outside a review, failed and stopped ones
+  included, of all projects whatever the filter: the filter narrows the board, not what waits for the person. An agent
+  asking in its terminal leaves its task `Running`; the master tells it by the last message in the task's log, whose
   wording the worker and the master share as `TerminalWait`.
 - A card finds its terminal by the label `herdr.tab`, the name of the working copy's folder, which is the task's id. A
   terminal lives only as long as a turn, so at other times the card opens the pull request or the task's page.
