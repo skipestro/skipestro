@@ -1,12 +1,5 @@
-@* A repository's task branch, or, while it has no name, why the template gave none. *@
-@if (Repository.Branch is not null)
-{
-    <code class="branch-name">@Repository.Branch</code>
-}
-else
-{
-    <span class="branch-unnamed">branch not named@(Repository.BranchReason is null ? "" : ": " + Repository.BranchReason)</span>
-}
+@* A repository's task branch. *@
+<code class="branch-name">@Repository.Branch</code>
 
 @code {
     [Parameter, EditorRequired]

@@ -119,8 +119,8 @@ public sealed class WorkspaceTests : IAsyncLifetime
         Assert.Equal(
             [
                 new TaskRepository("root", "ssh://forge/root.git", "main", Branch: $"agent/{task.Id}"),
-                new TaskRepository("backend", "ssh://forge/backend.git", "develop", "backend", Branch: $"agent/{task.Id}"),
-                new TaskRepository("frontend", "ssh://forge/frontend.git", "main", "frontend", Branch: $"agent/{task.Id}"),
+                new TaskRepository("backend", "ssh://forge/backend.git", "develop", $"agent/{task.Id}", "backend"),
+                new TaskRepository("frontend", "ssh://forge/frontend.git", "main", $"agent/{task.Id}", "frontend"),
             ],
             assign.Repositories);
         Assert.StartsWith("Show the orders.\n\nThis task runs in the shop workspace.", assign.Description, StringComparison.Ordinal);

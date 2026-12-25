@@ -134,77 +134,6 @@ public sealed class TaskExecutorTests : IDisposable
     }
 
     [Fact]
-    public async Task Unnamed_branch_is_named_first_and_the_work_is_pushed_under_the_chosen_name()
-    {
-        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        var proposal = new AgentQuestion(
-            "branch:app",
-            "Which name?",
-            [new QuestionOption("name-1", "feature/named", Recommended: true), new QuestionOption("name-2", "named")],
-            Kind: QuestionKind.BranchName,
-            Repository: "app");
-        var proposing = new AgentEvent(AgentEvent.Result, SessionId: "s-1", IsError: false, NumTurns: 1, Questions: [proposal]);
-        var runtime = new ScriptedRuntime(new Run([proposing], Commit: false, Write: false), Run.Committing());
-        var executor = Executor(db, runtime);
-        await InsertTaskAsync(db, "t1");
-        var unnamed = _remote.AsTaskRepository() with { BranchReason = "the task has no issue" };
-
-        await executor.RunAsync(Task("t1", repositories: [unnamed]), Ct);
-
-        Assert.Equal(new Dictionary<string, string> { ["app"] = "the task has no issue" }, runtime.Requests[0].UnnamedBranches);
-        Assert.StartsWith("Before any other work, the task branch needs a name.", runtime.Requests[0].Prompt, StringComparison.Ordinal);
-        Assert.Contains("in `app`, the task has no issue", runtime.Requests[0].Prompt, StringComparison.Ordinal);
-        Assert.EndsWith("Task t1", runtime.Requests[0].Prompt, StringComparison.Ordinal);
-        var asked = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
-        Assert.Equal(TaskOutcome.AwaitingAnswers, asked.Outcome);
-        Assert.Equal(QuestionKind.BranchName, Assert.Single(asked.Questions!).Kind);
-
-        // The chosen name moves the working copy's branch, and the work is pushed under it.
-        var named = unnamed with { Branch = "feature/named", BranchReason = null };
-        await executor.RunAsync(Task("t1", sessionId: "s-1", nextMessage: "The task branch in `app` is named `feature/named`.", repositories: [named]), Ct);
-
-        Assert.Null(runtime.Requests[1].UnnamedBranches);
-        Assert.Equal("The task branch in `app` is named `feature/named`.", runtime.Requests[1].Prompt);
-        var pushed = Assert.Single((await OutboxAsync(db))[^1].PayloadAs<TaskResult>().Changes!);
-        Assert.Equal("feature/named", pushed.Branch);
-        Assert.Equal(pushed.CommitSha, _remote.Git("rev-parse", "feature/named"));
-        Assert.Empty(_remote.Git("branch", "--list", "agent/t1"));
-    }
-
-    [Fact]
-    public async Task Session_that_proposes_no_branch_name_is_asked_once_more_then_fails_without_a_push()
-    {
-        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        var runtime = new ScriptedRuntime(Run.Committing(), Run.Committing());
-        var executor = Executor(db, runtime);
-        await InsertTaskAsync(db, "t1");
-
-        await executor.RunAsync(Task("t1", repositories: [_remote.AsTaskRepository() with { BranchReason = "the task has no issue" }]), Ct);
-
-        Assert.Equal(2, runtime.Requests.Count);
-        Assert.StartsWith("You have not proposed a name for the task branch in: `app`.", runtime.Requests[1].Prompt, StringComparison.Ordinal);
-        var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
-        Assert.Equal(TaskOutcome.Failed, result.Outcome);
-        Assert.Equal("No name was proposed for the task branch in: app.", result.Error);
-        Assert.Empty(_remote.Git("branch", "--list", "agent/t1"));
-    }
-
-    [Fact]
-    public async Task Unnamed_branch_fails_the_task_at_once_if_sessions_cannot_propose_names()
-    {
-        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        var runtime = new ScriptedRuntime(Run.Committing()) { ProposesBranchNames = false };
-        await InsertTaskAsync(db, "t1");
-
-        await Executor(db, runtime).RunAsync(Task("t1", repositories: [_remote.AsTaskRepository() with { BranchReason = "the task has no issue" }]), Ct);
-
-        Assert.Empty(runtime.Requests);
-        var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
-        Assert.Equal(TaskOutcome.Failed, result.Outcome);
-        Assert.Contains("in 'app', the task has no issue", result.Error, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task Agent_error_is_reported_as_a_failure_without_a_push()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
@@ -698,8 +627,6 @@ public sealed class TaskExecutorTests : IDisposable
     /// <summary>Plays one scripted session per call, writing and committing like a real agent would.</summary>
     private sealed class ScriptedRuntime(params Run[] runs) : IAgentRuntime
     {
-        public bool ProposesBranchNames { get; init; } = true;
-
         public Action? BeforeResult { get; init; }
 
         public List<AgentRunRequest> Requests { get; } = [];

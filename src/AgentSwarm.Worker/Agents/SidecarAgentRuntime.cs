@@ -46,8 +46,7 @@ public sealed class SidecarAgentRuntime(
                 settings.MaxBudgetUsd,
                 request.Model ?? agent.Model,
                 AgentRules.Unattended,
-                request.ResumeSessionId,
-                request.UnnamedBranches?.Select(b => new UnnamedBranch(b.Key, b.Value)).ToList()),
+                request.ResumeSessionId),
             Json));
         await process.StandardInput.FlushAsync(CancellationToken.None);
 
@@ -196,8 +195,5 @@ public sealed class SidecarAgentRuntime(
         decimal? MaxBudgetUsd,
         string? Model,
         string SystemPromptAppend,
-        string? ResumeSessionId,
-        IReadOnlyList<UnnamedBranch>? UnnamedBranches);
-
-    private sealed record UnnamedBranch(string Repository, string Reason);
+        string? ResumeSessionId);
 }

@@ -100,7 +100,7 @@ public static partial class BranchNames
             "issue" => facts.Issue!.Value.ToString(CultureInfo.InvariantCulture),
             "slug" => slug,
             "taskId" => facts.TaskId,
-            "shortId" => facts.TaskId.Length > 8 ? facts.TaskId[..8] : facts.TaskId,
+            "shortId" => ShortId(facts.TaskId),
             "repo" => facts.Repository,
             _ => m.Value,
         });
@@ -122,6 +122,19 @@ public static partial class BranchNames
 
         return Check(name);
     }
+
+    /// <summary>
+    /// The name of a branch its template cannot name, for a task nobody is there to name it for: after the task's
+    /// issue, if it has one, and its id.
+    /// </summary>
+    public static string Fallback(string taskId, long? issue)
+    {
+        ArgumentNullException.ThrowIfNull(taskId);
+        var shortId = ShortId(taskId);
+        return issue is null ? $"agent/{shortId}" : string.Create(CultureInfo.InvariantCulture, $"agent/{issue}-{shortId}");
+    }
+
+    private static string ShortId(string taskId) => taskId.Length > 8 ? taskId[..8] : taskId;
 
     /// <summary>A name given for a branch, as git and this swarm take it: trimmed, no longer than <see cref="MaxLength"/>.</summary>
     public static BranchNameResult Check(string name)

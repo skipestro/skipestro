@@ -286,7 +286,7 @@ else
         {
             await DecideAsync(async () =>
             {
-                var result = await Drafts.QueueAsync(Id, null, CancellationToken.None);
+                var result = await Drafts.QueueAsync(Id, null, CancellationToken.None, nameAnyway: true);
                 return result.Outcome == ControlOutcome.Refused ? string.Join(" ", result.Errors.SelectMany(e => e.Value)) : null;
             });
         }

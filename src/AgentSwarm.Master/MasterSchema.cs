@@ -266,5 +266,13 @@ internal static class MasterSchema
             -- The workspace members a draft names, as JSON, until it is queued and task_repositories has them.
             ALTER TABLE tasks ADD COLUMN draft_members TEXT;
             """),
+        new(
+            30,
+            "every task branch has a name",
+            """
+            -- Branches left without a name are the ones workers named after the task's id.
+            UPDATE task_repositories SET branch = 'agent/' || task_id WHERE branch IS NULL;
+            ALTER TABLE task_repositories DROP COLUMN branch_reason;
+            """),
     ];
 }

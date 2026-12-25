@@ -22,7 +22,7 @@ public sealed class WorkerCommandApplierTests
     public async Task Task_started_again_while_its_working_copy_is_released_starts_over()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        var assign = new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", "", ResumeSessionId: null);
+        var assign = new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main", "agent/t1")], "Fix", "", ResumeSessionId: null);
         await ApplyAsync(db, MessageTypes.AssignTask, assign);
         await SetStatusAsync(db, LocalTaskStatus.Finished);
 
@@ -37,7 +37,7 @@ public sealed class WorkerCommandApplierTests
     public async Task Task_assigned_again_while_it_runs_keeps_going()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        var assign = new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", "", ResumeSessionId: null);
+        var assign = new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main", "agent/t1")], "Fix", "", ResumeSessionId: null);
         await ApplyAsync(db, MessageTypes.AssignTask, assign);
         await SetStatusAsync(db, LocalTaskStatus.Running);
 
@@ -82,27 +82,6 @@ public sealed class WorkerCommandApplierTests
     }
 
     [Fact]
-    public async Task Branch_names_a_person_chose_are_kept_for_the_next_run()
-    {
-        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        await ApplyAsync(db, MessageTypes.AssignTask, new AssignTask(
-            "t1",
-            [new TaskRepository("app", "ssh://forge/app.git", "main", BranchReason: "no issue"), new TaskRepository("lib", "ssh://forge/lib.git", "main", "lib", Branch: "agent/t1")],
-            "Fix",
-            ""));
-        await SetStatusAsync(db, LocalTaskStatus.Finished);
-
-        await ApplyAsync(db, MessageTypes.ContinueTask, new ContinueTask("t1", "Named.", new Dictionary<string, string> { ["app"] = "fix/it" }));
-
-        await using var connection = await db.Database.OpenAsync(Ct);
-        var json = await connection.ExecuteScalarAsync<string>("SELECT repositories FROM local_tasks");
-        var repositories = System.Text.Json.JsonSerializer.Deserialize<List<TaskRepository>>(json!, ProtocolJson.Options)!;
-        Assert.Equal(("fix/it", null), (repositories[0].Branch, repositories[0].BranchReason));
-        Assert.Equal("agent/t1", repositories[1].Branch);
-        Assert.Equal(LocalTaskStatus.Pending, await StatusAsync(db));
-    }
-
-    [Fact]
     public async Task Task_that_is_not_running_confirms_a_stop_so_that_the_master_is_not_left_waiting()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
@@ -121,7 +100,7 @@ public sealed class WorkerCommandApplierTests
     public async Task Assignment_number_is_kept_and_put_on_the_confirmation_of_a_stop()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        await ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", "", Assignment: 4));
+        await ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main", "agent/t1")], "Fix", "", Assignment: 4));
         await SetStatusAsync(db, LocalTaskStatus.Finished);
 
         await ApplyAsync(db, MessageTypes.CancelTask, new CancelTask("t1", 4));
@@ -133,7 +112,7 @@ public sealed class WorkerCommandApplierTests
     public async Task Newer_assignment_replaces_a_task_that_has_not_started()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        var assign = new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", "", Assignment: 1);
+        var assign = new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main", "agent/t1")], "Fix", "", Assignment: 1);
         await ApplyAsync(db, MessageTypes.AssignTask, assign);
 
         await ApplyAsync(db, MessageTypes.AssignTask, assign with { Assignment = 2, Title = "Fix again" });
@@ -146,7 +125,7 @@ public sealed class WorkerCommandApplierTests
     public async Task Commands_for_another_assignment_than_the_one_held_are_ignored()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        await ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", "", Assignment: 2));
+        await ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main", "agent/t1")], "Fix", "", Assignment: 2));
         await SetStatusAsync(db, LocalTaskStatus.Running);
 
         await ApplyAsync(db, MessageTypes.CancelTask, new CancelTask("t1", 1));
@@ -160,7 +139,7 @@ public sealed class WorkerCommandApplierTests
     public async Task Running_task_that_is_cancelled_and_released_is_stopped_and_dropped_when_the_run_ends()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        await ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", "", Assignment: 2));
+        await ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main", "agent/t1")], "Fix", "", Assignment: 2));
         await SetStatusAsync(db, LocalTaskStatus.Running);
 
         await ApplyAsync(db, MessageTypes.CancelTask, new CancelTask("t1", 2));
@@ -189,7 +168,7 @@ public sealed class WorkerCommandApplierTests
     public async Task Newer_assignment_arriving_during_a_run_stops_it_and_is_kept_for_when_it_ends(string status)
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        var assign = new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", "", Assignment: 1);
+        var assign = new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main", "agent/t1")], "Fix", "", Assignment: 1);
         await ApplyAsync(db, MessageTypes.AssignTask, assign);
         await SetStatusAsync(db, status);
 
@@ -205,7 +184,7 @@ public sealed class WorkerCommandApplierTests
     public async Task Assignment_that_is_not_newer_than_a_run_is_not_kept()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
-        var assign = new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", "", Assignment: 2);
+        var assign = new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main", "agent/t1")], "Fix", "", Assignment: 2);
         await ApplyAsync(db, MessageTypes.AssignTask, assign);
         await SetStatusAsync(db, LocalTaskStatus.Running);
 
@@ -216,7 +195,7 @@ public sealed class WorkerCommandApplierTests
         Assert.Null(await connection.ExecuteScalarAsync<string?>("SELECT replacement FROM local_tasks"));
     }
     private Task AssignAsync(TestDatabase db) =>
-        ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main")], "Fix", ""));
+        ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main", "agent/t1")], "Fix", ""));
 
     private static async Task<List<Envelope>> OutboxAsync(TestDatabase db)
     {

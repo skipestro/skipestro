@@ -98,14 +98,15 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
 
     /// <summary>
     /// Queues a draft for an agent, with what <paramref name="request"/> gives in place of what the draft says. The
-    /// issue of one that has an issue is assigned to the master's user first, unless someone else took it.
+    /// issue of one that has an issue is assigned to the master's user first, unless someone else took it. A branch
+    /// its template cannot name is refused, unless <paramref name="nameAnyway"/> says that nobody can give it a name.
     /// </summary>
-    public async Task<QueueDraftResult> QueueAsync(string id, QueueDraftRequest? request, CancellationToken cancellationToken)
+    public async Task<QueueDraftResult> QueueAsync(string id, QueueDraftRequest? request, CancellationToken cancellationToken, bool nameAnyway = false)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            return await QueueAloneAsync(id, request ?? new QueueDraftRequest(), cancellationToken);
+            return await QueueAloneAsync(id, request ?? new QueueDraftRequest(), nameAnyway, cancellationToken);
         }
         catch (HttpRequestException ex)
         {
@@ -117,7 +118,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
         }
     }
 
-    private async Task<QueueDraftResult> QueueAloneAsync(string id, QueueDraftRequest request, CancellationToken cancellationToken)
+    private async Task<QueueDraftResult> QueueAloneAsync(string id, QueueDraftRequest request, bool nameAnyway, CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         var draft = await connection.QuerySingleOrDefaultAsync<DraftRow>(
@@ -139,20 +140,24 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
             return QueueDraftResult.Refused("repository", [.. errors]);
         }
 
-        if (draft.IssueNumber is { } issue && await TakeIssueAsync(draft.Repository, issue, cancellationToken) is { } taken)
+        // Before the issue is taken: the import would queue the draft of a taken issue without the spec given here.
+        var title = Given(request.Title) ?? draft.Title;
+        if ((await TaskStore.NameBranchesAsync(connection, null, id, target, options.Value, title, draft.IssueNumber, nameAnyway)).Errors is { Count: > 0 } unnamed)
         {
-            return QueueDraftResult.Refused("issue", taken);
+            return QueueDraftResult.Refused("branches", [.. unnamed]);
         }
 
-        var title = Given(request.Title) ?? draft.Title;
+        if (draft.IssueNumber is { } issue && await TakeIssueAsync(draft.Repository, issue, cancellationToken) is { } refusal)
+        {
+            return QueueDraftResult.Refused("issue", refusal);
+        }
+
         var at = timeProvider.GetUtcNow();
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        foreach (var repository in target.Repositories)
+        var (named, taken) = await TaskStore.NameBranchesAsync(connection, transaction, id, target, options.Value, title, draft.IssueNumber, nameAnyway);
+        if (taken.Count > 0)
         {
-            if (repository.Branch is { } branch && await TaskStore.IsBranchTakenAsync(transaction, repository.Repository, branch))
-            {
-                return QueueDraftResult.Refused("branches", $"Branch for '{repository.Repository}': {BranchNames.Taken(branch, repository.Repository).Reason}.");
-            }
+            return QueueDraftResult.Refused("branches", [.. taken]);
         }
 
         var queued = await connection.ExecuteAsync(
@@ -179,7 +184,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
         }
 
         await TaskEvents.AddAsync(transaction, id, TaskEvents.DraftQueued, null, at);
-        await TaskStore.AddRepositoriesAsync(transaction, id, target, options.Value, title, draft.IssueNumber, at);
+        await TaskStore.AddRepositoriesAsync(transaction, id, named, at);
         await transaction.CommitAsync(cancellationToken);
         return QueueDraftResult.Of(ControlOutcome.Done);
     }

@@ -163,6 +163,23 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Draft_refused_for_its_branch_leaves_its_issue_free()
+    {
+        _options.BranchTemplate = "agent/{issue}-{slug}";
+        _forge.Issues.Add(new FakeIssue(8, "Добавить файл", "", []) { Assignee = IssueAssignee.Nobody });
+        await _sync.ImportIssuesAsync(Ct);
+        var draft = Assert.Single(await _tasks.ListAsync(Ct));
+
+        var refused = await _drafts.QueueAsync(draft.Id, new QueueDraftRequest(Description: "The spec."), Ct);
+
+        // An issue taken here would have its draft queued by the next import, without the spec.
+        Assert.Equal(["branches"], refused.Errors.Keys);
+        Assert.Equal(IssueAssignee.Nobody, _forge.Issues[0].Assignee);
+        await _sync.ImportIssuesAsync(Ct);
+        Assert.Equal(SwarmTaskStatus.Draft, (await _tasks.GetAsync(draft.Id, Ct))!.Status);
+    }
+
+    [Fact]
     public async Task Issue_names_its_task_branch_through_the_template()
     {
         _options.BranchTemplate = "agent/{issue}-{slug}";
@@ -173,9 +190,11 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
 
         var tasks = (await _tasks.ListAsync(Ct)).ToDictionary(t => t.Title);
         Assert.Equal("agent/7-add-a-file", Assert.Single(await _tasks.GetRepositoriesAsync(tasks["Add a file"].Id, Ct)).Branch);
-        var unnamed = Assert.Single(await _tasks.GetRepositoriesAsync(tasks["Добавить файл"].Id, Ct));
-        Assert.Null(unnamed.Branch);
-        Assert.StartsWith("the title is not in Latin letters", unnamed.BranchReason, StringComparison.Ordinal);
+        var other = tasks["Добавить файл"].Id;
+        var branch = $"agent/8-{other[..8]}";
+        Assert.Equal(branch, Assert.Single(await _tasks.GetRepositoriesAsync(other, Ct)).Branch);
+        var note = Assert.Single(await _tasks.GetEventsAsync(other, Ct), e => e.Kind == TaskEvents.BranchUnnamed);
+        Assert.StartsWith($"Branch for 'app' named '{branch}', not from the template: the title is not in Latin letters", note.Summary, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -10,7 +10,7 @@ namespace AgentSwarm.Worker.Workspaces;
 /// <summary>One repository of a task's working copy: a git worktree on the task's own branch.</summary>
 /// <param name="Repository">Name of the repository in the master's catalog.</param>
 /// <param name="Path">Folder of the worktree.</param>
-/// <param name="Branch">The task branch, as the master named it, or <c>agent/&lt;task id&gt;</c>.</param>
+/// <param name="Branch">The task branch, as the master named it.</param>
 /// <param name="BaseRef">The remote-tracking ref the task branch started from.</param>
 public sealed record Workspace(string Repository, string Path, string Branch, string BaseRef);
 
@@ -19,8 +19,7 @@ public sealed record Workspace(string Repository, string Path, string Branch, st
 /// </summary>
 /// <remarks>
 /// Each repository has one bare clone under <c>cache/</c>, shared by every task; a task gets a
-/// worktree from it under <c>tasks/&lt;task id&gt;</c>, on the task branch the master named, else on
-/// <c>agent/&lt;task id&gt;</c>. Base
+/// worktree from it under <c>tasks/&lt;task id&gt;</c>, on the task branch the master named. Base
 /// branches are only ever used through their remote-tracking refs, never checked out.
 /// </remarks>
 public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
@@ -28,31 +27,20 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
     // Clone, fetch and worktree changes touch the cache's own files; one at a time per repository.
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _cacheLocks = new(StringComparer.Ordinal);
 
-    /// <summary>The name of a task branch the master has not named.</summary>
-    public static string BranchFor(string taskId) => $"agent/{taskId}";
-
-    /// <summary>The task branch of a repository: the master's name for it, else one after the task's id.</summary>
-    public static string BranchFor(TaskRepository repository, string taskId)
-    {
-        ArgumentNullException.ThrowIfNull(repository);
-        return repository.Branch ?? BranchFor(taskId);
-    }
-
     /// <summary>Folder of the task's working copy; the root repository's worktree is here.</summary>
     public string TaskPath(string taskId) => Path.GetFullPath(Path.Combine(Root, "tasks", taskId));
 
     /// <summary>
     /// Returns the repository's worktree for the task, creating it on first use: from the task branch
     /// on the remote if an earlier run pushed one, from the fresh base branch otherwise. A worktree
-    /// that already exists is reused as it is, uncommitted changes included; if it is still on the
-    /// branch named after the task's id and the master has since named the branch, it moves to that name.
+    /// that already exists is reused as it is, uncommitted changes included.
     /// </summary>
     public async Task<Workspace> PrepareAsync(TaskRepository repository, string taskId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
         var sshKey = SshKeyFor(repository.Name);
         var path = Path.GetFullPath(Path.Combine(TaskPath(taskId), repository.Path));
-        var branch = BranchFor(repository, taskId);
+        var branch = repository.Branch;
         var baseRef = $"origin/{repository.BaseBranch}";
         var cache = CachePath(repository.Name);
 
@@ -64,9 +52,7 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
             await SetAuthorAsync(cache, repository.Author ?? CommitAuthor.Default, cancellationToken);
             if (File.Exists(Path.Combine(path, ".git")))
             {
-                var workspace = new Workspace(repository.Name, path, branch, baseRef);
-                await MoveToNamedBranchAsync(workspace, cache, sshKey, taskId, cancellationToken);
-                return workspace;
+                return new Workspace(repository.Name, path, branch, baseRef);
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -88,39 +74,6 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
         }
 
         return new Workspace(repository.Name, path, branch, baseRef);
-    }
-
-    /// <summary>
-    /// Puts a worktree still on the branch named after the task's id onto the name the master gave the branch
-    /// since. Nothing was pushed under the old name, so the branch is renamed; but a name the remote already has
-    /// is a branch to carry on, as it would be had the name come with the task, which is possible only while
-    /// nothing was done under the old name.
-    /// </summary>
-    private async Task MoveToNamedBranchAsync(Workspace workspace, string cache, string? sshKey, string taskId, CancellationToken cancellationToken)
-    {
-        var current = (await GitAsync(workspace.Path, null, ["symbolic-ref", "--quiet", "--short", "HEAD"], cancellationToken, allowFailure: true)).Output.Trim();
-        var temporary = BranchFor(taskId);
-        if (current == workspace.Branch || current != temporary)
-        {
-            return;
-        }
-
-        if (!await RefExistsAsync(cache, $"refs/remotes/origin/{workspace.Branch}", cancellationToken))
-        {
-            await GitAsync(workspace.Path, null, ["branch", "-m", workspace.Branch], cancellationToken);
-            return;
-        }
-
-        var ahead = await GitAsync(workspace.Path, null, ["rev-list", "--count", $"{workspace.BaseRef}..HEAD"], cancellationToken);
-        if (int.Parse(ahead.Output.Trim(), CultureInfo.InvariantCulture) > 0 || await HasUncommittedChangesAsync(workspace, cancellationToken))
-        {
-            throw new InvalidOperationException(
-                $"The branch '{workspace.Branch}' already exists on the remote of '{workspace.Repository}', and the work done before it " +
-                "was named is not on it. Start the task again to carry that branch on, or give the task another name.");
-        }
-
-        await GitAsync(workspace.Path, sshKey, ["checkout", "--quiet", "--no-track", "-B", workspace.Branch, $"origin/{workspace.Branch}"], cancellationToken);
-        await GitAsync(cache, null, ["branch", "-D", temporary], cancellationToken);
     }
 
     /// <summary>
@@ -241,12 +194,7 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
                 }
 
                 await GitAsync(cache, sshKey, ["worktree", "prune"], cancellationToken);
-                // The branch named after the task's id too, in case the worktree never moved to the name given later.
-                await GitAsync(cache, sshKey, ["branch", "-D", BranchFor(repository, taskId)], cancellationToken, allowFailure: true);
-                if (repository.Branch is not null)
-                {
-                    await GitAsync(cache, sshKey, ["branch", "-D", BranchFor(taskId)], cancellationToken, allowFailure: true);
-                }
+                await GitAsync(cache, sshKey, ["branch", "-D", repository.Branch], cancellationToken, allowFailure: true);
             }
             finally
             {

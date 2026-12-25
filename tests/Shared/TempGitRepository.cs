@@ -33,7 +33,7 @@ internal sealed class TempGitRepository : IDisposable
     public string WorkspaceRoot { get; }
 
     /// <summary>This repository as a task sees it, under the given catalog name.</summary>
-    public AgentSwarm.Contracts.TaskRepository AsTaskRepository(string name = "app") => new(name, RepositoryPath, DefaultBranch);
+    public AgentSwarm.Contracts.TaskRepository AsTaskRepository(string name = "app") => new(name, RepositoryPath, DefaultBranch, "agent/t1");
 
     /// <summary>Commits a file directly on the remote, as someone else would.</summary>
     public void CommitFile(string branch, string fileName, string content)

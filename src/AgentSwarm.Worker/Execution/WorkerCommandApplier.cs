@@ -117,28 +117,6 @@ public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> 
             logger.LogWarning("Cannot continue task {TaskId}: it is not a finished task of this worker.", command.TaskId);
             return;
         }
-
-        if (command.Branches is { Count: > 0 } branches)
-        {
-            await NameBranchesAsync(command.TaskId, branches, transaction);
-        }
-    }
-
-    /// <summary>Records the names a person chose for task branches that had none; the next run renames them.</summary>
-    private static async Task NameBranchesAsync(string taskId, IReadOnlyDictionary<string, string> branches, IDbTransaction transaction)
-    {
-        var connection = transaction.Connection!;
-        var json = await connection.ExecuteScalarAsync<string>(
-            "SELECT repositories FROM local_tasks WHERE task_id = @taskId",
-            new { taskId },
-            transaction);
-        var repositories = JsonSerializer.Deserialize<List<TaskRepository>>(json!, ProtocolJson.Options)!
-            .Select(r => branches.TryGetValue(r.Name, out var branch) ? r with { Branch = branch, BranchReason = null } : r)
-            .ToList();
-        await connection.ExecuteAsync(
-            "UPDATE local_tasks SET repositories = @repositories WHERE task_id = @taskId",
-            new { taskId, repositories = JsonSerializer.Serialize(repositories, ProtocolJson.Options) },
-            transaction);
     }
 
     /// <summary>

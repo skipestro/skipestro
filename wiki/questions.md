@@ -23,5 +23,4 @@ cancelled instead.
 to every open question and sends the answers as `ContinueTask` to the session that asked (`Assigned`), or queues
 the task with them in `pending_message` if its worker was removed.
 
-A question of kind `BranchName` names a branch: [branch-names.md](branch-names.md). How the task page shows the
-questions is in [web-ui.md](web-ui.md); how an issue is told of them, in [forge.md](forge.md).
+How the task page shows the questions is in [web-ui.md](web-ui.md); how an issue is told of them, in [forge.md](forge.md).

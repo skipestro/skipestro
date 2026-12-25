@@ -6,6 +6,12 @@ namespace AgentSwarm.Master.Tasks;
 /// </summary>
 public sealed record TargetRepository(string Repository, string Path, string? BaseBranch = null, string? Branch = null);
 
+/// <summary>
+/// A repository of a new task with the name of its task branch, and why its template did not make that name, if it
+/// did not.
+/// </summary>
+public sealed record NamedRepository(TargetRepository Repository, string Branch, string? NotFromTemplate = null);
+
 /// <summary>What a task works on: its workspace, if any, and the repositories of its working copy, root first.</summary>
 public sealed record TaskTarget(string? Workspace, IReadOnlyList<TargetRepository> Repositories)
 {

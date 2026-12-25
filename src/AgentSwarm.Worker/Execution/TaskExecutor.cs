@@ -159,14 +159,6 @@ public sealed class TaskExecutor(
         var turns = new TurnCount();
         try
         {
-            if (!runtime.ProposesBranchNames && UnnamedBranches(task) is { Count: > 0 } nameless)
-            {
-                throw new InvalidOperationException(
-                    "The task branch has no name, and sessions in herdr terminals cannot propose one: " +
-                    string.Join("; ", nameless.Select(b => $"in '{b.Key}', {b.Value}")) +
-                    ". Give the branch a name when creating the task, or use a branch template that always gives one.");
-            }
-
             // Programs installed since the worker started, by a hook of an earlier task among others.
             SearchPath.Refresh();
 
@@ -185,18 +177,12 @@ public sealed class TaskExecutor(
             }
 
             var workingDirectory = workspaces.TaskPath(task.TaskId);
-            var prompt = WithBranchNaming(task.NextMessage ?? Prompt(task), UnnamedBranches(task));
+            var prompt = task.NextMessage ?? Prompt(task);
             var run = await RunSessionAsync(task, prompt, workingDirectory, sessionId, cancellationToken, shutdown);
             sessionId = run.SessionId;
             turns.Add(run.Final);
             var (outcome, error) = OutcomeOf(run.Final);
             var questions = run.Final?.Questions;
-
-            // Nothing is pushed under a name a person has not chosen.
-            if (outcome == TaskOutcome.Succeeded && !stop.IsCancellationRequested && UnnamedBranches(task).Count > 0)
-            {
-                (outcome, error, sessionId, questions) = await EnsureNamedAsync(task, workingDirectory, sessionId, turns, cancellationToken, shutdown);
-            }
 
             if (outcome == TaskOutcome.Succeeded && !stop.IsCancellationRequested)
             {
@@ -302,57 +288,6 @@ public sealed class TaskExecutor(
             : (TaskOutcome.Failed, $"Uncommitted changes left in: {string.Join(", ", dirty)}.", run.SessionId, null);
     }
 
-    /// <summary>
-    /// A session that ended without proposing names for the task branches that have none gets one more turn asking
-    /// for them; if it proposes none then either, the task fails.
-    /// </summary>
-    private async Task<(TaskOutcome Outcome, string? Error, string? SessionId, IReadOnlyList<AgentQuestion>? Questions)> EnsureNamedAsync(
-        LocalTask task,
-        string workingDirectory,
-        string? sessionId,
-        TurnCount turns,
-        CancellationToken cancellationToken,
-        CancellationToken shutdown)
-    {
-        var unnamed = UnnamedBranches(task);
-        var failure = $"No name was proposed for the task branch in: {string.Join(", ", unnamed.Keys)}.";
-        if (sessionId is null)
-        {
-            return (TaskOutcome.Failed, failure, sessionId, null);
-        }
-
-        logger.LogInformation("Task {TaskId} proposed no branch name for {Repositories}; asking the agent once more.", task.TaskId, unnamed.Keys);
-        var run = await RunSessionAsync(task, BranchNamingReminder(unnamed), workingDirectory, sessionId, cancellationToken, shutdown);
-        turns.Add(run.Final);
-        var (outcome, error) = OutcomeOf(run.Final);
-        return outcome == TaskOutcome.Succeeded
-            ? (TaskOutcome.Failed, failure, run.SessionId, null)
-            : (outcome, error, run.SessionId, run.Final?.Questions);
-    }
-
-    /// <summary>The repositories of the task whose branch has no name, each with why the master's template gave none.</summary>
-    internal static IReadOnlyDictionary<string, string> UnnamedBranches(LocalTask task) =>
-        task.Repositories
-            .Where(r => r.Branch is null)
-            .ToDictionary(r => r.Name, r => r.BranchReason ?? "the master gave it no name", StringComparer.Ordinal);
-
-    /// <summary>The prompt, headed while a task branch has no name by what the agent is to do first.</summary>
-    internal static string WithBranchNaming(string prompt, IReadOnlyDictionary<string, string> unnamed) =>
-        unnamed.Count == 0
-            ? prompt
-            : "Before any other work, the task branch needs a name. The swarm's branch template gave none: " +
-              string.Join("; ", unnamed.Select(b => $"in `{b.Key}`, {b.Value}")) + ". " +
-              $"Look at how each of these repositories names its branches (its CLAUDE.md, CONTRIBUTING and docs, and `git branch -r`), " +
-              $"propose names through `{ProposeBranchNameTool}` for each, and end your turn; you carry on with the task " +
-              "under the name a person chooses.\n\n" + prompt;
-
-    /// <summary>The turn that asks for the branch name proposals a session left out.</summary>
-    internal static string BranchNamingReminder(IReadOnlyDictionary<string, string> unnamed) =>
-        $"You have not proposed a name for the task branch in: {string.Join(", ", unnamed.Keys.Select(r => $"`{r}`"))}. " +
-        $"Propose names through `{ProposeBranchNameTool}` for each now, then end your turn. Nothing is pushed until a person has chosen.";
-
-    private const string ProposeBranchNameTool = "mcp__agentswarm__propose_branch_name";
-
     private async Task<(AgentEvent? Final, string? SessionId)> RunSessionAsync(
         LocalTask task,
         string prompt,
@@ -362,8 +297,7 @@ public sealed class TaskExecutor(
         CancellationToken shutdown)
     {
         var sessionId = resumeSessionId;
-        var unnamed = UnnamedBranches(task);
-        var request = new AgentRunRequest(prompt, workingDirectory, resumeSessionId, task.Model, unnamed.Count == 0 ? null : unnamed, task.Title);
+        var request = new AgentRunRequest(prompt, workingDirectory, resumeSessionId, task.Model, task.Title);
         await foreach (var agentEvent in runtime.RunAsync(request, cancellationToken))
         {
             if (agentEvent.IsFinal)

@@ -43,14 +43,7 @@
                 </FluentRadioGroup>
             }
 
-            @if (question.NamesBranch)
-            {
-                <FluentTextInput @bind-Value="draft.Note" Placeholder="Your own branch name, in place of the chosen one (optional)" Width="100%" AriaLabel="Your own branch name" />
-            }
-            else
-            {
-                <FluentTextInput @bind-Value="draft.Note" Placeholder="A note for the agent (optional)" Width="100%" AriaLabel="Note for the agent" />
-            }
+            <FluentTextInput @bind-Value="draft.Note" Placeholder="A note for the agent (optional)" Width="100%" AriaLabel="Note for the agent" />
         </fieldset>
     }
 

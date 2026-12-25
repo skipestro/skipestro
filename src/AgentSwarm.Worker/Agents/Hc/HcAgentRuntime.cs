@@ -39,8 +39,6 @@ internal sealed class HcAgentRuntime(
     // Of the one session that runs, as its hooks name it.
     private string? _transcript;
 
-    public bool ProposesBranchNames => false;
-
     public async Task CloseLeftoversAsync(CancellationToken cancellationToken)
     {
         foreach (var terminal in await hc.ListAsync(WorkerLabel, workerOptions.Value.Id, cancellationToken))

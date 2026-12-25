@@ -188,7 +188,7 @@ public sealed class SwarmTools(
         [Description("Per repository, a base branch other than the catalog's.")]
         IReadOnlyDictionary<string, string>? baseBranches = null,
         [Description("The model to run on; omit for the master's default.")] string? model = null,
-        [Description("Per repository, the name of its task branch; omit for the name the branch template makes.")]
+        [Description("Per repository, the name of its task branch; omit for the name the branch template makes. If it cannot make one, the call is refused with the reason: give a name then.")]
         IReadOnlyDictionary<string, string>? branches = null,
         CancellationToken cancellationToken = default)
     {
@@ -211,7 +211,7 @@ public sealed class SwarmTools(
         [Description("Per repository, a base branch other than the catalog's.")]
         IReadOnlyDictionary<string, string>? baseBranches = null,
         [Description("The model to run on; omit for the draft's or the master's default.")] string? model = null,
-        [Description("Per repository, the name of its task branch; omit for the name the branch template makes.")]
+        [Description("Per repository, the name of its task branch; omit for the name the branch template makes. If it cannot make one, the call is refused with the reason: give a name then.")]
         IReadOnlyDictionary<string, string>? branches = null,
         CancellationToken cancellationToken = default)
     {
@@ -302,8 +302,7 @@ public sealed class SwarmTools(
 
     [McpServerTool(Name = "answer_questions")]
     [Description("Answers the open questions of a task awaiting answers, which carries it on. Give an answer to every open " +
-        "question: the ids of the chosen options (exactly one unless the question is multiSelect) and an optional note. A question " +
-        "of kind BranchName names a task branch: the chosen option's label, or the note as a name of one's own.")]
+        "question: the ids of the chosen options (exactly one unless the question is multiSelect) and an optional note.")]
     public async Task<TaskView> AnswerQuestionsAsync(
         [Description("The task id.")] string id,
         [Description("One answer per open question.")] IReadOnlyList<QuestionAnswer> answers,

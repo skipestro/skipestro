@@ -15,6 +15,7 @@ public sealed class TaskCreation(TaskStore store, IOptions<MasterOptions> option
     {
         var errors = new Dictionary<string, string[]>();
         TaskTarget? target = null;
+        var id = Guid.NewGuid().ToString("N");
         if (string.IsNullOrWhiteSpace(request.Repository))
         {
             errors["repository"] = ["Required."];
@@ -27,9 +28,10 @@ public sealed class TaskCreation(TaskStore store, IOptions<MasterOptions> option
             {
                 errors["repository"] = [.. resolved.Errors];
             }
-            else if (await store.TakenBranchesAsync(target!, cancellationToken) is { Count: > 0 } taken)
+            else if (!request.Draft && !string.IsNullOrWhiteSpace(request.Title) &&
+                await store.BranchErrorsAsync(id, target!, request.Title.Trim(), cancellationToken) is { Count: > 0 } unnamed)
             {
-                errors["branches"] = [.. taken];
+                errors["branches"] = [.. unnamed];
             }
         }
 
@@ -52,7 +54,7 @@ public sealed class TaskCreation(TaskStore store, IOptions<MasterOptions> option
         var (repository, title, description) = (request.Repository.Trim(), request.Title.Trim(), request.Description ?? "");
         var task = request.Draft
             ? await store.CreateDraftAsync(repository, title, description, request.Members, model, cancellationToken)
-            : await store.CreateAsync(repository, title, description, cancellationToken, target, model);
+            : await store.CreateAsync(repository, title, description, cancellationToken, target, model, id);
         return new TaskCreationResult(task, errors);
     }
 }

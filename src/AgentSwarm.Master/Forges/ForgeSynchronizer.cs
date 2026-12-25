@@ -422,7 +422,7 @@ public sealed class ForgeSynchronizer(
         if (await drafts.FindForIssueAsync(repository, issue.Number, cancellationToken) is { } draft)
         {
             await TrackAsync(repository, issue, cancellationToken);
-            var result = await drafts.QueueAsync(draft, null, cancellationToken);
+            var result = await drafts.QueueAsync(draft, null, cancellationToken, nameAnyway: true);
             if (result.Outcome == ControlOutcome.Refused)
             {
                 logger.LogWarning("The draft of issue {Url} is not queued: {Errors}", issue.Url, string.Join(" ", result.Errors.SelectMany(e => e.Value)));
@@ -466,7 +466,8 @@ public sealed class ForgeSynchronizer(
                 transaction);
             if (created > 0)
             {
-                await TaskStore.AddRepositoriesAsync(transaction, id, target, options.Value, issue.Title, issue.Number, timeProvider.GetUtcNow());
+                var (named, _) = await TaskStore.NameBranchesAsync(connection, transaction, id, target, options.Value, issue.Title, issue.Number, nameAnyway: true);
+                await TaskStore.AddRepositoriesAsync(transaction, id, named, timeProvider.GetUtcNow());
             }
 
             await transaction.CommitAsync(cancellationToken);

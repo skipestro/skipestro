@@ -29,8 +29,8 @@
   heartbeats, the protocol version
 - [tasks.md](tasks.md) — a task on the master: working copy from the catalog, scheduling, applying worker
   events, the task log, stop/continue/requeue/cancel, retry, deletion
-- [branch-names.md](branch-names.md) — task branches: named from a template once for every run, left unnamed
-  for a reason, named by a person from the agent's proposals, moved to on the worker
+- [branch-names.md](branch-names.md) — task branches: named from a template once for every run, refused or given a
+  fallback name when it cannot name one
 - [questions.md](questions.md) — an agent asking a person: the `ask_person` tool, rounds of questions,
   answers sent back to the same session
 - [usage.md](usage.md) — tokens and cost: final counts per model response, `message_usage`, pricing, the

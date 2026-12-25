@@ -50,7 +50,7 @@ public static class TaskEvents
     /// <summary>The task was cancelled or declined by a person, or by a pull request closed unmerged; the summary says why.</summary>
     public const string Cancelled = "Cancelled";
 
-    /// <summary>A repository's task branch got no name from its template when the task was created; the summary says why.</summary>
+    /// <summary>A repository's task branch is not named from its template; the summary says why, and its name.</summary>
     public const string BranchUnnamed = "BranchUnnamed";
 
     /// <summary>A worker's registration disagreed with the master's records of the task; the summary says what the master did.</summary>

@@ -32,7 +32,7 @@ public sealed record TaskChangeView(string Repository, string Branch, string Com
 /// A repository of a task's working copy: its folder there, the base branch it was given if not the catalog's, and
 /// its task branch, or while it has none, why the template gave none.
 /// </summary>
-public sealed record TaskRepositoryView(string Repository, string Path, string? BaseBranch, string? Branch = null, string? BranchReason = null);
+public sealed record TaskRepositoryView(string Repository, string Path, string? BaseBranch, string Branch = "");
 
 /// <summary>One recorded event of a task.</summary>
 public sealed record TaskEventView(long Id, string Kind, string? Summary, DateTimeOffset OccurredAt);
@@ -57,7 +57,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
 
     /// <summary>
     /// Queues a task on <paramref name="repository"/>; without a target it is worked on alone, and
-    /// without a model on the master's default.
+    /// without a model on the master's default. Its branches must have names (<see cref="BranchErrorsAsync"/>).
     /// </summary>
     public async Task<TaskView> CreateAsync(
         string repository,
@@ -65,12 +65,13 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         string description,
         CancellationToken cancellationToken,
         TaskTarget? target = null,
-        string? model = null)
+        string? model = null,
+        string? id = null)
     {
         target ??= TaskTarget.Alone(repository);
         var at = timeProvider.GetUtcNow();
         var now = at.ToString("O");
-        var id = Guid.NewGuid().ToString("N");
+        id ??= Guid.NewGuid().ToString("N");
         await using var connection = await database.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await connection.ExecuteAsync(
@@ -80,7 +81,13 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
             """,
             new { id, repository, workspace = target.Workspace, title, description, status = SwarmTaskStatus.Queued, model, now },
             transaction);
-        await AddRepositoriesAsync(transaction, id, target, _options, title, null, at);
+        var (named, errors) = await NameBranchesAsync(connection, transaction, id, target, _options, title, issue: null, nameAnyway: false);
+        if (errors.Count > 0)
+        {
+            throw new InvalidOperationException(string.Join(' ', errors));
+        }
+
+        await AddRepositoriesAsync(transaction, id, named, at);
         await transaction.CommitAsync(cancellationToken);
         return (await GetAsync(id, cancellationToken))!;
     }
@@ -158,44 +165,81 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
     }
 
     /// <summary>
-    /// Records the repositories of a new task's working copy, each with its task branch: the name given, else
-    /// the one its template makes, unless another task's branch in the repository has it. A repository left
-    /// without a name keeps why, and the task's events say so.
+    /// The name of each task branch of a new task: the one given, else the one its template makes. A name that is no
+    /// good, that another task's branch in the repository has or that the template cannot make is an error, which
+    /// whoever creates the task answers with a name of their own; with <paramref name="nameAnyway"/>, where nobody can, a branch
+    /// the template cannot name gets <see cref="BranchNames.Fallback"/>.
     /// </summary>
-    internal static async Task AddRepositoriesAsync(
-        System.Data.IDbTransaction transaction,
+    internal static async Task<(IReadOnlyList<NamedRepository> Named, IReadOnlyList<string> Errors)> NameBranchesAsync(
+        System.Data.IDbConnection connection,
+        System.Data.IDbTransaction? transaction,
         string taskId,
         TaskTarget target,
         MasterOptions options,
         string title,
         long? issue,
-        DateTimeOffset now)
+        bool nameAnyway)
     {
-        var connection = transaction.Connection!;
+        var repositories = new List<NamedRepository>();
+        var errors = new List<string>();
         foreach (var repository in target.Repositories)
         {
-            var named = repository.Branch is { } given
-                ? BranchNameResult.Named(given)
+            var given = repository.Branch is not null;
+            var result = given
+                ? BranchNameResult.Named(repository.Branch!)
                 : BranchNames.FromTemplate(TemplateOf(options, repository.Repository), new BranchFacts(taskId, title, issue, repository.Repository));
-            if (named.Name is { } name && await IsBranchTakenAsync(transaction, repository.Repository, name))
+            if (result.Name is { } name && await IsBranchTakenAsync(connection, transaction, repository.Repository, name))
             {
-                named = BranchNames.Taken(name, repository.Repository);
+                result = BranchNames.Taken(name, repository.Repository);
             }
 
-            await connection.ExecuteAsync(
+            if (result.Name is not null)
+            {
+                repositories.Add(new NamedRepository(repository, result.Name));
+            }
+            else if (nameAnyway && !given)
+            {
+                repositories.Add(new NamedRepository(repository, BranchNames.Fallback(taskId, issue), result.Reason));
+            }
+            else
+            {
+                errors.Add($"Branch for '{repository.Repository}': {result.Reason}.{(given ? "" : " Give the branch a name.")}");
+            }
+        }
+
+        return (repositories, errors);
+    }
+
+    /// <summary>What keeps the branches of a task about to be created as <paramref name="id"/> from being named.</summary>
+    public async Task<IReadOnlyList<string>> BranchErrorsAsync(string id, TaskTarget target, string title, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        await using var connection = await database.OpenAsync(cancellationToken);
+        return (await NameBranchesAsync(connection, null, id, target, _options, title, issue: null, nameAnyway: false)).Errors;
+    }
+
+    /// <summary>
+    /// Records the repositories of a new task's working copy, each with its task branch. The task's events say why
+    /// one is not named from the template.
+    /// </summary>
+    internal static async Task AddRepositoriesAsync(System.Data.IDbTransaction transaction, string taskId, IReadOnlyList<NamedRepository> repositories, DateTimeOffset now)
+    {
+        foreach (var (repository, branch, reason) in repositories)
+        {
+            await transaction.Connection!.ExecuteAsync(
                 """
-                INSERT INTO task_repositories (task_id, repository, path, base_branch, branch, branch_reason)
-                VALUES (@taskId, @Repository, @Path, @BaseBranch, @branch, @reason)
+                INSERT INTO task_repositories (task_id, repository, path, base_branch, branch)
+                VALUES (@taskId, @Repository, @Path, @BaseBranch, @branch)
                 """,
-                new { taskId, repository.Repository, repository.Path, repository.BaseBranch, branch = named.Name, reason = named.Reason },
+                new { taskId, repository.Repository, repository.Path, repository.BaseBranch, branch },
                 transaction);
-            if (named.Name is null)
+            if (reason is not null)
             {
                 await TaskEvents.AddAsync(
                     transaction,
                     taskId,
                     TaskEvents.BranchUnnamed,
-                    $"Branch for '{repository.Repository}' not named from the template: {named.Reason}",
+                    $"Branch for '{repository.Repository}' named '{branch}', not from the template: {reason}",
                     now);
             }
         }
@@ -211,36 +255,22 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
     /// Whether a task's branch in the repository already has the name. Case is ignored, since a branch is a file in
     /// a clone on Windows.
     /// </summary>
-    internal static async Task<bool> IsBranchTakenAsync(System.Data.IDbTransaction transaction, string repository, string branch) =>
-        await transaction.Connection!.ExecuteScalarAsync<long>(
+    private static async Task<bool> IsBranchTakenAsync(
+        System.Data.IDbConnection connection,
+        System.Data.IDbTransaction? transaction,
+        string repository,
+        string branch) =>
+        await connection.ExecuteScalarAsync<long>(
             "SELECT COUNT(*) FROM task_repositories WHERE repository = @repository AND branch = @branch COLLATE NOCASE",
             new { repository, branch },
             transaction) > 0;
-
-    /// <summary>The given branch names of a target that tasks' branches already have, as errors.</summary>
-    public async Task<IReadOnlyList<string>> TakenBranchesAsync(TaskTarget target, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(target);
-        await using var connection = await database.OpenAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        var errors = new List<string>();
-        foreach (var repository in target.Repositories)
-        {
-            if (repository.Branch is { } branch && await IsBranchTakenAsync(transaction, repository.Repository, branch))
-            {
-                errors.Add($"Branch for '{repository.Repository}': {BranchNames.Taken(branch, repository.Repository).Reason}.");
-            }
-        }
-
-        return errors;
-    }
 
     public async Task<IReadOnlyList<TaskRepositoryView>> GetRepositoriesAsync(string taskId, CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<TaskRepositoryView>(
             """
-            SELECT repository AS Repository, path AS Path, base_branch AS BaseBranch, branch AS Branch, branch_reason AS BranchReason
+            SELECT repository AS Repository, path AS Path, base_branch AS BaseBranch, branch AS Branch
             FROM task_repositories WHERE task_id = @taskId ORDER BY path, repository
             """,
             new { taskId });
