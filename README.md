@@ -380,9 +380,11 @@ account the worker pushes as.
 
 With `-Docker` the installer also sets up Docker Engine for that user, in the WSL distribution Ubuntu, which it installs
 if missing; later installs keep it. `start.ps1` keeps Ubuntu running while the worker runs, since WSL would stop it and
-the containers in it, and passes `DOCKER_HOST` on to the hooks and the sessions. In paths to mount, `C:\` is `/mnt/c/`
-there. The daemon listens on `127.0.0.1:2375` and asks for no password: any program on that machine can use it, and with
-it the files of the worker's user. Do not combine it with Docker Desktop exposing the same port.
+the containers in it, and passes `DOCKER_HOST` on to the hooks and the sessions. It needs Windows 11 22H2 or later for
+WSL's mirrored networking, which the installer turns on in the user's `.wslconfig`, restarting that user's WSL: without
+it `docker run` and `docker exec` show no output from Windows. In paths to mount, `C:\` is `/mnt/c/` there. The daemon
+listens on `127.0.0.1:2375` and asks for no password: any program on that machine can use it, and with it the files of
+the worker's user. Do not combine it with Docker Desktop exposing the same port.
 
 Start the tunnel in a terminal here and the worker in one there; `Ctrl+C` closes either:
 

@@ -16,7 +16,8 @@
 
     -Docker gives the worker's sessions and hooks a Docker of the user's own: Docker Engine in the WSL distribution
     Ubuntu, both installed if missing. start.ps1 keeps the distribution running while the worker runs. It needs
-    WSL, which deploy/install-prerequisites.ps1 installs. The daemon listens on 127.0.0.1:2375 and asks for no
+    WSL, which deploy/install-prerequisites.ps1 installs, and switches the user's WSL to mirrored networking, which
+    Windows has since 11 22H2; the first time that restarts the user's distributions. The daemon listens on 127.0.0.1:2375 and asks for no
     password, so any program on the machine can use it.
 
     What goes where, under %LOCALAPPDATA%\AgentSwarm\Worker of that user:
@@ -175,6 +176,38 @@ if (-not (Test-Path $bash)) {
     throw "Git at '$git' comes without Git Bash ('$bash'), which the agent needs; install Git for Windows."
 }
 
+# Lets WSL share the network of Windows. Its forwarding of ports otherwise drops a connection as soon as the client closes
+# its side, and `docker run` and `docker exec` do so at once: their output would be lost.
+function Set-MirroredNetworking([string]$Wsl, [string]$Path = (Join-Path $HOME '.wslconfig')) {
+    if ([Environment]::OSVersion.Version.Build -lt 22621) {
+        Write-Warning 'This Windows has no mirrored networking for WSL: docker run and docker exec will show no output from Windows.'
+        return
+    }
+
+    $lines = @(if (Test-Path $Path) { Get-Content $Path })
+    $current = $lines | Where-Object { $_ -match '^\s*networkingMode\s*=' } | Select-Object -Last 1
+    if ($current) {
+        if ($current -notmatch '=\s*"?mirrored\b') {
+            Write-Warning "$Path sets '$($current.Trim())', which is kept: without 'mirrored', docker run and docker exec may show no output from Windows."
+        }
+
+        return
+    }
+
+    $section = -1
+    for ($i = 0; $i -lt $lines.Count -and $section -lt 0; $i++) {
+        if ($lines[$i] -match '^\s*\[wsl2\]') { $section = $i }
+    }
+
+    $setting = 'networkingMode=mirrored'
+    $lines = if ($section -lt 0) { @($lines) + '[wsl2]' + $setting }
+    else { @($lines[0..$section]) + $setting + @($lines | Select-Object -Skip ($section + 1)) }
+
+    Set-Content -Path $Path -Value $lines -Encoding utf8NoBOM
+    Write-Host "Switched WSL to mirrored networking in $Path; restarting WSL..."
+    & $Wsl --shutdown
+}
+
 # Docker Engine in WSL for this user, reachable from Windows. Everything there runs as root, which needs no password.
 function Install-Docker([string]$Distribution) {
     $wsl = Join-Path $env:ProgramFiles 'WSL' 'wsl.exe'
@@ -182,6 +215,7 @@ function Install-Docker([string]$Distribution) {
 
     # Its messages are UTF-16 otherwise.
     $env:WSL_UTF8 = '1'
+    Set-MirroredNetworking $wsl
     if (@(& $wsl --list --quiet) -notcontains $Distribution) {
         Write-Host "Installing $Distribution in WSL..."
         & $wsl --install --distribution $Distribution --no-launch --web-download | Out-Host
