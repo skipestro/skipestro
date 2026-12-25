@@ -1,4 +1,4 @@
-// What the overview shows, worked out from the master's cards and Herdr's own lists.
+// What the overview shows, worked out from the master's cards, the projects and Herdr's own lists.
 
 export const COLUMNS = [
   { id: "drafts", title: "Drafts" },
@@ -21,24 +21,11 @@ export function columnOf(card) {
   }
 }
 
-const URGENCY = { blocked: 0, done: 1, working: 2, idle: 3 };
-
-/** The sessions of agents on every machine, those that wait for the person first. */
-export function sessionsOf(panes, spaces, terminals) {
-  const tasks = new Map(terminals.map((t) => [t.address, taskOf(t)]));
-  const places = new Map(spaces.flatMap((space) => space.tabs.map((tab) => [tab.id, { space, tab }])));
-  return panes
-    .filter((pane) => pane.terminal && (pane.status || pane.program?.agent) && places.has(pane.tab))
-    .map((pane) => {
-      const { space, tab } = places.get(pane.tab);
-      return { pane: pane.pane, tab: tab.id, name: tab.name, space: space.name, machine: space.machine, status: pane.status, task: tasks.get(pane.terminal) ?? null };
-    })
-    .sort((a, b) => (URGENCY[a.status] ?? 4) - (URGENCY[b.status] ?? 4) || a.space.localeCompare(b.space) || a.name.localeCompare(b.name));
-}
-
-// A worker calls the tab of a task's terminal after the working copy's folder, which is the task's id.
-function taskOf(terminal) {
-  return terminal.labels?.["agentswarm.worker"] ? terminal.labels["herdr.tab"] : undefined;
+/** The tab an agent works on a task in, on any machine, or null while no agent does. */
+export function tabOf(task, panes, terminals) {
+  // A worker calls the tab of a task's terminal after the working copy's folder, which is the task's id.
+  const addresses = new Set(terminals.filter((t) => t.labels?.["agentswarm.worker"] && t.labels["herdr.tab"] === task).map((t) => t.address));
+  return panes.find((pane) => addresses.has(pane.terminal) && (pane.status || pane.program?.agent))?.tab ?? null;
 }
 
 /** The repositories of a project's workspaces, members included. */
@@ -49,13 +36,6 @@ export function repositoriesOf(project) {
 /** The workspace to work out a task's spec in: the repository's own, or null if no project lists it. */
 export function workspaceFor(projects, repository) {
   return projects.flatMap((project) => project.workspaces).find((w) => w.repository === repository) ?? null;
-}
-
-/** Whether a session belongs to a project: it is in one of its spaces, or runs a task of its repositories. */
-export function sessionIn(project, session, cards) {
-  if (project.workspaces.some((w) => w.space === session.space)) return true;
-  const card = session.task && cards.find((c) => c.id === session.task);
-  return Boolean(card) && repositoriesOf(project).has(card.repository);
 }
 
 /** How long ago a time was, in one unit. */

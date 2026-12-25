@@ -1,1 +1,1 @@
-{ "place": "none", "title": "Projects", "palette": [{ "title": "Overview of sessions and tasks", "command": "projects.overview", "words": "board tasks sessions agentswarm" }] }
+{ "place": "none", "title": "Projects", "palette": [{ "title": "Overview of tasks", "command": "projects.overview", "words": "board tasks agentswarm" }] }

@@ -1,9 +1,9 @@
-// The sessions of every machine and a board of AgentSwarm's tasks.
+// A board of AgentSwarm's tasks.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, notify, openOverlay, panes, readTextFile, run, shared, spaces, terminals, theme } from "herdr";
 import { parseProjects } from "./catalog.js";
-import { COLUMNS, ago, columnOf, repositoriesOf, sessionIn, sessionsOf, workspaceFor } from "./board.js";
+import { COLUMNS, ago, columnOf, repositoriesOf, tabOf, workspaceFor } from "./board.js";
 import { MASTER, cards } from "./master.js";
 
 /** A card has room for the beginning of a note; the task's page has the rest. */
@@ -72,8 +72,8 @@ export class Overview {
   }
 
   open(card, cx) {
-    const session = sessionsOf(panes(), spaces(), terminals()).find((s) => s.task === card.id);
-    if (session) run("tab.select", { id: session.tab });
+    const tab = tabOf(card.id, panes(), terminals());
+    if (tab) run("tab.select", { id: tab });
     else cx.open_url(card.pullRequests[0] || (card.status === "Draft" && card.issueUrl) || `${MASTER}/ui/task/${card.id}`);
   }
 
@@ -112,23 +112,12 @@ export class Overview {
       .child(v_flex().id(`col-${column.id}`).flex_1().min_h(0).gap(7).overflow_y_scrollbar().children(list.map((card) => this.renderCard(card))));
   }
 
-  renderSession(session) {
-    const t = theme();
-    return h_flex().id(`s-${session.pane}`).px(8).py(5).gap(8).rounded(7).items_center().hover((s) => s.bg(t.hover))
-      .on_click(() => run("tab.select", { id: session.tab }))
-      .child(div().size(7).rounded(4).flex_none().bg(t[session.status] ?? t.unknown))
-      .child(v_flex().flex_1().min_w(0)
-        .child(div().truncate().child(session.name))
-        .child(div().truncate().text_size(11).text_color(t.dim).child(session.machine ? `${session.space} · ${session.machine}` : session.space)));
-  }
-
   render(cx) {
     if (shared("agentswarm.changed") !== this.changed) this.reload(cx);
     const t = theme();
     const project = this.projects.find((p) => p.name === this.filter);
     const repositories = project && repositoriesOf(project);
     const shown = repositories ? this.cards.filter((card) => repositories.has(card.repository)) : this.cards;
-    const sessions = sessionsOf(panes(), spaces(), terminals()).filter((s) => !project || sessionIn(project, s, this.cards));
     const chip = (id, text, on, name) => h_flex().id(id).h(24).px(10).items_center().rounded(12).text_size(11.5)
       .bg(on ? t.selected : t.background).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.choose(name, cx)).child(text);
@@ -136,11 +125,7 @@ export class Overview {
       .child(h_flex().gap(5).flex_wrap().child(chip("f-all", "All projects", !project, null))
         .children(this.projects.map((p) => chip(`f-${p.name}`, p.name, p === project, p.name))))
       .when(Boolean(this.error), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.error ?? "")))
-      .child(h_flex().flex_1().min_h(0).gap(14).items_start()
-        .child(v_flex().w(220).flex_none().h_full().gap(8)
-          .child(h_flex().h(24).gap(6).items_center().text_size(11.5).font_semibold().text_color(t.muted).child("Sessions").child(div().text_color(t.dim).child(String(sessions.length))))
-          .child(v_flex().id("sessions").flex_1().min_h(0).gap(1).overflow_y_scrollbar().children(sessions.map((s) => this.renderSession(s)))))
-        .child(h_flex().id("board").flex_1().min_w(0).h_full().gap(12).items_start()
-          .children(COLUMNS.map((column) => this.renderColumn(column, shown.filter((card) => columnOf(card) === column.id))))));
+      .child(h_flex().id("board").flex_1().min_h(0).gap(12).items_start()
+        .children(COLUMNS.map((column) => this.renderColumn(column, shown.filter((card) => columnOf(card) === column.id)))));
   }
 }

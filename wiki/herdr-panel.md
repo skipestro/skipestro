@@ -23,7 +23,7 @@ the session creates a task through [MCP](mcp.md).
 
 ## The overview
 
-A tab with the agents' sessions of every machine and a board of the master's tasks. It is the same mod, opened with
+A tab with a board of the master's tasks; sessions are left to the side panels. It is the same mod, opened with
 `props: { view: "overview" }`, since a mod cannot import another one's files; its dialogs are copies of it too.
 
 - It asks the master's `GET /board` every few seconds, hence a request of its own without descriptions and logs
