@@ -39,6 +39,11 @@ public sealed class NatsServer : IAsyncLifetime
         await _container.StartAsync(cancellationToken);
     }
 
+    /// <summary>Freezes the server: connections to it stay open, but it answers nothing.</summary>
+    public Task PauseAsync(CancellationToken cancellationToken) => _container.PauseAsync(cancellationToken);
+
+    public Task UnpauseAsync(CancellationToken cancellationToken) => _container.UnpauseAsync(cancellationToken);
+
     public async ValueTask DisposeAsync() => await _container.DisposeAsync();
 
     private static int FreePort()

@@ -34,7 +34,7 @@ public sealed class WorkerMessagingService(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var settings = options.Value;
-        await StreamTopology.EnsureStreamsAsync(jetStream, stoppingToken);
+        await StreamTopology.EnsureStreamsAsync(jetStream, logger, stoppingToken);
         var auth = DetectAuth();
         await RegisterAsync(settings, auth, stoppingToken);
 
@@ -49,7 +49,7 @@ public sealed class WorkerMessagingService(
         nats.ConnectionOpened += OnOpened;
         try
         {
-            var consumer = await StreamTopology.EnsureWorkerConsumerAsync(jetStream, settings.Id, stoppingToken);
+            var consumer = await StreamTopology.EnsureWorkerConsumerAsync(jetStream, settings.Id, logger, stoppingToken);
             logger.LogInformation("Worker {WorkerId} is waiting for tasks.", settings.Id);
             await Task.WhenAll(
                 EnvelopeConsumer.RunAsync(consumer, inboxProcessor, commandApplier.HandleAsync, logger, stoppingToken),

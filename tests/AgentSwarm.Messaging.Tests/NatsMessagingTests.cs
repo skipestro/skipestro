@@ -3,6 +3,7 @@ using AgentSwarm.Messaging.Nats;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
+using NATS.Client.Core;
 
 namespace AgentSwarm.Messaging.Tests;
 
@@ -11,12 +12,33 @@ public sealed class NatsMessagingTests(NatsServer nats) : IClassFixture<NatsServ
     private static readonly Migration Notes = new(100, "notes", "CREATE TABLE notes (text TEXT NOT NULL);");
 
     [Fact]
+    public async Task Consumer_is_made_although_the_server_leaves_the_first_requests_unanswered()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = new NatsConnection(new NatsOpts
+        {
+            Url = nats.Url,
+            RequestTimeout = TimeSpan.FromMilliseconds(500),
+        });
+        var jetStream = NatsServer.JetStream(connection);
+        await StreamTopology.EnsureStreamsAsync(jetStream, NullLogger.Instance, ct);
+
+        await nats.PauseAsync(ct);
+        var consumer = StreamTopology.EnsureWorkerConsumerAsync(jetStream, "early-worker", NullLogger.Instance, ct);
+        await Task.Delay(TimeSpan.FromSeconds(2), ct);
+        Assert.False(consumer.IsCompleted, consumer.Exception?.ToString());
+        await nats.UnpauseAsync(ct);
+
+        Assert.Equal("worker-early-worker", (await consumer.WaitAsync(TimeSpan.FromSeconds(20), ct)).Info.Name);
+    }
+
+    [Fact]
     public async Task Same_message_id_is_stored_once()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var connection = nats.Connect();
         var jetStream = NatsServer.JetStream(connection);
-        await StreamTopology.EnsureStreamsAsync(jetStream, ct);
+        await StreamTopology.EnsureStreamsAsync(jetStream, NullLogger.Instance, ct);
         var publisher = new NatsPublisher(jetStream);
         var subject = Subjects.TaskEvents("dedup-worker", "t1");
         var id = Guid.NewGuid();
@@ -34,8 +56,8 @@ public sealed class NatsMessagingTests(NatsServer nats) : IClassFixture<NatsServ
         var ct = TestContext.Current.CancellationToken;
         await using var connection = nats.Connect();
         var jetStream = NatsServer.JetStream(connection);
-        await StreamTopology.EnsureStreamsAsync(jetStream, ct);
-        var consumer = await StreamTopology.EnsureWorkerConsumerAsync(jetStream, "relay-worker", ct);
+        await StreamTopology.EnsureStreamsAsync(jetStream, NullLogger.Instance, ct);
+        var consumer = await StreamTopology.EnsureWorkerConsumerAsync(jetStream, "relay-worker", NullLogger.Instance, ct);
 
         await using var masterDb = await TestDatabase.CreateAsync();
         await using var workerDb = await TestDatabase.CreateAsync(Notes);

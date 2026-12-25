@@ -23,8 +23,8 @@ public sealed class MasterMessagingService(
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await StreamTopology.EnsureStreamsAsync(jetStream, stoppingToken);
-        var consumer = await StreamTopology.EnsureMasterConsumerAsync(jetStream, stoppingToken);
+        await StreamTopology.EnsureStreamsAsync(jetStream, logger, stoppingToken);
+        var consumer = await StreamTopology.EnsureMasterConsumerAsync(jetStream, logger, stoppingToken);
         logger.LogInformation("Master is listening for workers.");
 
         await Task.WhenAll(
