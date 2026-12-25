@@ -89,10 +89,20 @@ export class Overview {
     else run("tab.new", { name, mod: "projects", props: { view: "diff", task: card.id, repository: change.repository } });
   }
 
-  /** What a task in review changed in a repository. The decisions are made beside the changes, not blindly here. */
+  /**
+   * The repositories a task in review changed. The names are a column of their own, as wide as the longest, so that the
+   * buttons are right beside them and in line. The decisions are made beside the changes, not blindly here.
+   */
+  renderChanges(card) {
+    return h_flex().gap(10).items_start().text_size(11.5).text_color(theme().muted)
+      .child(v_flex().min_w(0).gap(4).children(card.changes.map((change) => h_flex().h(22).items_center()
+        .child(div().min_w(0).truncate().child(change.repository)))))
+      .child(v_flex().flex_none().gap(4).children(card.changes.map((change) => this.changeButtons(card, change))));
+  }
+
   changeButtons(card, change) {
     const id = `${card.id}-${change.repository}`;
-    return h_flex().flex_none().gap(5)
+    return h_flex().gap(5)
       .when(Boolean(change.pullRequestUrl), (el) => el.child(action(`pr-${id}`, "Open PR", (cx) => cx.open_url(change.pullRequestUrl))))
       .child(action(`diff-${id}`, "View diff", () => this.openDiff(card, change)));
   }
@@ -117,20 +127,17 @@ export class Overview {
   renderAttention(urgent, reviews) {
     const t = theme();
     const row = (card, index) => {
-      const changes = card.status === "InReview" ? card.changes ?? [] : [];
-      // The buttons fit beside the reason unless they have to tell which repository they are for.
-      const own = changes.length === 1 && changes[0].repository === card.repository;
+      const changed = card.status === "InReview" && card.changes?.length > 0;
       return v_flex().id(`a-${card.id}`).px(10).py(8).gap(3).when(index > 0, (el) => el.border_t_1().border_color(t.border))
         .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.open(card, cx))
         .child(h_flex().gap(6).items_start().when(Boolean(card.agent), (el) => el.child(this.agentIcon(card, "attention")))
           .child(div().flex_1().min_w(0).text_size(12.8).child(card.title))
           .child(div().flex_none().mt(2).text_size(11).text_color(t.dim)
             .child([...(card.workerId ? [card.workerId] : []), ...spent(card), ago(card.updatedAt, Date.now())].join(" · "))))
-        .child(h_flex().items_start().text_size(11.5).text_color(t.dim).child(div().flex_none().child(`${card.repository} · `))
-          .child(div().flex_1().min_w(0).text_color(this.stateColor(waitOf(card))).child(reasonOf(card)))
-          .when(own, (el) => el.child(this.changeButtons(card, changes[0]))))
-        .children(own ? [] : changes.map((change) => h_flex().items_center().text_size(11.5).text_color(t.dim)
-          .child(div().flex_1().min_w(0).truncate().child(change.repository)).child(this.changeButtons(card, change))));
+        .child(h_flex().items_start().text_size(11.5).text_color(t.dim)
+          .when(!changed, (el) => el.child(div().flex_none().child(`${card.repository} · `)))
+          .child(div().flex_1().min_w(0).text_color(this.stateColor(waitOf(card))).child(reasonOf(card))))
+        .when(changed, (el) => el.child(this.renderChanges(card)));
     };
     const count = (title, list, color) => h_flex().gap(6).text_color(color).child(title).child(div().text_color(t.dim).child(String(list.length)));
     // A long list scrolls, so that the board keeps half of the panel.
@@ -164,8 +171,8 @@ export class Overview {
 
   renderColumn(column, list) {
     const t = theme();
-    // Empty columns leave their room to the others, so that all fit side by side.
-    return v_flex().h_full().gap(8).when(list.length > 0, (el) => el.flex_1().min_w(0)).when(!list.length, (el) => el.w(78).flex_none())
+    // All are as wide, empty ones too, so that cards keep their size when a column fills or empties.
+    return v_flex().h_full().gap(8).flex_1().min_w(0)
       .child(h_flex().h(24).gap(6).items_center().text_size(11.5).font_semibold()
         .text_color(t.muted)
         .child(column.title).child(div().text_color(t.dim).child(String(list.length)))
