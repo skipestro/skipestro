@@ -4,6 +4,12 @@ import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { closeOverlay, notify, setShared, theme } from "herdr";
 import { post } from "./master.js";
 
+/** What the decisions say on a task without pull requests. */
+const WITHOUT = {
+  accept: { title: "Finish the task", text: "Nothing is merged: the task ends as done, and its branch stays in the repository.", button: "Done, keep branch" },
+  decline: { text: "The task is cancelled, and its branch stays in the repository." },
+};
+
 /** What each decision asks and sends. */
 const DECISIONS = {
   accept: { title: "Accept the task", text: "Its pull requests are merged into their base branches.", button: "Accept" },
@@ -61,7 +67,7 @@ export class Form {
     const { form, title, repositories, overlay } = this.p;
     const about = form === "draft"
       ? { title: "New draft", text: "Kept on the board until its spec is worked out.", button: "Create", field: "Title" }
-      : DECISIONS[form];
+      : { ...DECISIONS[form], ...(this.p.merges ? {} : WITHOUT[form]) };
     return v_flex().id("overview-form").track_focus(this.handle).w_full().p(18).gap(10).rounded(11).bg(t.popover).text_color(t.foreground).text_size(12.8)
       .on_key_down((e, cx) => { if (e.key === "enter" && !this.input) this.send(cx); })
       .child(div().text_size(15).font_semibold().child(about.title))

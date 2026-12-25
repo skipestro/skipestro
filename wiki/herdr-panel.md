@@ -24,7 +24,8 @@ the session creates a task through [MCP](mcp.md).
 ## The overview
 
 A tab with a board of the master's tasks; sessions are left to the side panels. It is the same mod, opened with
-`props: { view: "overview" }`, since a mod cannot import another one's files; its dialogs are copies of it too.
+`props: { view: "overview" }`, since a mod cannot import another one's files; its dialogs and the tabs with
+a task's changes are copies of it too.
 
 - It asks the master's `GET /board` every few seconds, hence a request of its own without descriptions and logs
   (`TaskBoard`). The address is fixed to `localhost:5080`: the board is for the person at the master's machine.
@@ -36,3 +37,7 @@ A tab with a board of the master's tasks; sessions are left to the side panels. 
   terminal lives only as long as a turn, so at other times the card opens the pull request or the task's page.
 - "Write spec" starts a session with `/orchestrate <task id>` in the workspace whose own `repository` is the task's. Its
   tab carries the task's title and is found again by it, so renaming either makes the button start a second session.
+- A task in review is decided on in the tab with its changes, not on its card, so that nothing is merged unseen. The
+  changes come from the person's own clone, not from the master, which has none, or the worker, which may be off: a
+  repository without a workspace in `projects.json` has no diff.
+- Without a pull request accepting merges nothing, so the button there says that the branch is kept.

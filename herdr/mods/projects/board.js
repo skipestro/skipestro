@@ -66,6 +66,15 @@ export function workspaceFor(projects, repository) {
 /** The whole minutes since a time. */
 const minutesSince = (time, now) => Math.max(0, Math.floor((now - Date.parse(time)) / 60000));
 
+/** The folder of a task's repository in the person's own clone, or null if no project lists the task's. */
+export function folderOf(projects, repository, path) {
+  const folder = workspaceFor(projects, repository)?.folder;
+  return folder ? [folder, path].filter(Boolean).join("/") : null;
+}
+
+/** The tab with what a task changed in a repository. Branches are named once in a repository, titles are not. */
+export const diffTab = (change) => `Diff: ${change.branch} (${change.repository})`;
+
 /** How long ago a time was, in one unit. */
 export function ago(time, now) {
   const minutes = minutesSince(time, now);

@@ -1,10 +1,11 @@
 // A board of AgentSwarm's tasks.
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, notify, openOverlay, panes, readTextFile, run, shared, spaces, terminals, theme } from "herdr";
+import { appHome, notify, panes, readTextFile, run, shared, spaces, terminals, theme } from "herdr";
 import { parseProjects } from "./catalog.js";
-import { COLUMNS, ago, attentionOf, columnOf, iconOf, reasonOf, repositoriesOf, spent, stateOf, tabOf, timeOf, waitOf, workspaceFor } from "./board.js";
+import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, reasonOf, repositoriesOf, spent, stateOf, tabOf, timeOf, waitOf, workspaceFor } from "./board.js";
 import { MASTER, cards } from "./master.js";
+import { action, ask } from "./ui.js";
 
 /** A card has room for the beginning of a note; the task's page has the rest. */
 const short = (note) => note?.length > 140 ? `${note.slice(0, 139)}…` : note ?? "";
@@ -37,20 +38,17 @@ export class Overview {
     });
   }
 
-  // A pane without a name is headed by its mod's, "projects". Only the overview is in a pane: the panel is a block of the
-  // layout, and the dialogs are overlays.
+  // A pane without a name is headed by its mod's, "projects". Only the overview and the tasks' changes are in panes: the
+  // panel is a block of the layout, and the dialogs are overlays.
   namePane() {
-    for (const { pane } of panes().filter((p) => p.mod === "projects" && !p.name)) run("pane.rename", { pane, name: "Tasks" });
+    const diffs = new Set(spaces().flatMap((s) => s.tabs).filter((tab) => tab.name?.startsWith("Diff: ")).map((tab) => tab.id));
+    for (const { pane, tab } of panes().filter((p) => p.mod === "projects" && !p.name)) run("pane.rename", { pane, name: diffs.has(tab) ? "Changes" : "Tasks" });
   }
 
   choose(name, cx) {
     this.filter = name;
     if (name) localStorage.setItem("filter", name); else localStorage.removeItem("filter");
     cx.notify();
-  }
-
-  ask(form, card) {
-    openOverlay({ mod: "projects", kind: "dialog", width: 460, props: { form, id: card?.id, title: card?.title, repositories: form === "draft" ? this.repositories() : undefined } });
   }
 
   /** The repositories a new draft can be for, the filtered project's first. */
@@ -84,16 +82,20 @@ export class Overview {
     else cx.open_url(card.changes?.find((change) => change.pullRequestUrl)?.pullRequestUrl || (card.status === "Draft" && card.issueUrl) || `${MASTER}/ui/task/${card.id}`);
   }
 
-  renderChange(card, change) {
-    return h_flex().gap(5).items_center()
-      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(theme().muted).child(change.repository))
-      .when(Boolean(change.pullRequestUrl), (el) => el.child(this.action(`pr-${card.id}-${change.repository}`, "Open PR", (cx) => cx.open_url(change.pullRequestUrl))));
+  openDiff(card, change) {
+    const name = diffTab(change);
+    const tab = spaces().flatMap((s) => s.tabs).find((tab) => tab.name === name);
+    if (tab) run("tab.select", { id: tab.id });
+    else run("tab.new", { name, mod: "projects", props: { view: "diff", task: card.id, repository: change.repository } });
   }
 
-  action(id, text, act) {
-    const t = theme();
-    return h_flex().id(id).h(22).px(8).items_center().rounded(6).text_size(11.5).bg(t.raised).border_1().border_color(t.border)
-      .hover((s) => s.bg(t.selected)).on_click((_e, cx) => { cx.stop_propagation(); act(cx); }).child(text);
+  /** A repository a task in review changed. The decisions are made beside the changes, not blindly here. */
+  renderChange(card, change) {
+    const id = `${card.id}-${change.repository}`;
+    return h_flex().gap(5).items_center()
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(theme().muted).child(change.repository))
+      .when(Boolean(change.pullRequestUrl), (el) => el.child(action(`pr-${id}`, "Open PR", (cx) => cx.open_url(change.pullRequestUrl))))
+      .child(action(`diff-${id}`, "View diff", () => this.openDiff(card, change)));
   }
 
   agentIcon(card, place = "board") {
@@ -134,11 +136,6 @@ export class Overview {
 
   renderCard(card) {
     const t = theme();
-    const actions = card.status === "Draft"
-      ? [this.action(`spec-${card.id}`, this.specTab(card).tab ? "Open spec" : "Write spec", () => this.writeSpec(card))]
-      : card.status === "InReview"
-        ? [["accept", "Accept"], ["send-back", "Send back"], ["decline", "Decline"]].map(([form, text]) => this.action(`${form}-${card.id}`, text, () => this.ask(form, card)))
-        : [];
     const wait = waitOf(card);
     const state = stateOf(card);
     return v_flex().id(`c-${card.id}`).p(9).gap(5).rounded(8).bg(t.surface).border_1().border_color(t.border).hover((s) => s.border_color(t.input))
@@ -151,8 +148,9 @@ export class Overview {
         .child(div().flex_none().child([...spent(card), timeOf(card, Date.now())].join(" · "))))
       // Why a task waits is said once, in the list above the board.
       .when(Boolean(card.note) && !wait, (el) => el.child(div().text_size(11.5).text_color(t.muted).child(short(card.note))))
-      .when(card.status === "InReview", (el) => el.children((card.changes ?? []).map((change) => this.renderChange(card, change))))
-      .when(actions.length > 0, (el) => el.child(h_flex().flex_wrap().gap(5).children(actions)));
+      .when(card.status === "Draft", (el) => el.child(h_flex()
+        .child(action(`spec-${card.id}`, this.specTab(card).tab ? "Open spec" : "Write spec", () => this.writeSpec(card)))))
+      .when(card.status === "InReview", (el) => el.children((card.changes ?? []).map((change) => this.renderChange(card, change))));
   }
 
   renderColumn(column, list) {
@@ -164,7 +162,7 @@ export class Overview {
         .child(column.title).child(div().text_color(t.dim).child(String(list.length)))
         .when(column.id === "drafts", (el) => el.child(div().flex_1()).child(
           h_flex().id("new-draft").size(20).items_center().justify_center().rounded(5).text_size(15).text_color(t.muted)
-            .hover((s) => s.bg(t.selected).text_color(t.foreground)).on_click(() => this.ask("draft")).child("+"))))
+            .hover((s) => s.bg(t.selected).text_color(t.foreground)).on_click(() => ask("draft", { repositories: this.repositories() })).child("+"))))
       .child(v_flex().id(`col-${column.id}`).flex_1().min_h(0).gap(7).overflow_y_scrollbar().children(list.map((card) => this.renderCard(card))));
   }
 
