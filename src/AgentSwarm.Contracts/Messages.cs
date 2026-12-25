@@ -138,7 +138,6 @@ public sealed record TaskResult(
     TaskOutcome Outcome,
     IReadOnlyList<RepositoryChange>? Changes = null,
     string? SessionId = null,
-    int? Turns = null,
     string? Error = null,
     int Assignment = 0);
 

@@ -44,7 +44,6 @@ public sealed class TaskExecutorTests : IDisposable
         var change = Assert.Single(result.Changes!);
         Assert.Equal(new RepositoryChange("app", "agent/t1", _remote.Git("rev-parse", "agent/t1")), change);
         Assert.Equal("s-1", result.SessionId);
-        Assert.Equal(4, result.Turns);
         Assert.Equal("feat: agent work", _remote.Git("log", "-1", "--format=%s", "agent/t1"));
         Assert.Equal(LocalTaskStatus.Finished, await StatusAsync(db, "t1"));
         Assert.Null(runtime.Requests[0].ResumeSessionId);
@@ -67,7 +66,6 @@ public sealed class TaskExecutorTests : IDisposable
         var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
         Assert.Equal(TaskOutcome.Succeeded, result.Outcome);
         Assert.Single(result.Changes!);
-        Assert.Equal(8, result.Turns);
     }
 
     [Fact]
@@ -633,7 +631,7 @@ public sealed class TaskExecutorTests : IDisposable
             }
 
             BeforeResult?.Invoke();
-            yield return new AgentEvent(AgentEvent.Result, SessionId: "s-1", IsError: false, NumTurns: 4);
+            yield return new AgentEvent(AgentEvent.Result, SessionId: "s-1", IsError: false);
         }
 
         private static IEnumerable<string> WorkingTrees(string folder) =>

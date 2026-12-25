@@ -22,7 +22,6 @@ public sealed record AgentEvent(
     string? Name = null,
     bool? IsError = null,
     string? Subtype = null,
-    int? NumTurns = null,
     string? Message = null,
     string? MessageId = null,
     string? Model = null,

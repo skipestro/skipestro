@@ -158,7 +158,7 @@ curl http://localhost:5080/tasks/<task id>
 A task goes `Queued` → `Assigned` → `Running` → `InReview` → `Done` (or `Failed`, `Cancelled`, from which
 `POST /tasks/<task id>/retry` queues it again, with an optional `{"message": "..."}` for the agent); the details include the repositories
 of its working copy, the pushed branch and commit per repository, the model (null for the default), the session id,
-turns, tokens, cost and the recorded events. `model` is optional, as for issues.
+tokens, cost and the recorded events. `model` is optional, as for issues.
 
 ### Drafts
 

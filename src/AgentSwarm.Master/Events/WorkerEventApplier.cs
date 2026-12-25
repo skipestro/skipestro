@@ -141,12 +141,10 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
                 transaction);
         }
 
-        // Turns add up over the runs of a task: a continued session reports only its own run.
         await connection.ExecuteAsync(
             """
             UPDATE tasks
             SET status = @status, session_id = COALESCE(@SessionId, session_id),
-                turns = COALESCE(turns, 0) + COALESCE(@Turns, 0),
                 error = @error, stop_pending = 0, updated_at = @now
             WHERE id = @id
             """,
@@ -154,7 +152,6 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
             {
                 status,
                 result.SessionId,
-                result.Turns,
                 error,
                 now = Now(),
                 id = envelope.CorrelationId,

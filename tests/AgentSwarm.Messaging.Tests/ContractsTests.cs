@@ -7,7 +7,7 @@ public class ContractsTests
     [Fact]
     public void Envelope_round_trips_with_its_payload()
     {
-        var payload = new TaskResult("t1", TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/t1", "abc123")], Turns: 4);
+        var payload = new TaskResult("t1", TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/t1", "abc123")]);
         var envelope = new Envelope(
             Guid.NewGuid(),
             "worker-a",

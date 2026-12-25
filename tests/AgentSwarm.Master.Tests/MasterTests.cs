@@ -320,7 +320,7 @@ public sealed class MasterTests : IAsyncLifetime
             task.Id,
             3,
             MessageTypes.TaskResult,
-            new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/x", "abc123")], "s-1", 4));
+            new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/x", "abc123")], "s-1"));
 
         var view = (await _tasks.GetAsync(task.Id, Ct))!;
         Assert.Equal(SwarmTaskStatus.InReview, view.Status);
@@ -356,16 +356,14 @@ public sealed class MasterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Turns_add_up_over_the_runs_of_a_task()
+    public async Task Commit_pushed_by_a_later_run_replaces_the_earlier_one()
     {
         var task = await AssignedTaskAsync();
         var change = new RepositoryChange("app", "agent/x", "abc123");
 
-        await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [change], "s-1", 4));
-        await ApplyAsync("w1", task.Id, 2, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [change with { CommitSha = "def456" }], "s-1", 2));
+        await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [change], "s-1"));
+        await ApplyAsync("w1", task.Id, 2, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [change with { CommitSha = "def456" }], "s-1"));
 
-        var view = (await _tasks.GetAsync(task.Id, Ct))!;
-        Assert.Equal(6, view.Turns);
         Assert.Equal("def456", Assert.Single(await _tasks.GetChangesAsync(task.Id, Ct)).CommitSha);
     }
 
@@ -538,7 +536,7 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.Equal(ControlOutcome.StillStopping, await _control.RequeueAsync(task.Id, Ct));
         Assert.Equal(ControlOutcome.StillStopping, await _control.CancelAsync(task.Id, Ct));
 
-        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1", 2, Error: "The session was cancelled."));
+        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1", Error: "The session was cancelled."));
 
         view = (await _tasks.GetAsync(task.Id, Ct))!;
         Assert.Equal(SwarmTaskStatus.Stopped, view.Status);

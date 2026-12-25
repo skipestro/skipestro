@@ -155,7 +155,6 @@ public sealed class TaskExecutor(
         await InTransactionAsync(tx => SetStatusAndReportAsync(task, LocalTaskStatus.Running, tx, new TaskProgress(task.TaskId, ProgressKind.Started, Assignment: task.Assignment)), cancellationToken);
 
         var sessionId = task.SessionId;
-        var turns = new TurnCount();
         try
         {
             // Programs installed since the worker started, by a hook of an earlier task among others.
@@ -179,12 +178,11 @@ public sealed class TaskExecutor(
             var prompt = task.NextMessage ?? Prompt(task);
             var run = await RunSessionAsync(task, prompt, workingDirectory, sessionId, cancellationToken, shutdown);
             sessionId = run.SessionId;
-            turns.Add(run.Final);
             var (outcome, error) = OutcomeOf(run.Final);
 
             if (outcome == TaskOutcome.Succeeded && !stop.IsCancellationRequested)
             {
-                (outcome, error, sessionId) = await EnsureCommittedAsync(task, prepared, workingDirectory, sessionId, turns, cancellationToken, shutdown);
+                (outcome, error, sessionId) = await EnsureCommittedAsync(task, prepared, workingDirectory, sessionId, cancellationToken, shutdown);
             }
 
             // Once stopped, nothing is pushed, whatever the session made of the cancellation.
@@ -207,7 +205,7 @@ public sealed class TaskExecutor(
 
             await FinishAsync(
                 task,
-                new TaskResult(task.TaskId, outcome, changes, sessionId, turns.Value, error, task.Assignment),
+                new TaskResult(task.TaskId, outcome, changes, sessionId, error, task.Assignment),
                 cancellationToken);
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
@@ -227,7 +225,7 @@ public sealed class TaskExecutor(
 
             await FinishAsync(
                 task,
-                new TaskResult(task.TaskId, TaskOutcome.Cancelled, [], sessionId, turns.Value, StoppedMessage, Assignment: task.Assignment),
+                new TaskResult(task.TaskId, TaskOutcome.Cancelled, [], sessionId, StoppedMessage, Assignment: task.Assignment),
                 CancellationToken.None);
         }
         catch (Exception ex)
@@ -235,7 +233,7 @@ public sealed class TaskExecutor(
             logger.LogError(ex, "Task {TaskId} failed.", task.TaskId);
             await FinishAsync(
                 task,
-                new TaskResult(task.TaskId, TaskOutcome.Failed, [], sessionId, turns.Value, ex.Message, Assignment: task.Assignment),
+                new TaskResult(task.TaskId, TaskOutcome.Failed, [], sessionId, ex.Message, Assignment: task.Assignment),
                 CancellationToken.None);
         }
     }
@@ -249,7 +247,6 @@ public sealed class TaskExecutor(
         IReadOnlyList<Workspace> prepared,
         string workingDirectory,
         string? sessionId,
-        TurnCount turns,
         CancellationToken cancellationToken,
         CancellationToken shutdown)
     {
@@ -266,7 +263,6 @@ public sealed class TaskExecutor(
 
         logger.LogInformation("Task {TaskId} left uncommitted changes in {Repositories}; asking the agent to commit.", task.TaskId, dirty);
         var run = await RunSessionAsync(task, CommitRequest(dirty.Select(r => FolderOf(task, r)).ToList()), workingDirectory, sessionId, cancellationToken, shutdown);
-        turns.Add(run.Final);
         var (outcome, error) = OutcomeOf(run.Final);
         if (outcome != TaskOutcome.Succeeded)
         {
@@ -636,23 +632,6 @@ internal sealed class LocalTask
 
     /// <summary>The number of the master's assignment this task is held under, put on every event of it.</summary>
     public int Assignment { get; init; }
-}
-
-/// <summary>
-/// The turns of the sessions of one run. Tokens are not counted here: each model response is
-/// reported as it comes, by a <see cref="TaskUsage"/>.
-/// </summary>
-internal sealed class TurnCount
-{
-    public int? Value { get; private set; }
-
-    public void Add(AgentEvent? final)
-    {
-        if (final?.NumTurns is { } turns)
-        {
-            Value = (Value ?? 0) + turns;
-        }
-    }
 }
 
 internal sealed class LocalTaskRow

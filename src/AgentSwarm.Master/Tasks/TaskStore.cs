@@ -14,7 +14,6 @@ public sealed record TaskView(
     string Status,
     string? WorkerId,
     string? SessionId,
-    int? Turns,
     decimal? CostUsd,
     long? InputTokens,
     long? OutputTokens,
@@ -348,7 +347,6 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         """
         SELECT id AS Id, repository AS Repository, title AS Title, description AS Description,
                status AS Status, worker_id AS WorkerId, session_id AS SessionId,
-               turns AS Turns,
                (SELECT SUM(cost_micro_usd) FROM message_usage u WHERE u.task_id = tasks.id) AS CostMicroUsd,
                (SELECT SUM(input_tokens + cache_creation_tokens + cache_read_tokens) FROM message_usage u WHERE u.task_id = tasks.id) AS InputTokens,
                (SELECT SUM(output_tokens) FROM message_usage u WHERE u.task_id = tasks.id) AS OutputTokens,
@@ -365,7 +363,6 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         public string Status { get; init; } = "";
         public string? WorkerId { get; init; }
         public string? SessionId { get; init; }
-        public long? Turns { get; init; }
         public long? CostMicroUsd { get; init; }
         public long? InputTokens { get; init; }
         public long? OutputTokens { get; init; }
@@ -384,7 +381,6 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
             Status,
             WorkerId,
             SessionId,
-            (int?)Turns,
             CostMicroUsd / 1_000_000m,
             InputTokens,
             OutputTokens,
