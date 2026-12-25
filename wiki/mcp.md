@@ -11,7 +11,7 @@ HTTP, stateless, without authentication like the API (`Master:Mcp:Enabled`, on b
 - `accept_task`, `send_back_task`, `decline_task` (through `TaskReview`, [forge.md](forge.md)); tools of their own
   rather than actions of `control_task`, because a client asks for permission per tool, and accepting and declining
   are a person's decisions while sending back is not;
-- `answer_questions`, `list_workers`;
+- `list_workers`;
 - `wait_for_task`, which polls the task every `Master:Mcp:WaitPollInterval` until it reaches one of the given
   states or its timeout (at most 10 minutes, so a client's own call timeout is not hit; the caller calls again),
   reporting progress meanwhile, and returns it with the log events after the caller's cursor.

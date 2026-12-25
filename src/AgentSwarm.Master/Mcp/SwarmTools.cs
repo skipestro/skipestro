@@ -12,12 +12,11 @@ using ModelContextProtocol.Server;
 
 namespace AgentSwarm.Master.Mcp;
 
-/// <summary>A task as get_task shows it: its working copy, pushed changes and questions, and the id of its latest event.</summary>
+/// <summary>A task as get_task shows it: its working copy and pushed changes, and the id of its latest event.</summary>
 public sealed record McpTaskDetails(
     TaskView Task,
     IReadOnlyList<TaskRepositoryView> Repositories,
     IReadOnlyList<TaskChangeView> Changes,
-    IReadOnlyList<QuestionView> Questions,
     long LastEventId);
 
 /// <summary>A page of a task's log; <see cref="NextAfterEventId"/> asks for the page after it.</summary>
@@ -39,7 +38,6 @@ public sealed class SwarmTools(
     TaskCreation creation,
     TaskDrafts drafts,
     TaskControl control,
-    TaskQuestions questions,
     TaskDeletion deletion,
     TaskReview review,
     WorkerRegistry workers,
@@ -64,8 +62,7 @@ public sealed class SwarmTools(
     /// <summary>The states wait_for_task waits for unless told otherwise: those where the task needs a person, or has ended.</summary>
     public static readonly IReadOnlyList<string> SettledStates =
     [
-        SwarmTaskStatus.AwaitingAnswer, SwarmTaskStatus.InReview, SwarmTaskStatus.Stopped,
-        SwarmTaskStatus.Done, SwarmTaskStatus.Failed, SwarmTaskStatus.Cancelled,
+        SwarmTaskStatus.InReview, SwarmTaskStatus.Stopped, SwarmTaskStatus.Done, SwarmTaskStatus.Failed, SwarmTaskStatus.Cancelled,
     ];
 
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromSeconds(10);
@@ -84,7 +81,7 @@ public sealed class SwarmTools(
 
     [McpServerTool(Name = "get_task", ReadOnly = true)]
     [Description("Shows a task: its state, error, working copy, pushed changes with their pull requests, tokens and cost, " +
-        "every round of questions its agent asked (open ones have no answeredAt), and the id of its latest log event.")]
+        "and the id of its latest log event.")]
     public async Task<McpTaskDetails> GetTaskAsync(
         [Description("The task id.")] string id,
         CancellationToken cancellationToken = default)
@@ -95,7 +92,6 @@ public sealed class SwarmTools(
             task,
             await store.GetRepositoriesAsync(id, cancellationToken),
             await store.GetChangesAsync(id, cancellationToken),
-            await questions.ListAsync(id, cancellationToken),
             events.Count > 0 ? events[^1].Id : 0);
     }
 
@@ -126,7 +122,7 @@ public sealed class SwarmTools(
         "keep waiting; pass nextAfterEventId as afterEventId to get only newer events.")]
     public async Task<McpTaskWait> WaitForTaskAsync(
         [Description("The task id.")] string id,
-        [Description("The states to wait for; by default AwaitingAnswer, InReview, Stopped, Done, Failed and Cancelled. " +
+        [Description("The states to wait for; by default InReview, Stopped, Done, Failed and Cancelled. " +
             "Others: Draft, Queued, Assigned, Running.")]
         IReadOnlyList<string>? until = null,
         [Description("Return only log events after this id; 0 for the start.")] long afterEventId = 0,
@@ -299,27 +295,6 @@ public sealed class SwarmTools(
         [Description("Why, left on the pull requests and the task.")] string? reason = null,
         CancellationToken cancellationToken = default) =>
         DecidedAsync(id, review.DeclineAsync(id, reason, cancellationToken), cancellationToken);
-
-    [McpServerTool(Name = "answer_questions")]
-    [Description("Answers the open questions of a task awaiting answers, which carries it on. Give an answer to every open " +
-        "question: the ids of the chosen options (exactly one unless the question is multiSelect) and an optional note.")]
-    public async Task<TaskView> AnswerQuestionsAsync(
-        [Description("The task id.")] string id,
-        [Description("One answer per open question.")] IReadOnlyList<QuestionAnswer> answers,
-        CancellationToken cancellationToken = default)
-    {
-        switch (await questions.AnswerAsync(id, answers, cancellationToken))
-        {
-            case { Outcome: AnswerOutcome.NotFound }:
-                throw NotFound(id);
-            case { Outcome: AnswerOutcome.Invalid, Error: var error }:
-                throw new McpException(error ?? "The answers do not fit the questions.");
-            case { Outcome: AnswerOutcome.NotAwaiting }:
-                throw new McpException("The task waits for no answers.");
-        }
-
-        return await FindAsync(id, cancellationToken);
-    }
 
     [McpServerTool(Name = "list_workers", ReadOnly = true)]
     [Description("Lists the registered workers: online or not, their state, the repositories they serve, the task each runs " +

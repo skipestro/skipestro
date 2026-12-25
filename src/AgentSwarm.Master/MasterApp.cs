@@ -39,19 +39,12 @@ public sealed record RetryTaskRequest(string? Message = null);
 /// </summary>
 public sealed record ReviewTaskRequest(string? Message = null);
 
-/// <summary>The body of POST /tasks/{id}/answers: an answer to each open question of the task.</summary>
-public sealed record AnswerTaskRequest(IReadOnlyList<QuestionAnswer>? Answers);
-
-/// <summary>
-/// A task with its working copy, its pushed changes, its events and the questions its agent asked, as GET /tasks/{id}
-/// returns it.
-/// </summary>
+/// <summary>A task with its working copy, its pushed changes and its events, as GET /tasks/{id} returns it.</summary>
 public sealed record TaskDetails(
     TaskView Task,
     IReadOnlyList<TaskRepositoryView> Repositories,
     IReadOnlyList<TaskChangeView> Changes,
-    IReadOnlyList<TaskEventView> Events,
-    IReadOnlyList<QuestionView> Questions);
+    IReadOnlyList<TaskEventView> Events);
 
 /// <summary>Builds the master's web application: the HTTP API and the web UI.</summary>
 public static class MasterApp
@@ -84,7 +77,6 @@ public static class MasterApp
         builder.Services.AddSingleton<TaskCreation>();
         builder.Services.AddSingleton<TaskDrafts>();
         builder.Services.AddSingleton<TaskControl>();
-        builder.Services.AddSingleton<TaskQuestions>();
         builder.Services.AddSingleton<TaskDeletion>();
         builder.Services.AddSingleton<TaskAttention>();
         builder.Services.AddSingleton<TaskBoard>();
@@ -157,14 +149,13 @@ public static class MasterApp
 
         tasks.MapGet("/", (TaskStore store, CancellationToken ct) => store.ListAsync(ct));
 
-        tasks.MapGet("/{id}", async (string id, TaskStore store, TaskQuestions questions, CancellationToken ct) =>
+        tasks.MapGet("/{id}", async (string id, TaskStore store, CancellationToken ct) =>
             await store.GetAsync(id, ct) is { } task
                 ? Results.Ok(new TaskDetails(
                     task,
                     await store.GetRepositoriesAsync(id, ct),
                     await store.GetChangesAsync(id, ct),
-                    await store.GetEventsAsync(id, ct),
-                    await questions.ListAsync(id, ct)))
+                    await store.GetEventsAsync(id, ct)))
                 : Results.NotFound());
 
         // Queues a draft for an agent, with the spec given or as it stands.
@@ -177,16 +168,6 @@ public static class MasterApp
                 _ => Results.Conflict(new { error = "The task is no draft." }),
             });
 
-        // Answers the open questions of a task waiting for answers, which carries it on.
-        tasks.MapPost("/{id}/answers", async (string id, AnswerTaskRequest request, TaskQuestions questions, TaskStore store, CancellationToken ct) =>
-            await questions.AnswerAsync(id, request.Answers ?? [], ct) switch
-            {
-                { Outcome: AnswerOutcome.Sent } => Results.Ok(await store.GetAsync(id, ct)),
-                { Outcome: AnswerOutcome.NotFound } => Results.NotFound(),
-                { Outcome: AnswerOutcome.Invalid, Error: var error } => Results.ValidationProblem(new Dictionary<string, string[]> { ["answers"] = [error!] }),
-                _ => Results.Conflict(new { error = "The task waits for no answers." }),
-            });
-
         // Starts a failed or cancelled task again, optionally with a note for the agent.
         tasks.MapPost("/{id}/retry", async (string id, RetryTaskRequest? request, TaskStore store, CancellationToken ct) => await store.RetryAsync(id, ct, request?.Message) switch
         {
@@ -196,7 +177,7 @@ public static class MasterApp
         });
 
         // Stops a queued, assigned or running task; a stopped task is then continued, queued again or cancelled.
-        // Removes a finished task with its events and decisions; its token usage stays in the statistics.
+        // Removes a finished task with its events; its token usage stays in the statistics.
         tasks.MapDelete("/{id}", async (string id, TaskDeletion deletion, CancellationToken ct) => await deletion.DeleteAsync(id, ct) switch
         {
             ControlOutcome.Done => Results.NoContent(),

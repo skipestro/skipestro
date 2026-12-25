@@ -2,9 +2,8 @@
 title: Sessions in herdr Terminals
 ---
 
-With `Agent:Runtime` = `Hc` a worker runs its sessions as Claude Code in terminals of herdr-core (`hc`) instead of the
-[sidecar](sidecar.md), so that a person can watch one in the Herdr app, answer it and take over. `Agents/Hc`;
-the sidecar stays the default. The master does not know the difference: it still picks the worker, and the worker always
+A worker runs its sessions as Claude Code in terminals of herdr-core (`hc`), so that a person can watch one in the Herdr
+app, answer it and take over (`Agents/Hc`). It always
 uses the `hc` of its own machine and account, so only that account's Herdr (or one connected to it as a machine) shows
 the terminals. The label `agentswarm.task` carries the task's title for the [panel](herdr-panel.md) to name the tab by.
 
@@ -15,8 +14,14 @@ terminal kept open would let a person change the working copy while its commits 
 folder on Windows. Terminals carry the label `agentswarm.worker`; those a crashed worker left are closed at its start and
 before each run, never picked up again.
 
-The turn ends with the session's `Stop` hook. A question asked in the final message instead of through
-`AskUserQuestion` therefore counts as finished work.
+The turn ends with the session's `Stop` hook.
+
+## Questions to a person
+
+The agent asks in the terminal, as Claude Code always does, and its turn goes on once answered. Until then the task stays
+`Running` and the worker takes no other. The master learns of it only from the messages in `TerminalWait`, by which the
+[overview](herdr-panel.md) puts the task under "Needs you". A question asked in the final message instead of through
+`AskUserQuestion` counts as finished work.
 
 ## Hooks, not status
 
@@ -31,10 +36,8 @@ API key. `ClaudeFolder` writes the answers beforehand into a configuration folde
 `.claude.json`: when a new version of Claude Code asks something else, no session starts, and the task fails after
 `Hc:StartTimeout` with what the terminal shows.
 
-Sessions live in that folder, so one begun by the sidecar cannot be resumed after switching the runtime, nor the
-other way round.
+## The agent's prompt and settings
 
-## What the sidecar has and this does not
-
-- `ask_person`: the agent asks in the terminal, the task stays `Running` and the worker takes no other task meanwhile.
-- `Sidecar:MaxTurns` and `Sidecar:MaxBudgetUsd`: Claude Code has no such limits in a terminal.
+The session runs on Claude Code's own system prompt with `AgentRules` appended (stay in the working copy, commit but never
+push, no fetch: `origin/*` is as fresh as the run's start) and loads project settings only (`--setting-sources project`),
+so the repository's CLAUDE.md counts and the settings of the account the worker runs as do not.

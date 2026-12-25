@@ -262,32 +262,6 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Issue_is_told_each_round_of_questions_and_that_the_task_goes_on_once_answered()
-    {
-        var task = await AssignedFromIssueAsync();
-        await _sync.SyncIssuesAsync(Ct);
-        var questions = new TaskQuestions(_db.Database, new Outbox("master", TimeProvider.System), TimeProvider.System);
-        AgentQuestion Ask(string id, string text) => new(id, text, [new QuestionOption("a", "A", Recommended: true), new QuestionOption("b", "B")]);
-
-        await ResultAsync(task.Id, 1, new TaskResult(task.Id, TaskOutcome.AwaitingAnswers, [], "s-1", Questions: [Ask("q1", "Which one?"), Ask("q2", "Where?")]));
-        await _sync.SyncIssuesAsync(Ct);
-        await _sync.SyncIssuesAsync(Ct);
-        await questions.AnswerAsync(task.Id, [new("q1", ["a"]), new("q2", ["b"])], Ct);
-        await _sync.SyncIssuesAsync(Ct);
-        await ResultAsync(task.Id, 2, new TaskResult(task.Id, TaskOutcome.AwaitingAnswers, [], "s-1", Questions: [Ask("q3", "And now?")]));
-        await _sync.SyncIssuesAsync(Ct);
-
-        Assert.Equal(
-            [
-                $"Taken by AgentSwarm as task `{task.Id}`.",
-                $"The agent asks a person before it goes on:\n\n- Which one?\n- Where?\n\nAnswer on the page of task `{task.Id}` in AgentSwarm; the task waits until then.",
-                "Answered; the task goes on.",
-                $"The agent asks a person before it goes on:\n\n- And now?\n\nAnswer on the page of task `{task.Id}` in AgentSwarm; the task waits until then.",
-            ],
-            _forge.Issues[0].Comments);
-    }
-
-    [Fact]
     public async Task Review_of_a_task_whose_worker_left_queues_it_with_the_review_in_the_prompt()
     {
         var task = await InReviewWithPullRequestAsync();

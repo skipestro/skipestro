@@ -60,28 +60,14 @@ public sealed class RepositoryAccess
     public string? SshKeyPath { get; set; }
 }
 
-/// <summary>How a worker runs its agent sessions.</summary>
-public enum AgentRuntimeKind
-{
-    /// <summary>Claude Agent SDK sessions in the Python sidecar, unattended.</summary>
-    Sidecar,
-
-    /// <summary>Claude Code in herdr terminals, where a person can answer it and take over.</summary>
-    Hc,
-}
-
-/// <summary>
-/// What an agent session may do and how it signs in, whichever way it is started, section "Agent". Settings files
-/// from before this section name the same keys under "Sidecar"; they still count where "Agent" does not set them.
-/// </summary>
+/// <summary>What an agent session may do and how it signs in, section "Agent".</summary>
 public sealed class AgentOptions
 {
     public const string Section = "Agent";
 
-    // Not in appsettings.json: a default there would win over what an older settings file has under "Sidecar".
+    // Not in appsettings.json: configuration merges lists by position, so a shorter one in a node's settings would
+    // keep the rest of these.
     private static readonly string[] DefaultTools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "PowerShell"];
-
-    public AgentRuntimeKind Runtime { get; set; } = AgentRuntimeKind.Sidecar;
 
     /// <summary>Tools the agent may use without asking; without any set, the ones a coding task needs.</summary>
     public List<string> AllowedTools { get; set; } = [];
@@ -98,15 +84,7 @@ public sealed class AgentOptions
     public void Bind(IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        configuration.GetSection(SidecarOptions.Section).Bind(this);
-        var section = configuration.GetSection(Section);
-        if (section.GetSection(nameof(AllowedTools)).GetChildren().Any())
-        {
-            // Binding appends to a list that already has entries.
-            AllowedTools = [];
-        }
-
-        section.Bind(this);
+        configuration.GetSection(Section).Bind(this);
         if (AllowedTools.Count == 0)
         {
             AllowedTools = [.. DefaultTools];
@@ -114,34 +92,7 @@ public sealed class AgentOptions
     }
 }
 
-/// <summary>How to start the agent sidecar and when to stop it, section "Sidecar".</summary>
-public sealed class SidecarOptions
-{
-    public const string Section = "Sidecar";
-
-    /// <summary>
-    /// Executable that starts the sidecar: by default the one an installed sidecar puts on the PATH. A run from
-    /// the source tree goes through uv instead (appsettings.Development.json).
-    /// </summary>
-    public string Command { get; set; } = "agentswarm-sidecar";
-
-    // Collections start empty: configuration binding appends to a pre-filled list instead of replacing it.
-    public List<string> Arguments { get; set; } = [];
-
-    /// <summary>
-    /// Turns a session may take. Like <see cref="MaxBudgetUsd"/> it is a ceiling against a session that
-    /// runs away, not a budget for the task: set high enough that a real feature fits under it.
-    /// </summary>
-    public int? MaxTurns { get; set; } = 500;
-
-    /// <summary>What a session may cost, as Claude Code reckons it; on a subscription the reckoning only.</summary>
-    public decimal? MaxBudgetUsd { get; set; } = 100m;
-
-    /// <summary>Time given to the sidecar to stop after a cancel before it is killed.</summary>
-    public TimeSpan CancelGracePeriod { get; set; } = TimeSpan.FromSeconds(10);
-}
-
-/// <summary>How to run sessions in herdr terminals, section "Hc"; used with <see cref="AgentRuntimeKind.Hc"/>.</summary>
+/// <summary>How to run sessions in herdr terminals, section "Hc".</summary>
 public sealed class HcOptions
 {
     public const string Section = "Hc";

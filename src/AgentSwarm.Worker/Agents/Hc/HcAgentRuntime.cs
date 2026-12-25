@@ -95,7 +95,7 @@ internal sealed class HcAgentRuntime(
         await File.WriteAllTextAsync(settingsFile, HookEvents.Settings(events), cancellationToken);
 
         var prompt = request.Prompt;
-        List<string> command = [options.Value.Claude, "--setting-sources", "project", "--settings", settingsFile, "--append-system-prompt", AgentRules.InTerminal];
+        List<string> command = [options.Value.Claude, "--setting-sources", "project", "--settings", settingsFile, "--append-system-prompt", AgentRules.Text];
         if (agent.AllowedTools.Count > 0)
         {
             command.AddRange(["--allowedTools", string.Join(',', agent.AllowedTools)]);

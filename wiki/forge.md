@@ -61,8 +61,8 @@ ask for. A person's stop, continue, requeue or cancel clears a pending end.
 
 ## Issue comments
 
-Each issue is told of its task's state by comments, the questions of each round among them (`issue_reported` =
-`questions:<round>`).
+Each issue is told of its task's state by comments (`issue_reported`), but not of the agent's questions, which are asked
+in its terminal ([hc-runtime.md](hc-runtime.md)).
 
 ## Where the state lives
 

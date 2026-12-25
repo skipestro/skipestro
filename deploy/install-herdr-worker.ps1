@@ -327,7 +327,6 @@ else {
             Repositories = @{}
         }
         Agent = [ordered]@{
-            Runtime = 'Hc'
             Environment = [ordered]@{
                 CLAUDE_CODE_OAUTH_TOKEN = ''
                 CLAUDE_CODE_GIT_BASH_PATH = $bash

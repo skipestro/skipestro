@@ -14,7 +14,7 @@ using Microsoft.Extensions.Hosting;
 namespace AgentSwarm.IntegrationTests;
 
 /// <summary>
-/// A master and a worker against real NATS and Forgejo servers, with the fake sidecar in place of the
+/// A master and a worker against real NATS and Forgejo servers, with a fake herdr-core in place of the
 /// agent: an issue assigned to the bot becomes a pull request, a review asking for changes is worked
 /// into it by the same session, and the merge ends the task.
 /// </summary>
@@ -212,7 +212,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
 
         var workerSettings = WorkerSettings();
         workerSettings["Worker:Repositories:app:SshKeyPath"] = deployKey;
-        workerSettings["Agent:Environment:FAKE_SIDECAR_MODE"] = "error";
+        workerSettings["Agent:Environment:FAKE_HC_MODE"] = "failure";
         using var worker = WorkerApp.Build([], builder => Use(builder.Configuration, workerSettings));
         await worker.StartAsync(Ct);
 
@@ -245,7 +245,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
     private Dictionary<string, string?> MasterSettings(string token, string project) => new()
     {
         ["Master:NatsUrl"] = _nats.Url,
-        // The fake sidecar's response: 1000 input and 300 output tokens make $0.25.
+        // The fake session's response: 1000 input and 300 output tokens make $0.25.
         ["Master:Pricing:fake-model:Input"] = "100",
         ["Master:Pricing:fake-model:Output"] = "500",
         ["Master:DatabasePath"] = Path.Combine(_root, "master.db"),
@@ -263,7 +263,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
 
     private Dictionary<string, string?> WorkerSettings()
     {
-        var settings = FakeSidecar.Configuration();
+        var settings = FakeHc.Configuration(_root);
         settings["Worker:Id"] = "worker-1";
         settings["Worker:NatsUrl"] = _nats.Url;
         settings["Worker:DatabasePath"] = Path.Combine(_root, "worker.db");

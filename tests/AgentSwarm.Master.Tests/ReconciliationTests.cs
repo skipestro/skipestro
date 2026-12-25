@@ -82,7 +82,6 @@ public sealed class ReconciliationTests : IAsyncLifetime
     [InlineData(SwarmTaskStatus.Assigned)]
     [InlineData(SwarmTaskStatus.Running)]
     [InlineData(SwarmTaskStatus.Stopped)]
-    [InlineData(SwarmTaskStatus.AwaitingAnswer)]
     public async Task Task_the_worker_does_not_know_goes_back_to_the_queue(string status)
     {
         var task = await TaskAsync(status, assignment: 1);

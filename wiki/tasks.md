@@ -33,8 +33,7 @@ its tasks. Do not add a lease that re-plans on its own.
 ## Worker events
 
 `WorkerEventApplier` applies `TaskProgress` / `TaskResult` (ignoring events from a worker that does not own the
-task) and moves the task to `Running`, then `InReview` / `Failed` / `Cancelled`, or `AwaitingAnswer`
-([questions.md](questions.md)). A `TaskUsage` goes into `message_usage` ([usage.md](usage.md)). A failed or
+task) and moves the task to `Running`, then `InReview` / `Failed` / `Cancelled`. A `TaskUsage` goes into `message_usage` ([usage.md](usage.md)). A failed or
 cancelled result also sends `ReleaseTask`, so the worker drops that working copy and a retry starts afresh.
 
 ## Assignment numbers and reconciliation
@@ -49,8 +48,8 @@ that number; they are never numbered by the master's own control paths.
 `WorkerReconciler` runs on every registration and acts on differences, each logged in the task's log as
 `Reconciled`:
 
-- A task assigned to the worker, in `Assigned` (with a `Started` since the last assignment), `Running`, `Stopped`
-  or `AwaitingAnswer`, that the worker does not hold goes back to `Queued` (or ends as its forge decided, if
+- A task assigned to the worker, in `Assigned` (with a `Started` since the last assignment), `Running` or
+  `Stopped`, that the worker does not hold goes back to `Queued` (or ends as its forge decided, if
   `end_status` is pending); one `InReview` stays so, detached from
   the worker as when it is removed (a later changes-requested review queues it).
 - A task `Assigned` with no `Started` yet is no difference: its `AssignTask` is still in the worker's queue, also
@@ -83,6 +82,6 @@ to the next session's prompt as it stands (a review for a task whose worker is g
 ## Deletion
 
 `TaskDeletion` (`DELETE /tasks/{id}`, a Delete button on the task page) removes a `Done`, `Failed` or `Cancelled`
-task with its events, decisions, changes and repositories in one transaction, and sends `ReleaseTask` if it had a
+task with its events, changes and repositories in one transaction, and sends `ReleaseTask` if it had a
 worker; its `message_usage` rows stay (no foreign key to `tasks`), so the usage statistics do not change. A task from
 an issue that is still open and assigned to the master's user is imported again.

@@ -63,7 +63,7 @@ public sealed record CommitAuthor(string Name, string Email)
 
 /// <summary>
 /// Master to worker: run a task, on <paramref name="Model"/> if the master chose one (an alias such as
-/// <c>haiku</c> or a full model id), else on the model the worker's sidecar settings name.
+/// <c>haiku</c> or a full model id), else on the model the worker's settings name.
 /// <paramref name="Assignment"/> grows each time the master assigns the task again; the worker puts it on every
 /// event of the task, and the master ignores events of an older one.
 /// </summary>
@@ -124,36 +124,14 @@ public enum TaskOutcome
     Succeeded,
     Failed,
     Cancelled,
-
-    /// <summary>
-    /// The agent asked a person questions and ended its turn: the worker pushed nothing and keeps the working
-    /// copy and the session, which a <see cref="ContinueTask"/> with the answers resumes.
-    /// </summary>
-    AwaitingAnswers,
 }
-
-/// <summary>
-/// A choice the agent left to a person: <paramref name="Id"/> is unique among the questions of one ask.
-/// With <paramref name="MultiSelect"/> any number of options may be chosen, else exactly one;
-/// <paramref name="Context"/> says why it matters.
-/// </summary>
-public sealed record AgentQuestion(
-    string Id,
-    string Question,
-    IReadOnlyList<QuestionOption> Options,
-    bool MultiSelect = false,
-    string? Context = null);
-
-/// <summary>An answer the agent offers to a question; the recommended ones are chosen until a person says otherwise.</summary>
-public sealed record QuestionOption(string Id, string Label, string? Description = null, bool Recommended = false);
 
 /// <summary>A task branch the worker pushed: the repository, the branch and its head.</summary>
 public sealed record RepositoryChange(string Repository, string Branch, string CommitSha);
 
 /// <summary>
 /// Worker to master: a task run ended. <paramref name="Changes"/> lists the repositories whose task
-/// branch moved past its base and was pushed; <paramref name="Questions"/> what the agent asked, with
-/// <see cref="TaskOutcome.AwaitingAnswers"/>.
+/// branch moved past its base and was pushed.
 /// </summary>
 public sealed record TaskResult(
     string TaskId,
@@ -162,7 +140,6 @@ public sealed record TaskResult(
     string? SessionId = null,
     int? Turns = null,
     string? Error = null,
-    IReadOnlyList<AgentQuestion>? Questions = null,
     int Assignment = 0);
 
 /// <summary>

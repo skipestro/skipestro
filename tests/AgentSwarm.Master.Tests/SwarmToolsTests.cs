@@ -46,7 +46,6 @@ public sealed class SwarmToolsTests : IAsyncLifetime
             new TaskCreation(_store, options),
             _drafts,
             control,
-            new TaskQuestions(_db.Database, outbox, TimeProvider.System),
             new TaskDeletion(_db.Database, outbox),
             new TaskReview(_db.Database, new FakeForges([]), control, NullLogger<TaskReview>.Instance),
             _registry,
@@ -182,28 +181,6 @@ public sealed class SwarmToolsTests : IAsyncLifetime
         await _tools.ControlTaskAsync(task.Id, "cancel", cancellationToken: Ct);
         Assert.Null(await _tools.ControlTaskAsync(task.Id, "delete", cancellationToken: Ct));
         Assert.Null(await _store.GetAsync(task.Id, Ct));
-    }
-
-    [Fact]
-    public async Task Answers_carry_a_task_awaiting_them_on()
-    {
-        var task = await RunningTaskAsync();
-        await Assert.ThrowsAsync<McpException>(() => _tools.AnswerQuestionsAsync(task.Id, [], Ct));
-        await ApplyAsync(task.Id, 3, MessageTypes.TaskResult, new TaskResult(
-            task.Id,
-            TaskOutcome.AwaitingAnswers,
-            [],
-            "s-1",
-            Questions: [new AgentQuestion("format", "Which format?", [new QuestionOption("md", "Markdown", Recommended: true), new QuestionOption("txt", "Plain text")])]));
-        var open = Assert.Single((await _tools.GetTaskAsync(task.Id, Ct)).Questions);
-        Assert.True(open.IsOpen);
-
-        var invalid = await Assert.ThrowsAsync<McpException>(() => _tools.AnswerQuestionsAsync(task.Id, [new QuestionAnswer("format", ["pdf"])], Ct));
-        var answered = await _tools.AnswerQuestionsAsync(task.Id, [new QuestionAnswer("format", ["md"], "Short.")], Ct);
-
-        Assert.NotEmpty(invalid.Message);
-        Assert.Equal(SwarmTaskStatus.Assigned, answered.Status);
-        Assert.False(Assert.Single((await _tools.GetTaskAsync(task.Id, Ct)).Questions).IsOpen);
     }
 
     [Fact]

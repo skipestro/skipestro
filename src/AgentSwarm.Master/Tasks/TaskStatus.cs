@@ -23,14 +23,8 @@ public static class SwarmTaskStatus
     /// </summary>
     public const string Stopped = "Stopped";
 
-    /// <summary>
-    /// The agent asked a person questions and ended its turn. Its working copy and session wait on its worker, leaving it
-    /// free for other tasks, for as long as the answers take; they continue the same session.
-    /// </summary>
-    public const string AwaitingAnswer = "AwaitingAnswer";
-
     /// <summary>Every state.</summary>
-    public static readonly IReadOnlyList<string> All = [Draft, Queued, Assigned, Running, Stopped, AwaitingAnswer, InReview, Done, Failed, Cancelled];
+    public static readonly IReadOnlyList<string> All = [Draft, Queued, Assigned, Running, Stopped, InReview, Done, Failed, Cancelled];
 
     /// <summary>States in which a task occupies its worker, which runs one task at a time.</summary>
     public static readonly IReadOnlyList<string> OccupyingWorker = [Assigned, Running];

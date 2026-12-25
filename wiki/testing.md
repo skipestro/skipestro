@@ -19,13 +19,7 @@ Test helpers shared across projects (`tests/Shared/*`, `TestDatabase.cs`, `NatsS
 Hosts built in tests clear configuration sources first, because both nodes' `appsettings.json` get copied into the
 test output.
 
-## The fake sidecar
-
-`tests/AgentSwarm.FakeSidecar` implements the [sidecar protocol](sidecar.md) (`FAKE_SIDECAR_MODE`: success,
-questions, error, crash, hang, nameless; given `unnamed_branches`, success and questions first propose
-`fake/<repository>`) and is what worker and integration tests run.
-
 ## The fake herdr-core
 
-`tests/AgentSwarm.FakeHc` stands in for `hc connect`: one terminal whose session (`FAKE_HC_MODE`) only runs the hooks it
-was given, through the real `AgentSwarm.Worker hook`.
+`tests/AgentSwarm.FakeHc` stands in for `hc connect`: one terminal whose session (`FAKE_HC_MODE`) runs the hooks it
+was given, through the real `AgentSwarm.Worker hook`, and in mode `work`, which the full-cycle tests use, commits a file.

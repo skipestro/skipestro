@@ -5,7 +5,6 @@
 @inject TaskReview Review
 @inject TaskDeletion Deletion
 @inject TaskDrafts Drafts
-@inject TaskQuestions Questions
 @inject IDialogService Dialogs
 @inject NavigationManager Navigation
 @inject TimeProvider Clock
@@ -57,10 +56,6 @@ else
                 <FluentButton IconStart="@(new Icons.Regular.Size20.ArrowUndo())" OnClick="RequeueAsync">Back to the queue</FluentButton>
                 <FluentButton IconStart="@(new Icons.Regular.Size20.Dismiss())" OnClick="CancelAsync">Cancel</FluentButton>
                 break;
-            case SwarmTaskStatus.AwaitingAnswer:
-                <FluentButton IconStart="@(new Icons.Regular.Size20.ArrowUndo())" OnClick="RequeueAsync">Back to the queue</FluentButton>
-                <FluentButton IconStart="@(new Icons.Regular.Size20.Dismiss())" OnClick="CancelAsync">Cancel</FluentButton>
-                break;
             case SwarmTaskStatus.InReview or SwarmTaskStatus.Draft when _deciding:
                 <FluentSpinner Size="SpinnerSize.Tiny" /><span class="muted">Asking the forge…</span>
                 break;
@@ -89,11 +84,6 @@ else
         <FluentMessageBar Intent="MessageBarIntent.Warning" Layout="MessageBarLayout.MultiLine" AllowDismiss="false" Class="task-error">@_refusal</FluentMessageBar>
     }
 
-    @if (_task.Status == SwarmTaskStatus.AwaitingAnswer && _questions.Any(q => q.IsOpen))
-    {
-        <QuestionForm TaskId="@Id" Open="@_questions.Where(q => q.IsOpen).ToList()" Answered="@(() => LoadAsync(CancellationToken.None))" />
-    }
-
     @if (_task.Status == SwarmTaskStatus.Draft)
     {
         <div class="task-draft">@(_task.Description.Length > 0 ? _task.Description : "This draft says nothing yet beyond its title.")</div>
@@ -107,9 +97,6 @@ else
                 </FluentTab>
                 <FluentTab Id="changes" Header="@($"Changes ({_changes.Count})")">
                     <ChangeList Changes="_changes" />
-                </FluentTab>
-                <FluentTab Id="decisions" Header="@($"Decisions ({_questions.Count})")">
-                    <DecisionList Questions="_questions" />
                 </FluentTab>
             </FluentTabs>
         </section>
@@ -192,7 +179,6 @@ else
     private IReadOnlyList<TaskChangeView> _changes = [];
     private IReadOnlyList<TaskEventView> _events = [];
     private IReadOnlyList<ResponseUsageView> _usage = [];
-    private IReadOnlyList<QuestionView> _questions = [];
     private bool _loaded;
     private bool _stopping;
     private string? _tab = "activity";
@@ -221,7 +207,6 @@ else
             _changes = await Store.GetChangesAsync(Id, cancellationToken);
             _events = await Store.GetEventsAsync(Id, cancellationToken);
             _usage = await Store.GetUsageAsync(Id, cancellationToken);
-            _questions = await Questions.ListAsync(Id, cancellationToken);
         }
 
         _loaded = true;
@@ -330,7 +315,7 @@ else
             ? " Its issue is not touched: while it is open and assigned to the master's user, it is imported as a new task."
             : "";
         var answer = await Dialogs.ShowConfirmationAsync(
-            "The task is deleted for good, with its events and decisions. The tokens it spent stay in the usage statistics." + fromIssue,
+            "The task is deleted for good, with its events. The tokens it spent stay in the usage statistics." + fromIssue,
             "Delete the task?",
             "Delete the task",
             "Keep it");

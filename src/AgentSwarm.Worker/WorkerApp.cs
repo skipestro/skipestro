@@ -28,7 +28,6 @@ public static class WorkerApp
         var section = builder.Configuration.GetSection(WorkerOptions.Section);
         builder.Services.Configure<WorkerOptions>(section);
         builder.Services.Configure<AgentOptions>(agent => agent.Bind(builder.Configuration));
-        builder.Services.Configure<SidecarOptions>(builder.Configuration.GetSection(SidecarOptions.Section));
         builder.Services.Configure<HcOptions>(builder.Configuration.GetSection(HcOptions.Section));
         var options = section.Get<WorkerOptions>() ?? new WorkerOptions();
         if (!Subjects.IsValidToken(options.Id))
@@ -48,14 +47,6 @@ public static class WorkerApp
 
     private static void AddAgentRuntime(HostApplicationBuilder builder, WorkerOptions options)
     {
-        var agent = new AgentOptions();
-        agent.Bind(builder.Configuration);
-        if (agent.Runtime == AgentRuntimeKind.Sidecar)
-        {
-            builder.Services.AddSingleton<IAgentRuntime, SidecarAgentRuntime>();
-            return;
-        }
-
         // A folder of the worker's own: what the sessions need written there is no business of the account's own Claude Code.
         var claudeFolder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.DatabasePath))!, "claude");
         builder.Services.PostConfigure<AgentOptions>(a => a.Environment.TryAdd(ClaudeFolder.Variable, claudeFolder));

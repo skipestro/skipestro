@@ -2,19 +2,11 @@
 title: Token Usage and Cost
 ---
 
-## Counted in the sidecar
-
-The sidecar sends a `usage` event with one model response's tokens by kind, once per change of them, since the
-messages of a response repeat its usage. A response's messages carry its usage from before the model finished, so
-their output tokens fall short: the session streams partial messages (`include_partial_messages`) and
-`ResponseStreams` sends the final counts from each response's `message_delta`, the main agent's and each
-subagent's apart by `parent_tool_use_id`.
-
-## Read from the transcript in herdr
+## Read from the transcript
 
 A session in a terminal streams nothing, so `SessionUsage` reads the tokens from the transcript Claude Code writes (its
-hooks name the file) and from the subagents' in `<session id>/subagents/`. Its lines carry a response's final counts,
-unlike the messages above. The format is not documented: a transcript that cannot be read costs the task its token
+hooks name the file) and from the subagents' in `<session id>/subagents/`. Its lines carry a response's final counts.
+The format is not documented: a transcript that cannot be read costs the task its token
 counts, never the run. A worker started anew sends a resumed session's responses again, which the master counts once.
 
 ## Sent by the worker

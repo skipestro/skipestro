@@ -4,6 +4,8 @@
 // A file named like the log with `.leftover` added makes it start with a live terminal t0 of the worker it names.
 // What the session does comes from FAKE_HC_MODE in the terminal's environment:
 //   success (default) - starts, uses a tool that needs permission, asks a question, and ends its turn
+//   work              - starts, appends its prompt to fake-agent.txt in every git working tree in its folder (itself and
+//                       those nested in it, as in a workspace), commits it and says which model it ran on
 //   failure           - starts, and its turn fails
 //   closed            - starts, and the terminal is closed
 //   exit              - starts, and the program ends with code 3
@@ -94,6 +96,23 @@ void RunSession(JsonNode run)
             File.AppendAllText(transcript, """{"type":"assistant","message":{"id":"msg_1","model":"claude-fake","usage":{"input_tokens":10,"output_tokens":20}}}""" + "\n");
             break;
 
+        case "work":
+            Hook(settings, new JsonObject { ["hook_event_name"] = "PreToolUse", ["session_id"] = "s-1", ["tool_name"] = "Write" });
+            foreach (var folder in WorkingTrees((string)run["cwd"]!).ToList())
+            {
+                File.AppendAllText(Path.Combine(folder, "fake-agent.txt"), argv[^1] + "\n");
+                Git(folder, "add", "--all");
+                // As whoever the worker set up as the author, as the real agent does.
+                Git(folder, "commit", "--quiet", "-m", "feat: fake agent change");
+            }
+
+            var usage = new JsonObject { ["input_tokens"] = 1000, ["cache_creation_input_tokens"] = 100, ["cache_read_input_tokens"] = 100, ["output_tokens"] = 300 };
+            var message = new JsonObject { ["id"] = Guid.NewGuid().ToString("N"), ["model"] = "fake-model", ["usage"] = usage };
+            File.AppendAllText(transcript, new JsonObject { ["type"] = "assistant", ["message"] = message }.ToJsonString() + "\n");
+            var model = argv.IndexOf("--model") is var at and >= 0 ? argv[at + 1] : "the default model";
+            Hook(settings, new JsonObject { ["hook_event_name"] = "Stop", ["session_id"] = "s-1", ["last_assistant_message"] = $"Done on {model}." });
+            break;
+
         case "failure":
             Hook(settings, new JsonObject { ["hook_event_name"] = "StopFailure", ["session_id"] = "s-1", ["error"] = "authentication_failed", ["last_assistant_message"] = "Not logged in" });
             break;
@@ -133,6 +152,33 @@ static void Hook(JsonNode settings, JsonObject input)
     using var process = Process.Start(start)!;
     process.StandardInput.Write(input.ToJsonString());
     process.StandardInput.Close();
+    process.StandardOutput.ReadToEnd();
+    process.WaitForExit();
+}
+
+static IEnumerable<string> WorkingTrees(string folder)
+{
+    if (File.Exists(Path.Combine(folder, ".git")))
+    {
+        yield return folder;
+    }
+
+    foreach (var tree in Directory.EnumerateDirectories(folder).SelectMany(WorkingTrees))
+    {
+        yield return tree;
+    }
+}
+
+static void Git(string workingDirectory, params string[] arguments)
+{
+    // Git's output must not reach stdout, which carries the protocol.
+    var start = new ProcessStartInfo("git", arguments)
+    {
+        WorkingDirectory = workingDirectory,
+        UseShellExecute = false,
+        RedirectStandardOutput = true,
+    };
+    using var process = Process.Start(start)!;
     process.StandardOutput.ReadToEnd();
     process.WaitForExit();
 }

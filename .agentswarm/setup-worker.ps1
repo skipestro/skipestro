@@ -5,7 +5,7 @@
     Prepares a worker machine for this repository: what needs administrator rights, beyond the worker itself.
 
 .DESCRIPTION
-    Installs the .NET SDK and uv for the whole machine, where the worker's user finds them. Run it once per worker,
+    Installs the .NET SDK for the whole machine, where the worker's user finds it. Run it once per worker,
     and again whenever it changes: what is there already is left alone.
 
     PowerShell 7 and winget, which it needs itself, come from deploy/install-prerequisites.ps1. Docker, for
@@ -20,35 +20,17 @@
 #>
 $ErrorActionPreference = 'Stop'
 
-# Machine-wide, so that the worker's user sees them; --exact keeps winget from picking a look-alike.
-$packages = [ordered]@{
-    'Microsoft.DotNet.SDK.10' = '.NET SDK'
-    'astral-sh.uv'            = 'uv'
-}
-foreach ($id in $packages.Keys) {
-    winget list --id $id --exact --source winget --accept-source-agreements --disable-interactivity *> $null
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host "$($packages[$id]) is installed."
-        continue
-    }
-
-    Write-Host "Installing $($packages[$id]) for the machine..."
-    winget install --id $id --exact --source winget --scope machine --silent --disable-interactivity `
-        --accept-package-agreements --accept-source-agreements
-    if ($LASTEXITCODE -ne 0) {
-        throw "winget could not install $id (exit code $LASTEXITCODE)."
-    }
+$id = 'Microsoft.DotNet.SDK.10'
+winget list --id $id --exact --source winget --accept-source-agreements --disable-interactivity *> $null
+if ($LASTEXITCODE -eq 0) {
+    Write-Host 'The .NET SDK is installed.'
+    return
 }
 
-# winget unpacks a portable package such as uv in the temporary folder of the administrator running it and moves the
-# files into place with that folder's permissions: only the administrator, Administrators and SYSTEM may run them,
-# and the worker's user is refused. Resetting the package folder makes its files inherit from Program Files again.
-$uvLink = Join-Path $env:ProgramFiles 'WinGet\Links\uv.exe'
-if ((Get-Item $uvLink -ErrorAction SilentlyContinue).LinkType -eq 'SymbolicLink') {
-    $uvFolder = Split-Path (Get-Item $uvLink).Target
-    icacls $uvFolder /reset /t /q | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-        throw "Could not reset the permissions of $uvFolder (icacls exit code $LASTEXITCODE)."
-    }
-    Write-Host "uv in $uvFolder can be run by every user."
+# Machine-wide, so that the worker's user sees it; --exact keeps winget from picking a look-alike.
+Write-Host 'Installing the .NET SDK for the machine...'
+winget install --id $id --exact --source winget --scope machine --silent --disable-interactivity `
+    --accept-package-agreements --accept-source-agreements
+if ($LASTEXITCODE -ne 0) {
+    throw "winget could not install $id (exit code $LASTEXITCODE)."
 }

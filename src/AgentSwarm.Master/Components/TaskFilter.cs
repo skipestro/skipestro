@@ -11,7 +11,7 @@ internal sealed record TaskFilter(string Key, string Title, IReadOnlyList<string
         "Open",
         [
             SwarmTaskStatus.Queued, SwarmTaskStatus.Assigned, SwarmTaskStatus.Running, SwarmTaskStatus.Stopped,
-            SwarmTaskStatus.AwaitingAnswer, SwarmTaskStatus.InReview,
+            SwarmTaskStatus.InReview,
         ]);
 
     public static readonly TaskFilter Drafts = new("drafts", "Drafts", [SwarmTaskStatus.Draft]);

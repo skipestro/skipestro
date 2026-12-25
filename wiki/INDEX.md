@@ -22,7 +22,7 @@
 - [build-run.md](build-run.md) — build and test platform, analyzers as errors, central package versions, the
   machine's old git
 - [testing.md](testing.md) — containers the tests start, helpers shared across test projects, test hosts, the
-  fake sidecar
+  fake herdr-core
 - [architecture.md](architecture.md) — projects and their dependencies, SQLite schemas and migrations,
   configuration binding
 - [messaging.md](messaging.md) — the outbox/inbox invariant, streams and subjects, registration and
@@ -31,16 +31,12 @@
   events, the task log, stop/continue/requeue/cancel, retry, deletion
 - [branch-names.md](branch-names.md) — task branches: named from a template once for every run, refused or given a
   fallback name when it cannot name one
-- [questions.md](questions.md) — an agent asking a person: the `ask_person` tool, rounds of questions,
-  answers sent back to the same session
 - [usage.md](usage.md) — tokens and cost: final counts per model response, `message_usage`, pricing, the
   usage page
 - [worker.md](worker.md) — running a task on a worker: working copies, provisioning hooks, the session's
   turns, pushing, releasing
-- [sidecar.md](sidecar.md) — the Python sidecar's JSON-line protocol, cancellation, the agent's system prompt
-  and settings
-- [hc-runtime.md](hc-runtime.md) — sessions as Claude Code in herdr terminals (`hc`) instead of the sidecar: hooks,
-  startup dialogs, what is missing
+- [hc-runtime.md](hc-runtime.md) — sessions as Claude Code in herdr terminals (`hc`): hooks, startup dialogs, the
+  agent's system prompt and settings, questions to a person
 - [herdr-panel.md](herdr-panel.md) — the panel of projects, workspaces and sessions in the Herdr app, and the
   overview with the task board
 - [forge.md](forge.md) — Forgejo: issues imported as tasks, pull requests, reviews, issue comments

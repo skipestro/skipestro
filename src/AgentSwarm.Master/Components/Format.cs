@@ -96,7 +96,6 @@ internal static class Format
     /// <summary>An event's kind as words: <c>ReviewRequested</c> → <c>Review requested</c>, <c>Result:Failed</c> → <c>Result: Failed</c>.</summary>
     public static string EventKind(string kind) => kind switch
     {
-        TaskEvents.ResultPrefix + nameof(TaskOutcome.AwaitingAnswers) => "Result: Asks a person",
         _ when TaskEvents.IsResult(kind) => "Result: " + kind[TaskEvents.ResultPrefix.Length..],
         "AgentMessage" => "Agent",
         "ToolUse" => "Tools",
@@ -110,7 +109,6 @@ internal static class Format
     public static string StatusText(string status) => status switch
     {
         SwarmTaskStatus.InReview => "In review",
-        SwarmTaskStatus.AwaitingAnswer => "Awaiting answer",
         _ => status,
     };
 
@@ -118,7 +116,7 @@ internal static class Format
     public static BadgeColor StatusColor(string status) => status switch
     {
         SwarmTaskStatus.Assigned or SwarmTaskStatus.Running => BadgeColor.Brand,
-        SwarmTaskStatus.Stopped or SwarmTaskStatus.AwaitingAnswer => BadgeColor.Warning,
+        SwarmTaskStatus.Stopped => BadgeColor.Warning,
         SwarmTaskStatus.InReview => BadgeColor.Informative,
         SwarmTaskStatus.Done => BadgeColor.Success,
         SwarmTaskStatus.Failed => BadgeColor.Danger,

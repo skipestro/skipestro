@@ -7,13 +7,6 @@ obj/
 TestResults/
 artifacts/
 
-# Python
-__pycache__/
-*.pyc
-.venv/
-.pytest_cache/
-*.egg-info/
-
 # Instructions for interactive Claude sessions on one machine
 CLAUDE.local.md
 

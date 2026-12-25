@@ -34,8 +34,7 @@ while the tunnel is up.
 
 `NodeConfiguration` (in Messaging) adds the JSON file named by `AGENTSWARM_CONFIG` (the installer's settings outside
 the program folder) after `appsettings.json`, below environment variables. The worker's `appsettings.json` holds
-what an installed node needs; `dotnet run` uses the Development environment (`Properties/launchSettings.json`),
-whose `appsettings.Development.json` starts the sidecar through `uv` from the source tree.
+what an installed node needs.
 
 ## Versions
 
@@ -48,5 +47,3 @@ the tool is pinned in `.config/dotnet-tools.json`); ordinary builds stay `1.0.0`
 
 `deploy/install-master.ps1` (helpers in `deploy/NodeSetup.ps1`, dot-sourced) and `deploy/install-prerequisites.ps1` need
 administrator rights, so they are checked by hand, not by the tests.
-
-No installer brings the [sidecar](sidecar.md): it runs from the source tree, for development and the tests.

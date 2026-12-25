@@ -52,7 +52,7 @@ public sealed class MasterOptions
 
     /// <summary>
     /// The model of a task that names none, as Claude Code takes it: an alias such as <c>sonnet</c> or a
-    /// full model id. Without one, the worker's sidecar settings decide, and without those Claude Code.
+    /// full model id. Without one, the worker's settings decide, and without those Claude Code.
     /// </summary>
     public string? DefaultModel { get; set; }
 

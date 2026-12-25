@@ -19,7 +19,7 @@ using Microsoft.Extensions.Hosting;
 namespace AgentSwarm.IntegrationTests;
 
 /// <summary>
-/// Runs a master and a worker against a real NATS server, with the fake sidecar in place of the agent,
+/// Runs a master and a worker against a real NATS server, with a fake herdr-core in place of the agent,
 /// and follows one hand-written task from the API to a commit pushed to its branch on the remote.
 /// </summary>
 public sealed class FullCycleTests : IAsyncLifetime, IDisposable
@@ -48,14 +48,14 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
                 ["Master:SchedulerInterval"] = "00:00:00.200",
                 ["Master:Repositories:app:Url"] = _repo.RepositoryPath,
                 ["Master:Repositories:app:BaseBranch"] = _repo.DefaultBranch,
-                // The fake sidecar's response: 1000 input and 300 output tokens make $0.25.
+                // The fake session's response: 1000 input and 300 output tokens make $0.25.
                 ["Master:Pricing:fake-model:Input"] = "100",
                 ["Master:Pricing:fake-model:Output"] = "500",
             });
         });
         await master.StartAsync(ct);
 
-        var workerSettings = FakeSidecar.Configuration();
+        var workerSettings = FakeHc.Configuration(_repo.Root);
         workerSettings["Worker:Id"] = "worker-1";
         workerSettings["Worker:NatsUrl"] = _nats.Url;
         workerSettings["Worker:DatabasePath"] = Path.Combine(_repo.Root, "worker.db");
@@ -89,17 +89,16 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             var change = Assert.Single(details.Changes);
             Assert.Equal($"agent/{task.Id}", change.Branch);
             Assert.Equal(_repo.Git("rev-parse", change.Branch), change.CommitSha);
-            Assert.Equal("fake-session", task.SessionId);
+            Assert.Equal("s-1", task.SessionId);
             Assert.Equal(0.25m, task.CostUsd);
             Assert.Equal(1200, task.InputTokens);
             Assert.Equal(300, task.OutputTokens);
-            Assert.Equal(2, task.Turns);
             Assert.Contains("fake-agent.txt", _repo.Git("show", "--name-only", "--format=", change.Branch), StringComparison.Ordinal);
             Assert.Contains(details.Events, e => e.Kind == "Started");
             Assert.Contains(details.Events, e => e.Kind == "ToolUse");
             Assert.Contains(details.Events, e => e.Kind == "Result:Succeeded");
             Assert.Equal("haiku", task.Model);
-            Assert.Contains("Working on it as haiku.", details.Events.Select(e => e.Summary));
+            Assert.Contains("Done on haiku.", details.Events.Select(e => e.Summary));
 
             // The web UI renders the task on the server before its interactive connection takes over.
             var list = await client.GetStringAsync(new Uri("/ui/tasks", UriKind.Relative), TestContext.Current.CancellationToken);
@@ -169,7 +168,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
         });
         await master.StartAsync(ct);
 
-        var workerSettings = FakeSidecar.Configuration();
+        var workerSettings = FakeHc.Configuration(_repo.Root);
         workerSettings["Worker:Id"] = "worker-1";
         workerSettings["Worker:NatsUrl"] = _nats.Url;
         workerSettings["Worker:DatabasePath"] = Path.Combine(_repo.Root, "worker.db");
@@ -234,8 +233,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
         });
         await master.StartAsync(ct);
 
-        var workerSettings = FakeSidecar.Configuration();
-        workerSettings["Agent:Environment:FAKE_SIDECAR_MODE"] = "hang";
+        var workerSettings = FakeHc.Configuration(_repo.Root, "hang");
         workerSettings["Worker:Id"] = "worker-1";
         workerSettings["Worker:NatsUrl"] = _nats.Url;
         workerSettings["Worker:DatabasePath"] = Path.Combine(_repo.Root, "worker.db");
@@ -269,85 +267,6 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             var workingCopy = Path.Combine(_repo.WorkspaceRoot, "tasks", created.Id);
             await WaitUntilAsync(() => Task.FromResult(!Directory.Exists(workingCopy)), ct);
             Assert.Throws<InvalidOperationException>(() => _repo.Git("rev-parse", "--verify", branch));
-        }
-        finally
-        {
-            await worker.StopAsync(CancellationToken.None);
-            await master.StopAsync(CancellationToken.None);
-        }
-    }
-
-    [Fact]
-    public async Task Agent_asks_a_person_and_its_session_finishes_the_task_with_the_answers()
-    {
-        var ct = TestContext.Current.CancellationToken;
-
-        await using var master = MasterApp.Build([], builder =>
-        {
-            builder.WebHost.UseTestServer();
-            Use(builder.Configuration, new()
-            {
-                ["Master:NatsUrl"] = _nats.Url,
-                ["Master:DatabasePath"] = Path.Combine(_repo.Root, "master.db"),
-                ["Master:SchedulerInterval"] = "00:00:00.200",
-                ["Master:Repositories:app:Url"] = _repo.RepositoryPath,
-                ["Master:Repositories:app:BaseBranch"] = _repo.DefaultBranch,
-            });
-        });
-        await master.StartAsync(ct);
-
-        var workerSettings = FakeSidecar.Configuration();
-        workerSettings["Agent:Environment:FAKE_SIDECAR_MODE"] = "questions";
-        workerSettings["Worker:Id"] = "worker-1";
-        workerSettings["Worker:NatsUrl"] = _nats.Url;
-        workerSettings["Worker:DatabasePath"] = Path.Combine(_repo.Root, "worker.db");
-        workerSettings["Worker:WorkspaceRoot"] = _repo.WorkspaceRoot;
-        workerSettings["Worker:Repositories:app:SshKeyPath"] = "";
-        using var worker = WorkerApp.Build([], builder => Use(builder.Configuration, workerSettings));
-        await worker.StartAsync(ct);
-
-        try
-        {
-            using var client = master.GetTestClient();
-            var response = await client.PostAsJsonAsync("/tasks", new CreateTaskRequest("app", "Write notes", "Pick a format."), ct);
-            var created = (await response.Content.ReadFromJsonAsync<TaskView>(ct))!;
-            var branch = $"agent/{created.Id}";
-
-            var waiting = await WaitForStatusAsync(client, created.Id, SwarmTaskStatus.AwaitingAnswer, ct);
-
-            Assert.Equal(["format", "extras"], waiting.Questions.Select(q => q.Id));
-            Assert.All(waiting.Questions, q => Assert.True(q.IsOpen));
-            Assert.Empty(waiting.Changes);
-            Assert.Throws<InvalidOperationException>(() => _repo.Git("rev-parse", "--verify", branch));
-            var page = await client.GetStringAsync(new Uri($"/ui/task/{created.Id}", UriKind.Relative), ct);
-            Assert.Contains("The agent asks", page, StringComparison.Ordinal);
-            Assert.Contains("Which format should the notes use?", page, StringComparison.Ordinal);
-            Assert.Contains("Rendered by the forge.", page, StringComparison.Ordinal);
-            Assert.Contains("Send answers", page, StringComparison.Ordinal);
-
-            // Answers that do not fit are refused; the task keeps waiting.
-            var refused = await client.PostAsJsonAsync($"/tasks/{created.Id}/answers", new AnswerTaskRequest([new("format", ["md", "txt"]), new("extras", [])]), ct);
-            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
-
-            var answered = await client.PostAsJsonAsync(
-                $"/tasks/{created.Id}/answers",
-                new AnswerTaskRequest([new("format", ["txt"]), new("extras", ["faq"], "Short ones.")]),
-                ct);
-            Assert.Equal(HttpStatusCode.OK, answered.StatusCode);
-
-            var done = await WaitForStatusAsync(client, created.Id, SwarmTaskStatus.InReview, ct);
-
-            Assert.Equal("fake-session", done.Task.SessionId);
-            var notes = _repo.Git("show", $"{branch}:fake-agent.txt");
-            Assert.Contains("Pick a format.", notes, StringComparison.Ordinal);
-            Assert.Contains("Answer: Plain text", notes, StringComparison.Ordinal);
-            Assert.Contains("Note: Short ones.", notes, StringComparison.Ordinal);
-            Assert.Equal(["txt"], done.Questions.Single(q => q.Id == "format").Chosen);
-            Assert.Contains(done.Events, e => e.Kind == TaskEvents.Answered);
-            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/tasks/{created.Id}/answers", new AnswerTaskRequest([]), ct)).StatusCode);
-            page = await client.GetStringAsync(new Uri($"/ui/task/{created.Id}", UriKind.Relative), ct);
-            Assert.DoesNotContain("Send answers", page, StringComparison.Ordinal);
-            Assert.Contains("Decisions (2)", page, StringComparison.Ordinal);
         }
         finally
         {

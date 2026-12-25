@@ -38,5 +38,5 @@ would need NATS anyway.
 
 ## Protocol version
 
-Nothing has been released yet, so messages and contracts change freely without raising `Protocol.Version`: master
-and workers are always built and installed together.
+Raise `Protocol.Version` with a change that master and worker must make together: workers on other machines are upgraded
+apart from the master, which refuses the registration of one that speaks another version.

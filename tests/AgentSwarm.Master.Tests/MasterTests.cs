@@ -20,7 +20,6 @@ public sealed class MasterTests : IAsyncLifetime
     private TaskStore _tasks = null!;
     private TaskControl _control = null!;
     private TaskDeletion _deletion = null!;
-    private TaskQuestions _questions = null!;
     private WorkerRegistry _registry = null!;
     private TaskAttention _attention = null!;
     private Scheduler _scheduler = null!;
@@ -36,7 +35,6 @@ public sealed class MasterTests : IAsyncLifetime
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         _control = new TaskControl(_db.Database, outbox, TimeProvider.System);
         _deletion = new TaskDeletion(_db.Database, outbox);
-        _questions = new TaskQuestions(_db.Database, outbox, TimeProvider.System);
         var options = Options.Create(_options = new MasterOptions
         {
             Repositories =
@@ -669,156 +667,20 @@ public sealed class MasterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Task_whose_agent_asks_a_person_waits_for_the_answers_and_leaves_its_worker_free()
+    public async Task Cancelled_task_is_deleted_with_its_events_but_its_usage_stays()
     {
-        var task = await RunningTaskAsync();
-
-        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.AwaitingAnswers, [], "s-1", 2, Questions: Questions()));
-
-        var view = (await _tasks.GetAsync(task.Id, Ct))!;
-        Assert.Equal(SwarmTaskStatus.AwaitingAnswer, view.Status);
-        Assert.Equal("w1", view.WorkerId);
-        Assert.DoesNotContain(await OutboxAsync(), c => c.Envelope.Type == MessageTypes.ReleaseTask);
-        var asked = await _questions.ListAsync(task.Id, Ct);
-        Assert.Equal(["format", "extras"], asked.Select(q => q.Id));
-        Assert.All(asked, q => Assert.True(q.IsOpen && q.Round == 1));
-        Assert.Equal("Markdown", asked[0].Options[0].Label);
-        Assert.True(asked[1].MultiSelect);
-        Assert.Equal("- Which format?\n- What else?", (await _tasks.GetEventsAsync(task.Id, Ct))[^1].Summary);
-        var attention = Assert.Single(await _attention.ListAsync(Ct));
-        Assert.Equal(SwarmTaskStatus.AwaitingAnswer, attention.Status);
-
-        // Its worker is free for another task meanwhile.
-        var other = await _tasks.CreateAsync("app", "Other", "", Ct);
-        Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
-        Assert.Equal("w1", (await _tasks.GetAsync(other.Id, Ct))!.WorkerId);
-    }
-
-    [Fact]
-    public async Task Answers_continue_the_session_that_asked()
-    {
-        var task = await AwaitingTaskAsync();
-
-        var result = await _questions.AnswerAsync(task.Id, [new("format", ["md"]), new("extras", ["usage", "faq"], "  Keep it short. ")], Ct);
-
-        Assert.Equal(AnswerOutcome.Sent, result.Outcome);
-        var view = (await _tasks.GetAsync(task.Id, Ct))!;
-        Assert.Equal(SwarmTaskStatus.Assigned, view.Status);
-        var proceed = (await OutboxAsync()).Last();
-        Assert.Equal((Subjects.WorkerCommands("w1"), MessageTypes.ContinueTask), (proceed.Subject, proceed.Envelope.Type));
-        Assert.Equal(
-            "A person answered your questions:\n\n- Which format?\n  Answer: Markdown\n\n- What else?\n  Answer: Usage; FAQ\n  Note: Keep it short.\n\nCarry on with the task with these decisions.",
-            proceed.Envelope.PayloadAs<ContinueTask>().Message);
-        var answered = await _questions.ListAsync(task.Id, Ct);
-        Assert.All(answered, q => Assert.False(q.IsOpen));
-        Assert.Equal(["usage", "faq"], answered[1].Chosen);
-        Assert.Equal("Keep it short.", answered[1].Note);
-        Assert.Equal(TaskEvents.Answered, (await _tasks.GetEventsAsync(task.Id, Ct))[^1].Kind);
-
-        Assert.Equal(AnswerOutcome.NotAwaiting, (await _questions.AnswerAsync(task.Id, [new("format", ["md"]), new("extras", [])], Ct)).Outcome);
-    }
-
-    [Theory]
-    [InlineData("format", "", "'format' takes exactly one option.")]
-    [InlineData("format", "md,txt", "'format' takes exactly one option.")]
-    [InlineData("format", "pdf", "'pdf' is not an option of 'format'.")]
-    [InlineData("other", "md", "'other' is not an open question of the task.")]
-    public async Task Answers_that_do_not_fit_the_questions_are_refused(string questionId, string chosen, string error)
-    {
-        var task = await AwaitingTaskAsync();
-        var choice = chosen.Split(',', StringSplitOptions.RemoveEmptyEntries);
-
-        var result = await _questions.AnswerAsync(task.Id, [new(questionId, choice), new("extras", [])], Ct);
-
-        Assert.Equal(new AnswerResult(AnswerOutcome.Invalid, error), result);
-        Assert.Equal(SwarmTaskStatus.AwaitingAnswer, (await _tasks.GetAsync(task.Id, Ct))!.Status);
-        Assert.Equal("'extras' is not answered.", (await _questions.AnswerAsync(task.Id, [new("format", ["md"])], Ct)).Error);
-        Assert.Equal(AnswerOutcome.NotFound, (await _questions.AnswerAsync("nobody", [], Ct)).Outcome);
-    }
-
-    [Fact]
-    public async Task Answers_for_a_task_whose_worker_left_queue_it_with_them_for_a_new_session()
-    {
-        var task = await AwaitingTaskAsync();
-        await _registry.RemoveAsync("w1", Ct);
-        Assert.Equal(SwarmTaskStatus.AwaitingAnswer, (await _tasks.GetAsync(task.Id, Ct))!.Status);
-
-        Assert.Equal(AnswerOutcome.Sent, (await _questions.AnswerAsync(task.Id, [new("format", ["txt"]), new("extras", [])], Ct)).Outcome);
-
-        Assert.Equal(SwarmTaskStatus.Queued, (await _tasks.GetAsync(task.Id, Ct))!.Status);
-        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
-        Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
-        var assign = (await OutboxAsync()).Last().Envelope.PayloadAs<AssignTask>();
-        Assert.Null(assign.ResumeSessionId);
-        Assert.Contains(TaskQuestions.AnswersForNewSession, assign.Description, StringComparison.Ordinal);
-        Assert.Contains("Answer: Plain text", assign.Description, StringComparison.Ordinal);
-        Assert.Contains("Answer: none of the options", assign.Description, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task Each_ask_of_a_task_is_a_round_of_its_own()
-    {
-        var task = await AwaitingTaskAsync();
-        await _questions.AnswerAsync(task.Id, [new("format", ["md"]), new("extras", [])], Ct);
-        await ApplyAsync("w1", task.Id, 4, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.Started));
-
-        await ApplyAsync("w1", task.Id, 5, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.AwaitingAnswers, [], "s-1", 1, Questions: Questions()[..1]));
-
-        var all = await _questions.ListAsync(task.Id, Ct);
-        Assert.Equal([2, 1, 1], all.Select(q => q.Round));
-        Assert.True(all[0].IsOpen);
-        Assert.Equal(AnswerOutcome.Sent, (await _questions.AnswerAsync(task.Id, [new("format", ["txt"])], Ct)).Outcome);
-    }
-
-    [Fact]
-    public async Task Task_waiting_for_answers_can_be_queued_again_instead()
-    {
-        var task = await AwaitingTaskAsync();
-
-        Assert.Equal(ControlOutcome.Done, await _control.RequeueAsync(task.Id, Ct));
-
-        Assert.Equal(SwarmTaskStatus.Queued, (await _tasks.GetAsync(task.Id, Ct))!.Status);
-        Assert.Equal(MessageTypes.ReleaseTask, (await OutboxAsync()).Last().Envelope.Type);
-        Assert.Equal(AnswerOutcome.NotAwaiting, (await _questions.AnswerAsync(task.Id, [new("format", ["md"]), new("extras", [])], Ct)).Outcome);
-    }
-
-    [Fact]
-    public async Task Task_waiting_for_answers_can_be_cancelled_instead()
-    {
-        var task = await AwaitingTaskAsync();
-
-        Assert.Equal(ControlOutcome.Done, await _control.CancelAsync(task.Id, Ct));
-
-        Assert.Equal(SwarmTaskStatus.Cancelled, (await _tasks.GetAsync(task.Id, Ct))!.Status);
-        Assert.Equal(MessageTypes.ReleaseTask, (await OutboxAsync()).Last().Envelope.Type);
-    }
-
-    [Fact]
-    public async Task Waiting_for_answers_without_a_question_fails_the_task()
-    {
-        var task = await RunningTaskAsync();
-
-        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.AwaitingAnswers, [], "s-1"));
-
-        Assert.Equal(SwarmTaskStatus.Failed, (await _tasks.GetAsync(task.Id, Ct))!.Status);
-    }
-
-    [Fact]
-    public async Task Cancelled_task_is_deleted_with_its_events_and_decisions_but_its_usage_stays()
-    {
-        var task = await AwaitingTaskAsync();
+        var task = await StoppedTaskAsync();
         await ApplyAsync("w1", task.Id, 4, MessageTypes.TaskUsage, new TaskUsage(task.Id, "m1", "claude-haiku-5-5", 1000, 100, 10_000, 200));
         await _control.CancelAsync(task.Id, Ct);
         var other = await _tasks.CreateAsync("app", "Other", "", Ct);
         Assert.NotEmpty(await _tasks.GetEventsAsync(task.Id, Ct));
-        Assert.NotEmpty(await _questions.ListAsync(task.Id, Ct));
 
         Assert.Equal(ControlOutcome.Done, await _deletion.DeleteAsync(task.Id, Ct));
 
         Assert.Null(await _tasks.GetAsync(task.Id, Ct));
         Assert.NotNull(await _tasks.GetAsync(other.Id, Ct));
         await using var connection = await _db.Database.OpenAsync(Ct);
-        foreach (var table in new[] { "task_events", "task_changes", "task_repositories", "task_questions" })
+        foreach (var table in new[] { "task_events", "task_changes", "task_repositories" })
         {
             Assert.Equal(0, await connection.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM {table} WHERE task_id = @id", new { id = task.Id }));
         }
@@ -859,7 +721,8 @@ public sealed class MasterTests : IAsyncLifetime
         await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.Started));
         Assert.Equal(ControlOutcome.WrongState, await _deletion.DeleteAsync(task.Id, Ct));
 
-        await ApplyAsync("w1", task.Id, 2, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.AwaitingAnswers, [], "s-1", 2, Questions: Questions()));
+        await _control.StopAsync(task.Id, Ct);
+        await ApplyAsync("w1", task.Id, 2, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1"));
         Assert.Equal(ControlOutcome.WrongState, await _deletion.DeleteAsync(task.Id, Ct));
 
         var inReview = await RunningTaskAsync();
@@ -868,19 +731,6 @@ public sealed class MasterTests : IAsyncLifetime
 
         Assert.NotNull(await _tasks.GetAsync(task.Id, Ct));
         Assert.NotNull(await _tasks.GetAsync(inReview.Id, Ct));
-    }
-
-    private static AgentQuestion[] Questions() =>
-    [
-        new("format", "Which format?", [new QuestionOption("md", "Markdown", Recommended: true), new QuestionOption("txt", "Plain text")], Context: "Read on the forge."),
-        new("extras", "What else?", [new QuestionOption("usage", "Usage", Recommended: true), new QuestionOption("faq", "FAQ")], MultiSelect: true),
-    ];
-
-    private async Task<TaskView> AwaitingTaskAsync()
-    {
-        var task = await RunningTaskAsync();
-        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.AwaitingAnswers, [], "s-1", 2, Questions: Questions()));
-        return task;
     }
 
     private async Task<TaskView> RunningTaskAsync()

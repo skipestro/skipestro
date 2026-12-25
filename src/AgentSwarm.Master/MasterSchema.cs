@@ -274,5 +274,14 @@ internal static class MasterSchema
             UPDATE task_repositories SET branch = 'agent/' || task_id WHERE branch IS NULL;
             ALTER TABLE task_repositories DROP COLUMN branch_reason;
             """),
+        new(
+            31,
+            "questions are asked in the agent's terminal",
+            """
+            -- A task that waited for answers keeps its session, which a person can continue.
+            UPDATE tasks SET status = 'Stopped' WHERE status = 'AwaitingAnswer';
+            UPDATE task_events SET kind = 'Continued' WHERE kind = 'Answered';
+            DROP TABLE task_questions;
+            """),
     ];
 }

@@ -19,7 +19,7 @@ public sealed class WorkerReconciler(SqliteDatabase database, Outbox outbox, Tim
     /// <summary>States in which the master expects its worker to hold the task.</summary>
     private static readonly string[] HeldBy =
     [
-        SwarmTaskStatus.Assigned, SwarmTaskStatus.Running, SwarmTaskStatus.Stopped, SwarmTaskStatus.AwaitingAnswer, SwarmTaskStatus.InReview,
+        SwarmTaskStatus.Assigned, SwarmTaskStatus.Running, SwarmTaskStatus.Stopped, SwarmTaskStatus.InReview,
     ];
 
     public async Task ReconcileAsync(string workerId, IReadOnlyList<HeldAssignment> held, CancellationToken cancellationToken)

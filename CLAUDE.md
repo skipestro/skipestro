@@ -2,8 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-AgentSwarm: a master node schedules coding tasks onto worker nodes; each worker runs a Claude Agent SDK session in a
-git worktree through a Python sidecar and reports back over NATS JetStream. What the code does and why is in the wiki
+AgentSwarm: a master node schedules coding tasks onto worker nodes; each worker runs a Claude Code session in a
+herdr terminal, in a git worktree, and reports back over NATS JetStream. What the code does and why is in the wiki
 below; work still to do is in the Forgejo issues.
 
 ## Wiki
@@ -17,7 +17,6 @@ dotnet build AgentSwarm.slnx
 dotnet test --solution AgentSwarm.slnx                      # all .NET tests; needs Docker running
 dotnet test --project tests/AgentSwarm.Master.Tests          # one project
 dotnet test --project tests/AgentSwarm.Worker.Tests -- --filter-method "*Successful_run*"   # one test
-cd sidecar && uv run pytest                                  # sidecar tests (-k <name> for one)
 docker compose up -d                                         # local NATS with JetStream for manual runs
 dotnet run --project src/AgentSwarm.Master                   # API on http://localhost:5080
 dotnet run --project src/AgentSwarm.Worker                   # set Worker__Repositories__<name>=<clone path>

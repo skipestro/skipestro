@@ -1,9 +1,7 @@
 # Third-party notices
 
 AgentSwarm's .NET nodes ship with the third-party packages listed here. Each stays under its own license; the
-copyright notices and license texts below come with the copies distributed in AgentSwarm's builds. The sidecar's
-Python dependencies are installed from its lock file (`sidecar/uv.lock`) on each worker and carry their own
-licenses.
+copyright notices and license texts below come with the copies distributed in AgentSwarm's builds.
 
 ## MIT License
 

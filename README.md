@@ -1,9 +1,9 @@
 # AgentSwarm
 
-A master node schedules coding tasks onto worker nodes; each worker runs a Claude Agent SDK session for the task in a
+A master node schedules coding tasks onto worker nodes; each worker runs a Claude Code session for the task in a
 git worktree and reports its progress, result and cost back over NATS JetStream. What it does today: a master and
 workers on one machine, tasks from Forgejo issues or entered by hand, single repositories and workspaces of several,
-pull requests followed through review to the merge, questions from the agent answered by a person, a web UI that follows
+pull requests followed through review to the merge, questions from the agent answered in its terminal, a web UI that follows
 the tasks and starts failed ones again, and scripts that install the master as a Windows service and workers for a user
 of theirs, with repositories provisioning workers through hooks. How it works and why is in [wiki/](wiki/INDEX.md); work
 still to do is in the issues, ideas not yet decided on the
@@ -16,9 +16,8 @@ still to do is in the issues, ideas not yet decided on the
 | `src/AgentSwarm.Contracts` | Message envelope, message types and NATS subjects shared by master and worker |
 | `src/AgentSwarm.Messaging` | SQLite storage, transactional outbox and inbox, NATS publishing and consuming |
 | `src/AgentSwarm.Master` | Master: task API, worker registry, scheduler, worker event handling |
-| `src/AgentSwarm.Worker` | Worker: git worktrees, sidecar process runtime, task execution |
-| `sidecar/` | Python sidecar that runs one Agent SDK session, speaking JSON lines over stdio |
-| `tests/` | .NET tests, including a full-cycle test with a fake sidecar |
+| `src/AgentSwarm.Worker` | Worker: git worktrees, sessions in herdr terminals, task execution |
+| `tests/` | .NET tests, including full-cycle tests with a fake herdr-core |
 | `compose.yaml` | Local NATS server with JetStream |
 | `deploy/` | Scripts that build the nodes and install them on Windows |
 
@@ -26,9 +25,8 @@ still to do is in the issues, ideas not yet decided on the
 
 - .NET 10 SDK
 - Docker (for the local NATS server and the tests that need one)
-- [uv](https://docs.astral.sh/uv/) and Python 3.11 or later, for the sidecar
 - Git
-- For real agent runs, a way for the agent to sign in to Claude: an API key in `ANTHROPIC_API_KEY`, a subscription
+- For real agent runs, `hc` ([herdr](https://herdr.dev)) and `claude` on the PATH, and a way for the agent to sign in to Claude: an API key in `ANTHROPIC_API_KEY`, a subscription
   token from `claude setup-token` in `CLAUDE_CODE_OAUTH_TOKEN`, or `claude` signed in to a subscription as the user
   the worker runs as. The worker tells the master which one it found when it registers; one that has none is
   flagged on the dashboard and given no tasks. An API key wins over a token, which wins over a stored sign-in.
@@ -202,24 +200,6 @@ no time limit; its issue is told. A stopped task has three ways out, each a butt
 - **Cancel** (`POST /tasks/<id>/cancel`) drops the working copy; the task stays `Cancelled` until it is started again
   with retry.
 
-### Questions from the agent
-
-When a choice is not the agent's to make, it asks a person through its `ask_person` tool: up to four questions at
-once, each with its options and the one it recommends, then it ends its turn. The worker pushes nothing and keeps the
-working copy and the session; the task is `AwaitingAnswer`, holds no slot, waits with no time limit, is listed on the
-dashboard and its issue is told the questions. The task's page takes the answers (one option, or any number for a
-question that allows several, and an optional note), as does the API:
-
-```shell
-curl -X POST http://localhost:5080/tasks/<id>/answers -H "Content-Type: application/json" \
-  -d "{\"answers\":[{\"questionId\":\"format\",\"chosen\":[\"md\"],\"note\":\"Keep it short.\"}]}"
-```
-
-Every open question needs an answer. The answers continue the same session on the same worker; if that worker has left
-the swarm, the task is queued for a new session with the answers in its prompt. A task nobody wants to answer can be
-sent **back to the queue** or **cancelled** instead, as a stopped one. `GET /tasks/<id>` lists every question with its
-answer.
-
 ### Workspaces
 
 Repositories worked on together form a workspace: a root repository holding what they share (agent instructions,
@@ -250,18 +230,18 @@ curl -X POST http://localhost:5080/tasks -H "Content-Type: application/json" \
 ```
 
 What a session may do (allowed tools, permission mode, model, environment variables) is under `Agent` in the worker's
-settings; files that still have these under `Sidecar` keep working. A session may take 500 turns and cost $100 (`Sidecar:MaxTurns`, `Sidecar:MaxBudgetUsd`, to be set
-in the worker's settings file to change them): ceilings against a session that runs away, not a budget for a task. The agent runs without anyone to approve a request, so whatever is not allowed there is refused:
-by default it may edit files and run any command in Bash or PowerShell, which it needs to commit, build and test.
+settings. By default the agent may edit files and run any command in Bash or PowerShell, which it needs to commit, build
+and test; for anything not allowed there it asks in its terminal and waits. Nothing limits how long a session runs or what
+it costs: stop its task if it runs away.
 What keeps it in bounds is the account it runs as, which should have no administrator rights.
 
 ### Sessions in herdr terminals
 
-With `Agent:Runtime` set to `Hc` in the worker's settings, as [its installer](#installing-a-worker-on-windows) sets it,
-sessions run as Claude Code in terminals of [herdr](https://herdr.dev), in the space "Agent tasks" with a tab per task
+Sessions run as Claude Code in terminals of [herdr](https://herdr.dev), in the space "Agent tasks" with a tab per task
 (names the [panel](#projects-panel-in-herdr) below gives them): watch them there, answer the agent's questions and
-permission requests, or take over. The machine needs `hc` and `claude` on its PATH, and the worker has to run as the user
-whose Herdr is to show the terminals. The agent then has that user's access to files. What this mode lacks is in
+permission requests, or take over. While the agent waits for an answer its task stays `Running`, its card is under "Needs
+you" on the [overview](#projects-panel-in-herdr), and the worker takes no other task. The worker has to run as the user
+whose Herdr is to show the terminals, and the agent then has that user's access to files. More in
 [wiki/hc-runtime.md](wiki/hc-runtime.md).
 
 ### Projects panel in Herdr
@@ -303,7 +283,7 @@ with `AGENTSWARM_REPOSITORY` and `AGENTSWARM_TASK_ID` set.
 
 What needs administrator rights, such as programs for the whole machine, is outside the worker's reach, and outside its
 installer too, which knows nothing of repositories. A repository describes it in a script that an administrator runs
-once on each worker, and again when it changes. This repository's installs the .NET SDK and uv:
+once on each worker, and again when it changes. This repository's installs the .NET SDK:
 
 ```powershell
 pwsh .agentswarm/setup-worker.ps1
@@ -402,11 +382,4 @@ dotnet test --solution AgentSwarm.slnx
 ```
 
 The messaging and full-cycle tests start a NATS container, so Docker must be running. None of the tests call the
-Claude API: the worker tests and the full-cycle test use a fake sidecar.
-
-The sidecar has its own tests:
-
-```shell
-cd sidecar
-uv run pytest
-```
+Claude API: the worker tests and the full-cycle tests use a fake herdr-core.

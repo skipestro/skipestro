@@ -85,14 +85,11 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
             },
             cancellationToken);
 
-    /// <summary>
-    /// Drops the working copy and the session of a stopped task, or of one whose questions nobody wants to answer,
-    /// and queues it to be planned anew.
-    /// </summary>
+    /// <summary>Drops the working copy and the session of a stopped task and queues it to be planned anew.</summary>
     public Task<ControlOutcome> RequeueAsync(string id, CancellationToken cancellationToken) =>
         ControlAsync(
             id,
-            [SwarmTaskStatus.Stopped, SwarmTaskStatus.AwaitingAnswer],
+            [SwarmTaskStatus.Stopped],
             requireConfirmed: true,
             async (tx, task) =>
             {
@@ -101,14 +98,11 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
             },
             cancellationToken);
 
-    /// <summary>
-    /// Drops the working copy of a stopped task, or of one waiting for answers, and cancels it; only a person starts
-    /// it again.
-    /// </summary>
+    /// <summary>Drops the working copy of a stopped task and cancels it; only a person starts it again.</summary>
     public Task<ControlOutcome> CancelAsync(string id, CancellationToken cancellationToken) =>
         ControlAsync(
             id,
-            [SwarmTaskStatus.Stopped, SwarmTaskStatus.AwaitingAnswer],
+            [SwarmTaskStatus.Stopped],
             requireConfirmed: true,
             async (tx, task) =>
             {

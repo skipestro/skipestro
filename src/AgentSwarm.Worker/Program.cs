@@ -9,5 +9,11 @@ if (args is [HookEvents.Command, var folder])
     return;
 }
 
-using var host = WorkerApp.Build(args);
-await host.RunAsync();
+await RunNodeAsync(args);
+
+// Apart from the above, so that a hook, of which a session runs many, does not load what only the node needs.
+static async Task RunNodeAsync(string[] args)
+{
+    using var host = WorkerApp.Build(args);
+    await host.RunAsync();
+}
