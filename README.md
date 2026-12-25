@@ -312,29 +312,23 @@ once on each worker, and again when it changes. This repository's installs the .
 pwsh .agentswarm/setup-worker.ps1
 ```
 
-The tests that start containers also need Docker, reachable by the worker's user. Docker Desktop's pipe only the user who
-started it may open, so either run Docker Desktop as the worker's user, who then has to stay signed in to Windows, or
-point that user to a daemon listening on this machine only, such as Docker Engine in WSL:
-
-```powershell
-setx DOCKER_HOST tcp://127.0.0.1:2375   # as the worker's user; then restart herdr-core and the worker
-```
-
-Such a port asks for no password: any program on the machine can use it, and with it the files its daemon can reach.
+The tests that start containers also need Docker: install the worker with `-Docker`
+([Installing a worker on Windows](#installing-a-worker-on-windows)).
 
 ## Preparing a machine
 
 The installers below get programs through winget, which some editions of Windows, such as LTSC, come without. This
-installs winget, Git for Windows and PowerShell 7 for all users of a machine, whichever of them it lacks. Run it as
-administrator, in the Windows PowerShell that every machine has:
+installs winget, Git for Windows, PowerShell 7, the Docker client and WSL for all users of a machine, whichever of them it
+lacks. Run it as administrator, in the Windows PowerShell that every machine has:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File deploy/install-prerequisites.ps1   # on that machine
 pwsh deploy/install-prerequisites.ps1 -Target admin@laptop                  # or from here, over SSH
 ```
 
-It restarts the machine's SSH server after installing Git or PowerShell; programs already running there find them only
-once restarted. A user who already has a profile may have to sign in again to get winget, but not the other two.
+It restarts the machine's SSH server after installing programs; those already running there find the new ones only once
+restarted. WSL may need a restart of the machine, which the script asks for and leaves to you. A user who already has a
+profile may have to sign in again to get winget, but not the rest.
 
 ## Installing the master on Windows
 
@@ -384,6 +378,12 @@ The installer asks for a Claude subscription token (`claude setup-token`) while 
 `%LOCALAPPDATA%\AgentSwarm\Worker\appsettings.json` on its machine, hold none. Add the public key it prints to the forge
 account the worker pushes as.
 
+With `-Docker` the installer also sets up Docker Engine for that user, in the WSL distribution Ubuntu, which it installs
+if missing; later installs keep it. `start.ps1` keeps Ubuntu running while the worker runs, since WSL would stop it and
+the containers in it, and passes `DOCKER_HOST` on to the hooks and the sessions. In paths to mount, `C:\` is `/mnt/c/`
+there. The daemon listens on `127.0.0.1:2375` and asks for no password: any program on that machine can use it, and with
+it the files of the worker's user. Do not combine it with Docker Desktop exposing the same port.
+
 Start the tunnel in a terminal here and the worker in one there; `Ctrl+C` closes either:
 
 ```powershell
@@ -393,7 +393,8 @@ pwsh -NoProfile -File "$env:LOCALAPPDATA\AgentSwarm\Worker\start.ps1"      # the
 
 A task the worker was running when it closed goes on when it starts again. Running the installer again, with the worker
 closed, upgrades it and keeps the settings. `-Uninstall` removes the program and the settings, so that the next install
-asks for a token again and needs `-Repositories`; the SSH key and the data go only with `-Uninstall -RemoveData`.
+asks for a token again and needs `-Repositories`; the SSH key and the data go only with `-Uninstall -RemoveData`,
+and Ubuntu with its Docker stays.
 
 ## Tests
 

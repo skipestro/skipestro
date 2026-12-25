@@ -8,8 +8,8 @@
     Installs the .NET SDK and uv for the whole machine, where the worker's user finds them. Run it once per worker,
     and again whenever it changes: what is there already is left alone.
 
-    PowerShell 7 and winget, which it needs itself, come from deploy/install-prerequisites.ps1. Access to Docker,
-    for the tests that start containers, is set up for the worker's user by hand (see the README).
+    PowerShell 7 and winget, which it needs itself, come from deploy/install-prerequisites.ps1. Docker, for
+    the tests that start containers, comes with the worker (deploy/install-herdr-worker.ps1 -Docker).
 
     What needs no administrator rights is done by .agentswarm/hooks/provision-worker.ps1 before the first task.
     A WinGet configuration would say the same declaratively, but `winget configure` does not run on every machine

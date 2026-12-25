@@ -1,16 +1,21 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Prepares a Windows machine for the node installers: winget, Git for Windows and PowerShell 7, for all its users.
+    Prepares a Windows machine for the node installers: winget, Git for Windows, PowerShell 7, the Docker client and
+    WSL, for all its users.
 
 .DESCRIPTION
     Needs administrator rights, on this machine or on another one over SSH. It runs in the Windows PowerShell every
     machine has. Running it again installs only what is missing or does not work.
 
     winget comes from its latest release on GitHub (about 300 MB) and is provisioned for the machine: a new user gets
-    it at the first sign-in to the desktop, an existing one may have to sign in again. Git and PowerShell come through
-    winget and need no such sign-in. After installing them the script restarts the SSH server, which otherwise gives
-    new sessions the old PATH; programs already running keep the old one until they are restarted.
+    it at the first sign-in to the desktop, an existing one may have to sign in again. Git, PowerShell and docker.exe
+    come through winget and need no such sign-in. After installing them the script restarts the SSH server, which
+    otherwise gives new sessions the old PATH; programs already running keep the old one until they are restarted.
+
+    WSL is installed without a Linux distribution, since each user has distributions of their own: the one with
+    Docker in it comes with the worker (deploy/install-herdr-worker.ps1 -Docker). WSL may need a restart of the
+    machine, which the script asks for and leaves to you.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File deploy/install-prerequisites.ps1
@@ -23,7 +28,7 @@ param(
     # Another machine to prepare, as ssh takes it (user@host), its user an administrator; left out, this one.
     [string]$Target,
 
-    # Install the latest winget even if the machine has one that works; Git and PowerShell are left alone.
+    # Install the latest winget even if the machine has one that works; the rest is left alone.
     [switch]$Force
 )
 
@@ -191,7 +196,35 @@ function Install-MachineProgram([string]$Winget, [string]$Id, [string]$FileName,
 
     $program = Find-MachineProgram $FileName
     if (-not $program) { throw "winget installed $Id, but $FileName is not on the machine's PATH." }
+
+    # winget unpacks a portable package in the administrator's temporary folder and moves its files into place with that
+    # folder's permissions, so other users may not run them. Reset, they inherit from Program Files again.
+    $file = Get-Item -LiteralPath $program
+    if ($file.LinkType -eq 'SymbolicLink') {
+        icacls (Split-Path @($file.Target)[0]) /reset /t /q | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Could not let other users run $program (icacls exit code $LASTEXITCODE)." }
+    }
+
     Write-Host "Installed ${Id}: $program"
+}
+
+# Asked of the files and Windows rather than of wsl.exe: the one Windows comes with offers to install WSL and waits.
+function Test-Wsl {
+    (Test-Path "$env:ProgramFiles\WSL\wsl.exe") -and
+        (Get-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform).State -eq 'Enabled'
+}
+
+# Returns whether the machine has to restart before WSL works.
+function Install-Wsl {
+    Write-Host 'Installing WSL...'
+    # Its messages are UTF-16 otherwise, unreadable over SSH.
+    $env:WSL_UTF8 = '1'
+    # Not through winget, whose package is registered user by user.
+    wsl.exe --install --no-distribution --web-download | Out-Host
+    $exitCode = $LASTEXITCODE
+    if (Test-Wsl) { return $false }
+    if ("$((Get-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform).State)" -eq 'EnablePending') { return $true }
+    throw "WSL could not be installed (exit code $exitCode). Try 'wsl --install --no-distribution' in a desktop session."
 }
 
 $working = $null
@@ -219,7 +252,7 @@ else {
 }
 
 $missing = @()
-foreach ($name in 'git.exe', 'pwsh.exe') {
+foreach ($name in 'git.exe', 'pwsh.exe', 'docker.exe') {
     $program = Find-MachineProgram $name
     if ($program) { Write-Host "$name is already installed for all users: $program" }
     else { $missing += $name }
@@ -229,17 +262,27 @@ if ($missing) {
     if (-not $working) { throw "Without a working winget $($missing -join ' and ') cannot be installed." }
 
     if ($missing -contains 'git.exe') { Install-MachineProgram $working 'Git.Git' 'git.exe' }
+    if ($missing -contains 'docker.exe') { Install-MachineProgram $working 'Docker.DockerCLI' 'docker.exe' }
     if ($missing -contains 'pwsh.exe') {
         Install-MachineProgram $working 'Microsoft.PowerShell' 'pwsh.exe' @('--version', (Get-PowerShellVersion $working), '--installer-type', 'wix')
     }
+}
 
-    # Last, since this may be running in one of its sessions.
-    if ((Get-Service sshd -ErrorAction SilentlyContinue).Status -eq 'Running') {
+$restart = $false
+try {
+    if (Test-Wsl) { Write-Host 'WSL is already installed.' }
+    else { $restart = Install-Wsl }
+}
+finally {
+    # Last, since this may be running in one of its sessions, and even without WSL: the next run finds the programs
+    # installed and would not do it.
+    if ($missing -and (Get-Service sshd -ErrorAction SilentlyContinue).Status -eq 'Running') {
         Write-Host 'Restarting the SSH server, so that new sessions find the programs...'
         Restart-Service sshd
     }
 }
 
-Write-Host 'The machine is ready.'
+if ($restart) { Write-Warning 'Restart the machine to finish installing WSL; the rest is ready.' }
+else { Write-Host 'The machine is ready.' }
 # Not the exit code of a winget that did not run: whatever is needed is there.
 exit 0

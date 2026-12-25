@@ -1,7 +1,7 @@
 # Prepares a worker for this repository before its first task, under the worker's own account and without
 # administrator rights. The .NET SDK and uv come from .agentswarm/setup-worker.ps1, which an administrator runs once
-# per worker, and access to Docker is set up by hand (see the README); this hook only checks them and fills the
-# package caches, so that the agent's first build does not spend its time downloading.
+# per worker, and Docker with the worker itself (deploy/install-herdr-worker.ps1 -Docker); this hook only checks them
+# and fills the package caches, so that the agent's first build does not spend its time downloading.
 $ErrorActionPreference = 'Stop'
 
 foreach ($tool in 'dotnet', 'uv') {

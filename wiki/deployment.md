@@ -18,6 +18,11 @@ A worker (`deploy/install-herdr-worker.ps1`) is no service, since herdr shows on
 as that account and can read whatever it can. winget may not work for such an account, so a repository's hooks install
 through tools that do (`dotnet-install.ps1`, `uv`, `npm`) or from downloads.
 
+Docker for a worker (`-Docker`) is an engine in the user's own WSL distribution rather than Docker Desktop, which runs
+only while its user is signed in to the desktop and lets nobody else in. An administrator's script cannot set it up:
+distributions belong to a user. WSL counts only processes started from Windows, not systemd's services, so `start.ps1`
+holds one in the distribution for as long as the worker runs.
+
 A worker on another machine reaches NATS and the forge through SSH ports the master's machine forwards
 (`deploy/connect-worker.ps1`), to the same ports of its own localhost: the forge addresses in the master's catalog then
 hold on both machines. NATS asks nobody who they are, so whoever uses that machine can act as the master or any worker

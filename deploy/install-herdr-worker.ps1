@@ -14,6 +14,11 @@
     It asks for the Claude subscription token (made by `claude setup-token`) while the settings hold none. To enter
     another one, remove the worker with -Uninstall, which takes the settings along, and install it again.
 
+    -Docker gives the worker's sessions and hooks a Docker of the user's own: Docker Engine in the WSL distribution
+    Ubuntu, both installed if missing. start.ps1 keeps the distribution running while the worker runs. It needs
+    WSL, which deploy/install-prerequisites.ps1 installs. The daemon listens on 127.0.0.1:2375 and asks for no
+    password, so any program on the machine can use it.
+
     What goes where, under %LOCALAPPDATA%\AgentSwarm\Worker of that user:
       app\               the worker, replaced on every upgrade
       start.ps1          starts it; Ctrl+C closes it
@@ -25,6 +30,9 @@
 .EXAMPLE
     pwsh deploy/publish.ps1
     pwsh deploy/install-herdr-worker.ps1 -Target agent@laptop -Repositories test-repo
+
+.EXAMPLE
+    pwsh deploy/install-herdr-worker.ps1 -Target agent@laptop -Repositories agent-swarm -Docker
 
 .EXAMPLE
     pwsh deploy/install-herdr-worker.ps1 -Target agent@laptop -Uninstall
@@ -46,7 +54,10 @@ param(
     # Repositories of the master's catalog the worker serves, added to those in the settings.
     [string[]]$Repositories = @(),
 
-    # Remove the program and the settings with the token; the SSH key and the data stay for the next install.
+    # Set up Docker in WSL for the worker; later installs keep it without this.
+    [switch]$Docker,
+
+    # Remove the program and the settings with the token; the SSH key, the data and Docker stay for the next install.
     [switch]$Uninstall,
 
     # With -Uninstall: remove the SSH key and the data too, unfinished working copies among them.
@@ -89,6 +100,7 @@ if ($Target) {
         else {
             Compress-Archive -Path (Join-Path $Source '*') -DestinationPath (Join-Path $package 'worker.zip')
             $arguments = "-Source `"`$folder\worker`" -NatsUrl $(& $quote $NatsUrl)"
+            if ($Docker) { $arguments += ' -Docker' }
             if ($WorkerId) { $arguments += " -WorkerId $(& $quote $WorkerId)" }
             if ($Repositories) { $arguments += " -Repositories $(($Repositories | ForEach-Object { & $quote $_ }) -join ',')" }
         }
@@ -163,6 +175,49 @@ if (-not (Test-Path $bash)) {
     throw "Git at '$git' comes without Git Bash ('$bash'), which the agent needs; install Git for Windows."
 }
 
+# Docker Engine in WSL for this user, reachable from Windows. Everything there runs as root, which needs no password.
+function Install-Docker([string]$Distribution) {
+    $wsl = Join-Path $env:ProgramFiles 'WSL' 'wsl.exe'
+    if (-not (Test-Path $wsl)) { throw 'WSL is not installed: run deploy/install-prerequisites.ps1 as administrator.' }
+
+    # Its messages are UTF-16 otherwise.
+    $env:WSL_UTF8 = '1'
+    if (@(& $wsl --list --quiet) -notcontains $Distribution) {
+        Write-Host "Installing $Distribution in WSL..."
+        & $wsl --install --distribution $Distribution --no-launch --web-download | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            throw "$Distribution could not be installed (exit code $LASTEXITCODE). Run 'wsl --install -d $Distribution' as $env:USERNAME in a desktop session, then this again."
+        }
+    }
+
+    Write-Host "Setting up Docker in $Distribution..."
+    # The port is a second socket of the packaged unit, so that updates of Docker keep it.
+    $script = @'
+set -e
+if [ ! -d /run/systemd/system ]; then echo 'systemd is off: set systemd=true under [boot] in /etc/wsl.conf' >&2; exit 1; fi
+if ! command -v dockerd >/dev/null; then
+    curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
+    sh /tmp/get-docker.sh
+    rm /tmp/get-docker.sh
+fi
+port=/etc/systemd/system/docker.socket.d/agentswarm.conf
+if [ ! -f $port ]; then
+    mkdir -p $(dirname $port)
+    printf '[Socket]\nListenStream=127.0.0.1:2375\n' > $port
+    systemctl daemon-reload
+    systemctl stop docker.service docker.socket
+fi
+systemctl enable --quiet docker.socket docker.service
+systemctl start docker.socket docker.service
+'@ -replace "`r"
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($script))
+    & $wsl --distribution $Distribution --user root --exec sh -c "echo $encoded | base64 -d | sh" | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "Docker could not be set up in $Distribution (exit code $LASTEXITCODE)." }
+}
+
+$distribution = 'Ubuntu'
+if ($Docker) { Install-Docker $distribution }
+
 foreach ($folder in @('data', 'workspaces', 'ssh')) {
     New-Item -ItemType Directory -Force -Path (Join-Path $root $folder) | Out-Null
 }
@@ -177,8 +232,43 @@ $global:LASTEXITCODE = 0
 @'
 # Starts the worker in this terminal. Ctrl+C closes it; a task it was running goes on when it starts again.
 $env:AGENTSWARM_CONFIG = Join-Path $PSScriptRoot 'appsettings.json'
-Set-Location (Join-Path $PSScriptRoot 'app')
-& (Join-Path $PSScriptRoot 'app' 'AgentSwarm.Worker.exe')
+$settings = Get-Content $env:AGENTSWARM_CONFIG -Raw | ConvertFrom-Json
+
+# The sessions get this from the settings, the repositories' hooks from the worker.
+$dockerHost = $settings.Agent.Environment.DOCKER_HOST
+if ($dockerHost) { $env:DOCKER_HOST = $dockerHost }
+
+# WSL stops a distribution, and Docker with it, once nothing started from Windows runs in it. This cat does until its
+# input is closed, which happens however this terminal ends.
+$wsl = $null
+if ($settings.Docker.WslDistribution) {
+    $info = [Diagnostics.ProcessStartInfo]::new((Join-Path $env:ProgramFiles 'WSL' 'wsl.exe'))
+    foreach ($argument in '--distribution', $settings.Docker.WslDistribution, '--exec', 'cat') { $info.ArgumentList.Add($argument) }
+    $info.RedirectStandardInput = $true
+    # A console of its own, out of reach of the Ctrl+C that closes the worker.
+    $info.CreateNoWindow = $true
+    $wsl = [Diagnostics.Process]::Start($info)
+
+    Write-Host 'Waiting for Docker in WSL...'
+    $deadline = (Get-Date).AddSeconds(60)
+    $version = $null
+    while (-not $version -and -not $wsl.HasExited -and (Get-Date) -lt $deadline) {
+        try { $version = (Invoke-RestMethod "$($dockerHost -replace '^tcp:', 'http:')/version" -TimeoutSec 3).Version }
+        catch { Start-Sleep -Seconds 1 }
+    }
+
+    if ($version) { Write-Host "Docker $version is running." }
+    else { Write-Warning 'Docker in WSL does not answer: the worker starts without it.' }
+}
+
+try {
+    Set-Location (Join-Path $PSScriptRoot 'app')
+    & (Join-Path $PSScriptRoot 'app' 'AgentSwarm.Worker.exe')
+}
+finally {
+    if ($wsl -and -not $wsl.HasExited) { $wsl.StandardInput.Close() }
+}
+
 exit $LASTEXITCODE
 '@ | Set-Content -Path $start -Encoding utf8NoBOM
 
@@ -221,6 +311,12 @@ foreach ($repository in $Repositories) {
 }
 
 $environment = $values.Agent.Environment
+if ($Docker) {
+    $environment.DOCKER_HOST = 'tcp://127.0.0.1:2375'
+    # Read by start.ps1 alone.
+    $values.Docker = @{ WslDistribution = $distribution }
+}
+
 if (-not $environment.CLAUDE_CODE_OAUTH_TOKEN -and -not $environment.ANTHROPIC_API_KEY -and -not [Console]::IsInputRedirected) {
     $environment.CLAUDE_CODE_OAUTH_TOKEN = (Read-Host -MaskInput 'Claude token, from `claude setup-token` (Enter to skip)').Trim()
 }
