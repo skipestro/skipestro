@@ -4,6 +4,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { appHome, notify, panes, readTextFile, run, shared, spaces, terminals, theme } from "herdr";
 import { parseProjects } from "./catalog.js";
 import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, reasonOf, repositoriesOf, reviewsOf, spent, stateOf, tabOf, timeOf, waitOf, workspaceFor } from "./board.js";
+import { dropComments } from "./comments.js";
 import { MASTER, cards } from "./master.js";
 import { action, ask } from "./ui.js";
 
@@ -29,6 +30,8 @@ export class Overview {
       try { this.projects = parseProjects(await readTextFile(`${appHome()}/projects.json`) ?? ""); } catch { /* the panel says what is wrong */ }
       try {
         this.cards = await cards();
+        // Comments never sent have nobody to read them once their task has ended.
+        for (const card of this.cards) if (card.status === "Done" || card.status === "Cancelled") dropComments(card.id);
         this.error = null;
       } catch (e) {
         this.error = `Tasks cannot be loaded: ${e?.message ?? e}`;
