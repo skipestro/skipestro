@@ -68,7 +68,8 @@ A released working copy that cannot be removed yet (a process of the ended sessi
 
 ## Known security trade-offs
 
-Every task on a worker runs as its one account, with `Agent:PermissionMode` `acceptEdits` and any command
-allowed, since nobody may be there to approve a request. So only the prompt keeps an agent out of other tasks' working copies and
-the repository caches, and the agent can read the worker's settings and with them its Claude credentials. Forge and
-tracker API tokens therefore stay on the master; a worker holds only its SSH key and its Claude credentials.
+Every task on a worker runs as its one account, in a mode that lets the agent edit files (`acceptEdits` for Claude
+Code) and run any command, since nobody may be there to approve a request. So only the prompt keeps an agent out of
+other tasks' working copies and the repository caches, and the agent can read the worker's settings and with them the
+credentials of every agent on it. Forge and
+tracker API tokens therefore stay on the master; a worker holds only its SSH key and its agents' credentials.

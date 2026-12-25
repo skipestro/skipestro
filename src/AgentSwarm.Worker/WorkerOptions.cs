@@ -60,38 +60,6 @@ public sealed class RepositoryAccess
     public string? SshKeyPath { get; set; }
 }
 
-/// <summary>What an agent session may do and how it signs in, section "Agent".</summary>
-public sealed class AgentOptions
-{
-    public const string Section = "Agent";
-
-    // Not in appsettings.json: configuration merges lists by position, so a shorter one in a node's settings would
-    // keep the rest of these.
-    private static readonly string[] DefaultTools = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "PowerShell"];
-
-    /// <summary>Tools the agent may use without asking; without any set, the ones a coding task needs.</summary>
-    public List<string> AllowedTools { get; set; } = [];
-
-    public string? PermissionMode { get; set; } = "acceptEdits";
-
-    /// <summary>The model for tasks that name none; unset, Claude Code's own default.</summary>
-    public string? Model { get; set; }
-
-    /// <summary>Extra environment variables for the session, the Claude credentials among them.</summary>
-    public Dictionary<string, string> Environment { get; set; } = [];
-
-    /// <summary>Fills these options from a node's configuration.</summary>
-    public void Bind(IConfiguration configuration)
-    {
-        ArgumentNullException.ThrowIfNull(configuration);
-        configuration.GetSection(Section).Bind(this);
-        if (AllowedTools.Count == 0)
-        {
-            AllowedTools = [.. DefaultTools];
-        }
-    }
-}
-
 /// <summary>How to run sessions in herdr terminals, section "Hc".</summary>
 public sealed class HcOptions
 {
@@ -103,11 +71,8 @@ public sealed class HcOptions
     /// <summary>Arguments put before herdr-core's own.</summary>
     public List<string> Arguments { get; set; } = [];
 
-    /// <summary>
-    /// Claude Code's program, looked up by herdr-core. It has to be an executable: the script npm installs on
-    /// Windows would take the prompt apart.
-    /// </summary>
-    public string Claude { get; set; } = "claude";
+    /// <summary>Environment variables for the sessions of every agent; an agent's own settings win.</summary>
+    public Dictionary<string, string> Environment { get; set; } = [];
 
     /// <summary>Id of the herdr space the terminals appear in, a tab per task.</summary>
     public string Space { get; set; } = "agentswarm";

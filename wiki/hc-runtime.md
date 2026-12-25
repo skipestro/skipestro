@@ -2,10 +2,18 @@
 title: Sessions in herdr Terminals
 ---
 
-A worker runs its sessions as Claude Code in terminals of herdr-core (`hc`), so that a person can watch one in the Herdr
+A worker runs its sessions in terminals of herdr-core (`hc`), so that a person can watch one in the Herdr
 app, answer it and take over (`Agents/Hc`). It always
 uses the `hc` of its own machine and account, so only that account's Herdr (or one connected to it as a machine) shows
 the terminals. The label `agentswarm.task` carries the task's title for the [panel](herdr-panel.md) to name the tab by.
+
+## Agents
+
+The agents a worker can run are set up in its settings (`Agents`), which only a person or the installer changes. What
+is the same for all, the terminal and the course of a turn, is in `HcAgentRuntime`; what an agent needs of its own, its
+command line, folder, credentials and transcript, is behind `ITerminalAgent`. This rests on the agent having Claude Code's
+hooks, by event names and fields. `Hc:Environment` goes to every agent's sessions, since these inherit herdr-core's environment and
+not the worker's.
 
 ## A turn is a terminal
 
@@ -38,6 +46,6 @@ API key. `ClaudeFolder` writes the answers beforehand into a configuration folde
 
 ## The agent's prompt and settings
 
-The session runs on Claude Code's own system prompt with `AgentRules` appended (stay in the working copy, commit but never
+A session of Claude Code runs on its own system prompt with `AgentRules` appended (stay in the working copy, commit but never
 push, no fetch: `origin/*` is as fresh as the run's start) and loads project settings only (`--setting-sources project`),
 so the repository's CLAUDE.md counts and the settings of the account the worker runs as do not.

@@ -1,6 +1,6 @@
 # AgentSwarm
 
-A master node schedules coding tasks onto worker nodes; each worker runs a Claude Code session for the task in a
+A master node schedules coding tasks onto worker nodes; each worker runs a session of a coding agent, such as Claude Code, for the task in a
 git worktree and reports its progress, result and cost back over NATS JetStream. What it does today: a master and
 workers on one machine, tasks from Forgejo issues or entered by hand, single repositories and workspaces of several,
 pull requests followed through review to the merge, questions from the agent answered in its terminal, a web UI that follows
@@ -26,7 +26,8 @@ still to do is in the issues, ideas not yet decided on the
 - .NET 10 SDK
 - Docker (for the local NATS server and the tests that need one)
 - Git
-- For real agent runs, `hc` ([herdr](https://herdr.dev)) and `claude` on the PATH, and a way for the agent to sign in to Claude: an API key in `ANTHROPIC_API_KEY`, a subscription
+- For real agent runs, `hc` ([herdr](https://herdr.dev)) and `claude` on the PATH, the agent set up on the worker
+  (`Agents__claude__Command=claude`), and a way for it to sign in to Claude: an API key in `ANTHROPIC_API_KEY`, a subscription
   token from `claude setup-token` in `CLAUDE_CODE_OAUTH_TOKEN`, or `claude` signed in to a subscription as the user
   the worker runs as. The worker tells the master which one it found when it registers; one that has none is
   flagged on the dashboard and given no tasks. An API key wins over a token, which wins over a stored sign-in.
@@ -137,7 +138,7 @@ repository; one closed without merging cancels the task, and the issue's comment
 A label such as `model:haiku` on the issue picks the model its task runs on (`Master:ModelLabelPrefix`): an alias
 Claude Code knows (`haiku`, `sonnet`, `opus`) or a full model id. A task that names none runs on
 `Master:WorkspaceModel` if it works across a workspace (an issue in its root, with members), else on
-`Master:DefaultModel`, and without those on the worker's `Agent:Model` or Claude Code's default. The model is not
+`Master:DefaultModel`, and without those on the worker's `Agents:claude:Model` or Claude Code's default. The model is not
 checked in advance: a name Claude Code does not know fails the task. A rule of thumb: Haiku for simple changes that
 need no design decisions (its label set by hand), Sonnet as the default, Opus for work across a workspace.
 
@@ -237,7 +238,7 @@ What keeps it in bounds is the account it runs as, which should have no administ
 
 ### Sessions in herdr terminals
 
-Sessions run as Claude Code in terminals of [herdr](https://herdr.dev), in the space "Agent tasks" with a tab per task
+Sessions run in terminals of [herdr](https://herdr.dev), in the space "Agent tasks" with a tab per task
 (names the [panel](#projects-panel-in-herdr) below gives them): watch them there, answer the agent's questions and
 permission requests, or take over. While the agent waits for an answer its task stays `Running`, its card is under "Needs
 you" on the [overview](#projects-panel-in-herdr), and the worker takes no other task. The worker has to run as the user
@@ -342,8 +343,8 @@ Both services listen on localhost only; a worker on another machine reaches them
 
 A worker that runs its sessions in herdr terminals belongs to the user whose herdr shows them. It installs without
 administrator rights, on this machine or over SSH on another one, and is started and closed by hand. On the worker's
-machine that user needs Git for Windows, PowerShell 7, herdr-core and Claude Code as `claude.exe` (its own installer,
-not npm's); [Preparing a machine](#preparing-a-machine) installs the first two. For another Windows machine, reachable
+machine that user needs Git for Windows, PowerShell 7, herdr-core and the agents to run: Claude Code as `claude.exe` (its
+own installer, not npm's); [Preparing a machine](#preparing-a-machine) installs the first two. For another Windows machine, reachable
 by SSH with a key and added with `hc machine add`:
 
 ```powershell
@@ -351,9 +352,10 @@ pwsh deploy/publish.ps1                                                         
 pwsh deploy/install-herdr-worker.ps1 -Target agent@laptop -Repositories test-repo             # without -Target: here
 ```
 
-The installer asks for a Claude subscription token (`claude setup-token`) while the worker's settings,
-`%LOCALAPPDATA%\AgentSwarm\Worker\appsettings.json` on its machine, hold none. Add the public key it prints to the forge
-account the worker pushes as.
+The worker's settings are in `%LOCALAPPDATA%\AgentSwarm\Worker\appsettings.json` on its machine, its agents under `Agents`,
+each with its program, model and credentials. The first install sets up `claude`; `-Agents` adds agents later and
+`-RemoveAgents` takes them out with their credentials. For `claude` the installer asks for a subscription token
+(`claude setup-token`) while the settings hold none. Add the public key it prints to the forge account the worker pushes as.
 
 With `-Docker` the installer also sets up Docker Engine for that user, in the WSL distribution Ubuntu, which it installs
 if missing; later installs keep it. `start.ps1` keeps Ubuntu running while the worker runs, since WSL would stop it and

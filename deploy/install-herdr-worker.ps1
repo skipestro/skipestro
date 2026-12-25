@@ -6,13 +6,15 @@
 
 .DESCRIPTION
     The worker is no service: it belongs to the user whose herdr shows its terminals, and is started and closed by
-    hand, best in a herdr terminal of its own (README.md, "Installing a worker on Windows"). The user needs Git for Windows, PowerShell 7, herdr-core (hc) and Claude Code as claude.exe.
+    hand, best in a herdr terminal of its own (README.md, "Installing a worker on Windows"). The user needs Git for Windows, PowerShell 7,
+    herdr-core (hc) and the agents the worker is to run, such as Claude Code as claude.exe.
 
     With -Target it copies the build and itself to that machine and runs there as the user of the SSH connection,
     which has to work with a key. deploy/connect-worker.ps1 then gives that machine the way to NATS and the forge.
 
-    It asks for the Claude subscription token (made by `claude setup-token`) while the settings hold none. To enter
-    another one, remove the worker with -Uninstall, which takes the settings along, and install it again.
+    -Agents adds agents to the worker's settings and -RemoveAgents takes them out, with all of their settings; the
+    first install adds claude if none is named. For claude it asks for the subscription token (made by
+    `claude setup-token`) while the settings hold none; to enter another one, remove the agent and add it again.
 
     -Docker gives the worker's sessions and hooks a Docker of the user's own: Docker Engine in the WSL distribution
     Ubuntu, both installed if missing. start.ps1 keeps the distribution running while the worker runs. It needs
@@ -23,7 +25,7 @@
     What goes where, under %LOCALAPPDATA%\AgentSwarm\Worker of that user:
       app\               the worker, replaced on every upgrade
       start.ps1          starts it; Ctrl+C closes it
-      appsettings.json   its settings: the repositories it serves, the Claude subscription token or API key
+      appsettings.json   its settings: the repositories it serves, its agents with their credentials
       ssh\               its SSH key, whose public half goes to the forge account it pushes as
       data\              its database, and the Claude Code configuration of its sessions
       workspaces\        cached clones and the tasks' working copies
@@ -34,6 +36,9 @@
 
 .EXAMPLE
     pwsh deploy/install-herdr-worker.ps1 -Target agent@laptop -Repositories agent-swarm -Docker
+
+.EXAMPLE
+    pwsh deploy/install-herdr-worker.ps1 -Target agent@laptop -RemoveAgents claude
 
 .EXAMPLE
     pwsh deploy/install-herdr-worker.ps1 -Target agent@laptop -Uninstall
@@ -55,6 +60,12 @@ param(
     # Repositories of the master's catalog the worker serves, added to those in the settings.
     [string[]]$Repositories = @(),
 
+    # Agents to add to those in the settings: claude.
+    [string[]]$Agents = @(),
+
+    # Agents to take out of the settings, their credentials with them.
+    [string[]]$RemoveAgents = @(),
+
     # Set up Docker in WSL for the worker; later installs keep it without this.
     [switch]$Docker,
 
@@ -70,6 +81,12 @@ $program = 'AgentSwarm.Worker.exe'
 
 # `pwsh <script> -Repositories a,b` passes the list as one string.
 $Repositories = @($Repositories -split ',' | Where-Object { $_ })
+$Agents = @($Agents -split ',' | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() })
+$RemoveAgents = @($RemoveAgents -split ',' | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() })
+$knownAgents = @('claude')
+foreach ($agent in $Agents) {
+    if ($agent -notin $knownAgents) { throw "The worker does not know the agent '$agent'; it knows $($knownAgents -join ', ')." }
+}
 
 if (-not $Uninstall -and -not (Test-Path (Join-Path $Source $program))) {
     throw "No worker build in '$Source'. Run deploy/publish.ps1 first, or point -Source at a build."
@@ -103,7 +120,9 @@ if ($Target) {
             $arguments = "-Source `"`$folder\worker`" -NatsUrl $(& $quote $NatsUrl)"
             if ($Docker) { $arguments += ' -Docker' }
             if ($WorkerId) { $arguments += " -WorkerId $(& $quote $WorkerId)" }
-            if ($Repositories) { $arguments += " -Repositories $(($Repositories | ForEach-Object { & $quote $_ }) -join ',')" }
+            foreach ($list in @{ Repositories = $Repositories; Agents = $Agents; RemoveAgents = $RemoveAgents }.GetEnumerator()) {
+                if ($list.Value) { $arguments += " -$($list.Key) $(($list.Value | ForEach-Object { & $quote $_ }) -join ',')" }
+            }
         }
 
         Write-Host "Copying to $Target..."
@@ -166,9 +185,8 @@ function Find-Program([string]$Name, [string]$Hint, [string[]]$Folders = @()) {
 
 $git = Find-Program 'git.exe' 'Install Git for Windows.'
 $hc = Find-Program 'hc.exe' 'Install herdr-core.' @((Join-Path $env:LOCALAPPDATA 'Programs' 'herdr-core'))
-$claude = Find-Program 'claude.exe' 'Install Claude Code with its own installer, not with npm: irm https://claude.ai/install.ps1 | iex' @((Join-Path $HOME '.local' 'bin'))
 
-# Claude Code runs its commands and hooks in Git Bash. git.exe is in cmd\, bin\ or mingw64\bin\ of the installation.
+# Agents run their commands and hooks in Git Bash. git.exe is in cmd\, bin\ or mingw64\bin\ of the installation.
 $gitRoot = Split-Path (Split-Path $git)
 if ((Split-Path $gitRoot -Leaf) -eq 'mingw64') { $gitRoot = Split-Path $gitRoot }
 $bash = Join-Path $gitRoot 'bin' 'bash.exe'
@@ -269,7 +287,7 @@ $env:AGENTSWARM_CONFIG = Join-Path $PSScriptRoot 'appsettings.json'
 $settings = Get-Content $env:AGENTSWARM_CONFIG -Raw | ConvertFrom-Json
 
 # The sessions get this from the settings, the repositories' hooks from the worker.
-$dockerHost = $settings.Agent.Environment.DOCKER_HOST
+$dockerHost = $settings.Hc.Environment.DOCKER_HOST
 if ($dockerHost) { $env:DOCKER_HOST = $dockerHost }
 
 # WSL stops a distribution, and Docker with it, once nothing started from Windows runs in it. This cat does until its
@@ -326,32 +344,52 @@ else {
             SshKeyPath = $sshKey
             Repositories = @{}
         }
-        Agent = [ordered]@{
-            Environment = [ordered]@{
-                CLAUDE_CODE_OAUTH_TOKEN = ''
-                CLAUDE_CODE_GIT_BASH_PATH = $bash
-            }
-        }
-        Hc = [ordered]@{
-            Command = $hc
-            Claude = $claude
-        }
+        Agents = [ordered]@{}
+        Hc = [ordered]@{ Command = $hc }
     }
+
+    if (-not $Agents) { $Agents = @('claude') }
+}
+
+# Settings from when Claude Code was the only agent.
+if ($values.Contains('Agent')) {
+    $claude = $values.Agent
+    if ($values.Hc.Claude) { $claude.Command = $values.Hc.Claude }
+    if ($claude.Environment.DOCKER_HOST) {
+        $values.Hc.Environment = [ordered]@{ DOCKER_HOST = $claude.Environment.DOCKER_HOST }
+        $claude.Environment.Remove('DOCKER_HOST')
+    }
+
+    $values.Agents = [ordered]@{ claude = $claude }
+    $values.Remove('Agent')
+    $values.Hc.Remove('Claude')
+    $values.Hc.Remove('Runtime')
+}
+
+foreach ($agent in $RemoveAgents) { $values.Agents.Remove($agent) }
+foreach ($agent in $Agents) {
+    if (-not $values.Agents.Contains($agent)) { $values.Agents[$agent] = [ordered]@{ Environment = [ordered]@{} } }
 }
 
 foreach ($repository in $Repositories) {
     if (-not $values.Worker.Repositories.Contains($repository)) { $values.Worker.Repositories[$repository] = @{} }
 }
 
-$environment = $values.Agent.Environment
 if ($Docker) {
-    $environment.DOCKER_HOST = 'tcp://127.0.0.1:2375'
+    if (-not $values.Hc.Environment) { $values.Hc.Environment = [ordered]@{} }
+    $values.Hc.Environment.DOCKER_HOST = 'tcp://127.0.0.1:2375'
     # Read by start.ps1 alone.
     $values.Docker = @{ WslDistribution = $distribution }
 }
 
-if (-not $environment.CLAUDE_CODE_OAUTH_TOKEN -and -not $environment.ANTHROPIC_API_KEY -and -not [Console]::IsInputRedirected) {
-    $environment.CLAUDE_CODE_OAUTH_TOKEN = (Read-Host -MaskInput 'Claude token, from `claude setup-token` (Enter to skip)').Trim()
+$claude = $values.Agents.claude
+if ($claude) {
+    $claude.Command = Find-Program 'claude.exe' 'Install Claude Code with its own installer, not with npm: irm https://claude.ai/install.ps1 | iex' @((Join-Path $HOME '.local' 'bin'))
+    if (-not $claude.Environment) { $claude.Environment = [ordered]@{} }
+    $claude.Environment.CLAUDE_CODE_GIT_BASH_PATH = $bash
+    if (-not $claude.Environment.CLAUDE_CODE_OAUTH_TOKEN -and -not $claude.Environment.ANTHROPIC_API_KEY -and -not [Console]::IsInputRedirected) {
+        $claude.Environment.CLAUDE_CODE_OAUTH_TOKEN = (Read-Host -MaskInput 'Claude token, from `claude setup-token` (Enter to skip)').Trim()
+    }
 }
 
 $values | ConvertTo-Json -Depth 10 | Set-Content -Path $settings -Encoding utf8NoBOM
@@ -363,9 +401,13 @@ if ($values.Worker.Repositories.Count -eq 0) {
     Write-Host 'It serves no repositories yet, so it gets no tasks: run again with -Repositories.'
 }
 
-if (-not $environment.CLAUDE_CODE_OAUTH_TOKEN -and -not $environment.ANTHROPIC_API_KEY) {
-    Write-Host 'The agent cannot sign in to Claude yet, so the master gives the worker no tasks: run again in a'
-    Write-Host 'terminal to enter a token, or put it into CLAUDE_CODE_OAUTH_TOKEN there.'
+if ($values.Agents.Count -eq 0) {
+    Write-Host 'It has no agents, so it gets no tasks: run again with -Agents.'
+}
+
+if ($claude -and -not $claude.Environment.CLAUDE_CODE_OAUTH_TOKEN -and -not $claude.Environment.ANTHROPIC_API_KEY) {
+    Write-Host 'Claude Code cannot sign in yet, so the master gives it no tasks: run again in a terminal to enter a'
+    Write-Host 'token, or put it into CLAUDE_CODE_OAUTH_TOKEN there.'
 }
 
 Write-Host 'Its public SSH key, for the forge account it pushes as:'

@@ -1,11 +1,13 @@
 using AgentSwarm.Contracts;
 using AgentSwarm.Messaging;
 using AgentSwarm.Worker.Agents;
+using AgentSwarm.Worker.Agents.Claude;
 using AgentSwarm.Worker.Agents.Hc;
 using AgentSwarm.Worker.Execution;
 using AgentSwarm.Worker.Hooks;
 using AgentSwarm.Worker.Workspaces;
 using Microsoft.Extensions.Logging.EventLog;
+using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Worker;
 
@@ -27,7 +29,6 @@ public static class WorkerApp
 
         var section = builder.Configuration.GetSection(WorkerOptions.Section);
         builder.Services.Configure<WorkerOptions>(section);
-        builder.Services.Configure<AgentOptions>(agent => agent.Bind(builder.Configuration));
         builder.Services.Configure<HcOptions>(builder.Configuration.GetSection(HcOptions.Section));
         var options = section.Get<WorkerOptions>() ?? new WorkerOptions();
         if (!Subjects.IsValidToken(options.Id))
@@ -38,19 +39,31 @@ public static class WorkerApp
         builder.Services.AddSwarmMessaging(options.Id, options.DatabasePath, options.NatsUrl, WorkerSchema.Migrations);
         builder.Services.AddSingleton<GitWorkspaceManager>();
         builder.Services.AddSingleton<RepositoryHooks>();
-        AddAgentRuntime(builder, options);
+        AddAgents(builder, options);
         builder.Services.AddSingleton<WorkerCommandApplier>();
         builder.Services.AddHostedService<WorkerMessagingService>();
         builder.Services.AddHostedService<TaskExecutor>();
         return builder.Build();
     }
 
-    private static void AddAgentRuntime(HostApplicationBuilder builder, WorkerOptions options)
+    private static void AddAgents(HostApplicationBuilder builder, WorkerOptions options)
     {
-        // A folder of the worker's own: what the sessions need written there is no business of the account's own Claude Code.
-        var claudeFolder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.DatabasePath))!, "claude");
-        builder.Services.PostConfigure<AgentOptions>(a => a.Environment.TryAdd(ClaudeFolder.Variable, claudeFolder));
+        var agents = new AgentsOptions();
+        agents.Bind(builder.Configuration);
+        if (agents.ByName.Keys.FirstOrDefault(name => name != ClaudeAgent.AgentName) is { } unknown)
+        {
+            throw new InvalidOperationException($"This worker does not know the agent '{unknown}' of its settings; it knows {ClaudeAgent.AgentName}.");
+        }
+
+        if (agents.ByName.TryGetValue(ClaudeAgent.AgentName, out var claude))
+        {
+            // A folder of the worker's own: what the sessions need written there is no business of the account's own Claude Code.
+            claude.Environment.TryAdd(ClaudeFolder.Variable, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.DatabasePath))!, "claude"));
+        }
+
+        builder.Services.AddSingleton(Options.Create(agents));
         builder.Services.AddSingleton<HcClient>();
+        builder.Services.AddSingleton<ITerminalAgent, ClaudeAgent>();
         builder.Services.AddSingleton<IAgentRuntime, HcAgentRuntime>();
     }
 }

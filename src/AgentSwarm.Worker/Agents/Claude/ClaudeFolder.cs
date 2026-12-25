@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace AgentSwarm.Worker.Agents.Hc;
+namespace AgentSwarm.Worker.Agents.Claude;
 
 /// <summary>
 /// Claude Code's own folder for the worker's sessions (<c>CLAUDE_CONFIG_DIR</c>). A session in a terminal opens with

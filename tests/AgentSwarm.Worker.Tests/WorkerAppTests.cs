@@ -18,4 +18,12 @@ public sealed class WorkerAppTests
         var rule = rules.Last(r => r.ProviderName == "Microsoft.Extensions.Logging.EventLog.EventLogLoggerProvider" && r.CategoryName is null);
         Assert.Equal(LogLevel.None, rule.LogLevel);
     }
+
+    [Fact]
+    public void Agent_the_worker_does_not_know_keeps_it_from_starting()
+    {
+        var error = Assert.Throws<InvalidOperationException>(() => WorkerApp.Build(["--Agents:clade:Model=opus"]));
+
+        Assert.Contains("'clade'", error.Message, StringComparison.Ordinal);
+    }
 }

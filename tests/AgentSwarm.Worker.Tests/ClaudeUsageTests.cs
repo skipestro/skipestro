@@ -1,16 +1,16 @@
 using System.Globalization;
-using AgentSwarm.Worker.Agents.Hc;
+using AgentSwarm.Worker.Agents.Claude;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace AgentSwarm.Worker.Tests;
 
-public sealed class SessionUsageTests : IDisposable
+public sealed class ClaudeUsageTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("agentswarm-usage-").FullName;
     private readonly string _transcript;
-    private readonly SessionUsage _usage = new(NullLogger.Instance);
+    private readonly ClaudeUsage _usage = new(NullLogger.Instance);
 
-    public SessionUsageTests() => _transcript = Path.Combine(_root, "s-1.jsonl");
+    public ClaudeUsageTests() => _transcript = Path.Combine(_root, "s-1.jsonl");
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
 

@@ -1,6 +1,6 @@
 using AgentSwarm.Contracts;
 
-namespace AgentSwarm.Worker.Agents;
+namespace AgentSwarm.Worker.Agents.Claude;
 
 /// <summary>
 /// How the agent will sign in to Claude, worked out from what its session starts with: the variables of
@@ -8,7 +8,7 @@ namespace AgentSwarm.Worker.Agents;
 /// <c>claude</c> keeps after a sign-in of the account the worker runs as. Only the presence of
 /// credentials is checked, not whether Claude accepts them.
 /// </summary>
-internal static class AgentCredentials
+internal static class ClaudeCredentials
 {
     public const string ApiKeyVariable = "ANTHROPIC_API_KEY";
     public const string TokenVariable = "CLAUDE_CODE_OAUTH_TOKEN";

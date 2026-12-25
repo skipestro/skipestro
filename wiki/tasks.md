@@ -21,8 +21,8 @@ so that a draft reserves no branch name and its branch is named after the final 
 
 `Scheduler` (on a timer) picks a registered, online worker that serves every one of those repositories, runs no
 other task and reported a way to sign in to Claude (`RegisterRequest.AgentAuth`, worked out by the worker's
-`AgentCredentials`), sets `Assigned` and enqueues `AssignTask` in one transaction. `AssignTask` carries the
-workspace layout appended to the prompt, and per repository its branch, or why it has none, and the forge user the
+`ClaudeCredentials`), sets `Assigned` and enqueues `AssignTask` in one transaction. `AssignTask` carries the
+workspace layout appended to the prompt, and per repository its branch and the forge user the
 master acts as (`IForge.GetCommitAuthorAsync`) as the author of the agent's commits.
 
 An assignment never expires: a task stays with its worker until it ends or a person takes it away, so a worker that

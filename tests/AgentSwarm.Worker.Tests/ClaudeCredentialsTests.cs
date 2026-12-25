@@ -1,14 +1,15 @@
 using AgentSwarm.Contracts;
 using AgentSwarm.Worker.Agents;
+using AgentSwarm.Worker.Agents.Claude;
 
 namespace AgentSwarm.Worker.Tests;
 
-public sealed class AgentCredentialsTests : IDisposable
+public sealed class ClaudeCredentialsTests : IDisposable
 {
     private readonly string _profile = Path.Combine(Path.GetTempPath(), "agentswarm-tests", Guid.NewGuid().ToString("N"));
     private readonly Dictionary<string, string?> _environment = [];
 
-    public AgentCredentialsTests() => Directory.CreateDirectory(_profile);
+    public ClaudeCredentialsTests() => Directory.CreateDirectory(_profile);
 
     public void Dispose() => Directory.Delete(_profile, recursive: true);
 
@@ -18,7 +19,7 @@ public sealed class AgentCredentialsTests : IDisposable
         var agent = Agent(("ANTHROPIC_API_KEY", "sk-ant-x"), ("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-y"));
 
         Assert.Equal(AgentAuth.ApiKey, Detect(agent));
-        Assert.True(AgentCredentials.HasKeyAndToken(agent, Lookup));
+        Assert.True(ClaudeCredentials.HasKeyAndToken(agent, Lookup));
     }
 
     [Fact]
@@ -27,7 +28,7 @@ public sealed class AgentCredentialsTests : IDisposable
         _environment["CLAUDE_CODE_OAUTH_TOKEN"] = "sk-ant-oat-y";
 
         Assert.Equal(AgentAuth.SubscriptionToken, Detect(Agent()));
-        Assert.False(AgentCredentials.HasKeyAndToken(Agent(), Lookup));
+        Assert.False(ClaudeCredentials.HasKeyAndToken(Agent(), Lookup));
     }
 
     [Fact]
@@ -50,7 +51,7 @@ public sealed class AgentCredentialsTests : IDisposable
         Assert.Equal(AgentAuth.None, Detect(Agent(("CLAUDE_CONFIG_DIR", Path.Combine(_profile, "elsewhere")))));
     }
 
-    private AgentAuth Detect(AgentOptions agent) => AgentCredentials.Detect(agent, Lookup, _profile);
+    private AgentAuth Detect(AgentOptions agent) => ClaudeCredentials.Detect(agent, Lookup, _profile);
 
     private string? Lookup(string name) => _environment.GetValueOrDefault(name);
 

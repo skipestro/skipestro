@@ -4,6 +4,7 @@ using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Nats;
 using AgentSwarm.Messaging.Sqlite;
 using AgentSwarm.Worker.Agents;
+using AgentSwarm.Worker.Agents.Claude;
 using AgentSwarm.Worker.Execution;
 using Dapper;
 using Microsoft.Extensions.Options;
@@ -24,7 +25,7 @@ public sealed class WorkerMessagingService(
     InboxProcessor inboxProcessor,
     WorkerCommandApplier commandApplier,
     IOptions<WorkerOptions> options,
-    IOptions<AgentOptions> agent,
+    IOptions<AgentsOptions> agents,
     TimeProvider timeProvider,
     ILogger<WorkerMessagingService> logger) : BackgroundService
 {
@@ -124,20 +125,26 @@ public sealed class WorkerMessagingService(
 
     private AgentAuth DetectAuth()
     {
-        var auth = AgentCredentials.Detect(agent.Value, Environment.GetEnvironmentVariable, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        if (!agents.Value.ByName.TryGetValue(ClaudeAgent.AgentName, out var claude))
+        {
+            logger.LogWarning("No agent is set up: add {Agent} to the section Agents and restart the worker. The master gives it no tasks until then.", ClaudeAgent.AgentName);
+            return AgentAuth.None;
+        }
+
+        var auth = ClaudeCredentials.Detect(claude, Environment.GetEnvironmentVariable, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         if (auth == AgentAuth.None)
         {
             logger.LogWarning(
-                "No Claude credentials: set {ApiKey} or {Token} in Agent:Environment and restart the worker. The master gives it no tasks until then.",
-                AgentCredentials.ApiKeyVariable,
-                AgentCredentials.TokenVariable);
+                "No Claude credentials: set {ApiKey} or {Token} in Agents:claude:Environment and restart the worker. The master gives it no tasks until then.",
+                ClaudeCredentials.ApiKeyVariable,
+                ClaudeCredentials.TokenVariable);
         }
-        else if (AgentCredentials.HasKeyAndToken(agent.Value, Environment.GetEnvironmentVariable))
+        else if (ClaudeCredentials.HasKeyAndToken(claude, Environment.GetEnvironmentVariable))
         {
             logger.LogWarning(
                 "Both {ApiKey} and {Token} are set; the agent signs in with the API key. Remove the one not meant.",
-                AgentCredentials.ApiKeyVariable,
-                AgentCredentials.TokenVariable);
+                ClaudeCredentials.ApiKeyVariable,
+                ClaudeCredentials.TokenVariable);
         }
 
         return auth;

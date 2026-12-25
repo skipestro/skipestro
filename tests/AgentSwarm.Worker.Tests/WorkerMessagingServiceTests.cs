@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using AgentSwarm.Contracts;
 using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Tests;
+using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Execution;
 using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -84,7 +85,7 @@ public sealed class WorkerMessagingServiceTests : IAsyncLifetime
             new InboxProcessor(db.Database, new Inbox(TimeProvider.System), outbox),
             applier,
             options,
-            Options.Create(new AgentOptions()),
+            Options.Create(new AgentsOptions()),
             TimeProvider.System,
             NullLogger<WorkerMessagingService>.Instance);
     }

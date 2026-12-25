@@ -6,15 +6,15 @@ using Microsoft.Extensions.Options;
 namespace AgentSwarm.Worker.Agents.Hc;
 
 /// <summary>
-/// Runs a session as Claude Code in a herdr terminal, where a person can watch it, answer it and take over. Every
+/// Runs an agent's session in a herdr terminal, where a person can watch it, answer it and take over. Every
 /// turn gets a terminal of its own, closed when the turn ends: the next one resumes the session in a new one. What
 /// happens comes from the session's hooks (<see cref="HookEvents"/>), not from the status herdr-core shows,
-/// which Claude Code does not always report.
+/// which an agent does not always report.
 /// </summary>
 internal sealed class HcAgentRuntime(
     HcClient hc,
     IOptions<HcOptions> options,
-    IOptions<AgentOptions> agentOptions,
+    ITerminalAgent agent,
     IOptions<WorkerOptions> workerOptions,
     ILogger<HcAgentRuntime> logger) : IAgentRuntime
 {
@@ -23,18 +23,14 @@ internal sealed class HcAgentRuntime(
     // Read by the panel in herdr/mods/projects, which names the tab after it.
     internal const string TaskLabel = "agentswarm.task";
 
-    private const string QuestionTool = "AskUserQuestion";
-
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan TerminalCheckInterval = TimeSpan.FromSeconds(2);
 
-    // Given to Claude Code to write a turn's last response to the transcript, which may come after the turn's last hook.
+    // Given to the agent to write a turn's last response to the transcript, which may come after the turn's last hook.
     private static readonly TimeSpan TranscriptDelay = TimeSpan.FromMilliseconds(500);
 
     // Windows takes command lines of up to 32767 characters.
     private const int LongestPromptArgument = 20_000;
-
-    private readonly SessionUsage _usage = new(logger);
 
     // Of the one session that runs, as its hooks name it.
     private string? _transcript;
@@ -69,7 +65,7 @@ internal sealed class HcAgentRuntime(
                 if (agentEvent.IsFinal && _transcript is not null)
                 {
                     await Task.Delay(TranscriptDelay, CancellationToken.None);
-                    foreach (var usage in _usage.Read(_transcript))
+                    foreach (var usage in agent.ReadUsage(_transcript))
                     {
                         yield return usage;
                     }
@@ -86,51 +82,16 @@ internal sealed class HcAgentRuntime(
 
     private async Task<string> StartAsync(AgentRunRequest request, string folder, CancellationToken cancellationToken)
     {
-        var agent = agentOptions.Value;
-        var apiKey = agent.Environment.GetValueOrDefault(AgentCredentials.ApiKeyVariable);
-        await ClaudeFolder.PrepareAsync(agent.Environment[ClaudeFolder.Variable], request.WorkingDirectory, apiKey, cancellationToken);
-
-        var settingsFile = Path.Combine(folder, "settings.json");
-        var events = Directory.CreateDirectory(Path.Combine(folder, "events")).FullName;
-        await File.WriteAllTextAsync(settingsFile, HookEvents.Settings(events), cancellationToken);
-
-        var prompt = request.Prompt;
-        List<string> command = [options.Value.Claude, "--setting-sources", "project", "--settings", settingsFile, "--append-system-prompt", AgentRules.Text];
-        if (agent.AllowedTools.Count > 0)
+        var folders = new TurnFolders(folder, Directory.CreateDirectory(Path.Combine(folder, "events")).FullName);
+        if (request.Prompt.Length > LongestPromptArgument)
         {
-            command.AddRange(["--allowedTools", string.Join(',', agent.AllowedTools)]);
+            folders = folders with { Prompt = Directory.CreateDirectory(Path.Combine(folder, "prompt")).FullName };
+            var promptFile = Path.Combine(folders.Prompt, "message.md");
+            await File.WriteAllTextAsync(promptFile, request.Prompt, cancellationToken);
+            request = request with { Prompt = $"This message was too long to pass directly. Read all of it from `{promptFile}` and act on it as if it stood here." };
         }
 
-        if (!string.IsNullOrWhiteSpace(agent.PermissionMode))
-        {
-            command.AddRange(["--permission-mode", agent.PermissionMode]);
-        }
-
-        if ((request.Model ?? agent.Model) is { Length: > 0 } model)
-        {
-            command.AddRange(["--model", model]);
-        }
-
-        if (!string.IsNullOrWhiteSpace(request.Title))
-        {
-            command.AddRange(["--name", request.Title]);
-        }
-
-        if (request.ResumeSessionId is not null)
-        {
-            command.AddRange(["--resume", request.ResumeSessionId]);
-        }
-
-        if (prompt.Length > LongestPromptArgument)
-        {
-            var promptFolder = Directory.CreateDirectory(Path.Combine(folder, "prompt")).FullName;
-            var promptFile = Path.Combine(promptFolder, "message.md");
-            await File.WriteAllTextAsync(promptFile, prompt, cancellationToken);
-            command.AddRange(["--add-dir", promptFolder]);
-            prompt = $"This message was too long to pass directly. Read all of it from `{promptFile}` and act on it as if it stood here.";
-        }
-
-        command.AddRange(["--", prompt]);
+        var command = await agent.PrepareAsync(request, folders, cancellationToken);
 
         // herdr shows a terminal in the space and tab its labels name, and makes those it does not have yet.
         var labels = new Dictionary<string, string>
@@ -144,7 +105,13 @@ internal sealed class HcAgentRuntime(
             labels[TaskLabel] = request.Title;
         }
 
-        return await hc.RunAsync(command, request.WorkingDirectory, agent.Environment, labels, cancellationToken);
+        var environment = new Dictionary<string, string>(options.Value.Environment);
+        foreach (var (name, value) in command.Environment)
+        {
+            environment[name] = value;
+        }
+
+        return await hc.RunAsync(command.Arguments, request.WorkingDirectory, environment, labels, cancellationToken);
     }
 
     /// <summary>Turns what the hooks report into events until the turn ends, or the terminal does.</summary>
@@ -162,7 +129,7 @@ internal sealed class HcAgentRuntime(
             string? ended = null;
             if (TimeProvider.System.GetElapsedTime(checkedAt) >= TerminalCheckInterval)
             {
-                foreach (var usage in _transcript is null ? [] : _usage.Read(_transcript))
+                foreach (var usage in _transcript is null ? [] : agent.ReadUsage(_transcript))
                 {
                     yield return usage;
                 }
@@ -205,7 +172,7 @@ internal sealed class HcAgentRuntime(
     }
 
     /// <summary>The events of one hook's input, given the session and the last tool known so far.</summary>
-    private static IEnumerable<AgentEvent> Translate(JsonNode input, string? sessionId, string? lastTool)
+    private IEnumerable<AgentEvent> Translate(JsonNode input, string? sessionId, string? lastTool)
     {
         var session = (string?)input["session_id"];
         var text = (string?)input["last_assistant_message"];
@@ -219,7 +186,7 @@ internal sealed class HcAgentRuntime(
             case "PreToolUse":
                 var tool = (string?)input["tool_name"];
                 yield return new AgentEvent(AgentEvent.ToolUse, Name: tool);
-                if (tool == QuestionTool)
+                if (tool == agent.QuestionTool)
                 {
                     yield return new AgentEvent(AgentEvent.AgentMessage, Text: TerminalWait.Question);
                 }
@@ -227,7 +194,7 @@ internal sealed class HcAgentRuntime(
                 break;
 
             // A question is followed by one too, though it needs no permission.
-            case "Notification" when (string?)input["notification_type"] == "permission_prompt" && lastTool != QuestionTool:
+            case "Notification" when (string?)input["notification_type"] == "permission_prompt" && lastTool != agent.QuestionTool:
                 yield return new AgentEvent(AgentEvent.AgentMessage, Text: TerminalWait.Permission + (string?)input["message"]);
                 break;
 

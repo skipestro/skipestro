@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using AgentSwarm.Worker.Agents;
+using AgentSwarm.Worker.Agents.Claude;
 using AgentSwarm.Worker.Agents.Hc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -62,6 +63,7 @@ public sealed class HcAgentRuntimeTests : IDisposable
         Assert.Equal("Read,Write", argv[argv.IndexOf("--allowedTools") + 1]);
         Assert.Equal(["--", "Fix the bug"], argv[^2..]);
         Assert.Equal(_workDir, (string?)run["cwd"]);
+        Assert.Equal(("tcp://docker", "success"), ((string?)run["env"]!["DOCKER_HOST"], (string?)run["env"]!["FAKE_HC_MODE"]));
         Assert.Equal("task-1", (string?)run["labels"]!["herdr.tab"]);
         Assert.Equal("agentswarm", (string?)run["labels"]!["herdr.space"]);
         Assert.Equal("w1", (string?)run["labels"]!["agentswarm.worker"]);
@@ -170,18 +172,26 @@ public sealed class HcAgentRuntimeTests : IDisposable
         Command = "dotnet",
         Arguments = [Path.Combine(AppContext.BaseDirectory, "AgentSwarm.FakeHc.dll"), _log],
         StartTimeout = TimeSpan.FromSeconds(3),
+        Environment = new() { ["DOCKER_HOST"] = "tcp://docker", ["FAKE_HC_MODE"] = "overridden" },
     };
 
     private HcAgentRuntime Runtime(HcClient hc, string mode) => new(
         hc,
         Options.Create(HcSettings()),
-        Options.Create(new AgentOptions
+        Claude(mode),
+        Options.Create(new WorkerOptions { Id = "w1" }),
+        NullLogger<HcAgentRuntime>.Instance);
+
+    private ClaudeAgent Claude(string mode)
+    {
+        var agents = new AgentsOptions();
+        agents.ByName[ClaudeAgent.AgentName] = new AgentOptions
         {
             AllowedTools = ["Read", "Write"],
             Environment = new() { ["FAKE_HC_MODE"] = mode, [ClaudeFolder.Variable] = Path.Combine(_root, "claude") },
-        }),
-        Options.Create(new WorkerOptions { Id = "w1" }),
-        NullLogger<HcAgentRuntime>.Instance);
+        };
+        return new ClaudeAgent(Options.Create(agents), NullLogger<ClaudeAgent>.Instance);
+    }
 
     private List<JsonNode> Requests() => File.ReadAllLines(_log).Select(l => JsonNode.Parse(l)!).ToList();
 

@@ -10,9 +10,9 @@ internal static class FakeHc
         ["Hc:Command"] = "dotnet",
         ["Hc:Arguments:0"] = Path.Combine(AppContext.BaseDirectory, "AgentSwarm.FakeHc.dll"),
         ["Hc:Arguments:1"] = Path.Combine(Directory.CreateDirectory(folder).FullName, "hc.log"),
-        ["Agent:Environment:FAKE_HC_MODE"] = mode,
+        ["Agents:claude:Environment:FAKE_HC_MODE"] = mode,
 
         // The fake needs no credentials, but a worker without any is given no tasks.
-        ["Agent:Environment:ANTHROPIC_API_KEY"] = "fake-key",
+        ["Agents:claude:Environment:ANTHROPIC_API_KEY"] = "fake-key",
     };
 }

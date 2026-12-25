@@ -20,7 +20,8 @@ Each node has its own SQLite file with embedded migrations: `MessagingSchema` (v
 ## Configuration binding
 
 Configuration binding appends to pre-filled collections, so option classes start lists and dictionaries empty and
-defaults live in `appsettings.json`. The agent's
-allowed tools are the exception (`AgentOptions.Bind`): files are merged list item by list item, so a node that allows fewer
-tools than the default would keep the rest of them. Where a node's configuration comes from is in
+defaults live in `appsettings.json`. An agent's
+allowed tools are the exception, with defaults in its code: files are merged list item by list item, so a node that allows fewer
+tools than the default would keep the rest of them. So are the agents themselves (`Agents`): one named in
+`appsettings.json` could not be taken out by a node's own settings. Where a node's configuration comes from is in
 [deployment.md](deployment.md).

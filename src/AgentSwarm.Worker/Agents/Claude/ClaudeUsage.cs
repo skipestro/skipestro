@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace AgentSwarm.Worker.Agents.Hc;
+namespace AgentSwarm.Worker.Agents.Claude;
 
 /// <summary>
 /// Reads the tokens of a session's model responses from the transcript Claude Code keeps of it, and from those of
@@ -8,7 +8,7 @@ namespace AgentSwarm.Worker.Agents.Hc;
 /// session; a worker started anew reads a session from its beginning, which does no harm, since the master counts a
 /// response once. The transcript's format is not documented: what cannot be read is left out, never an error.
 /// </summary>
-internal sealed class SessionUsage(ILogger logger)
+internal sealed class ClaudeUsage(ILogger logger)
 {
     private readonly Dictionary<string, long> _read = new(StringComparer.OrdinalIgnoreCase);
 

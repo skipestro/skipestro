@@ -1,8 +1,8 @@
 namespace AgentSwarm.Worker.Agents;
 
 /// <summary>
-/// What every session is told on top of Claude Code's own system prompt: how AgentSwarm runs it. The
-/// repository's own instructions (its CLAUDE.md) come with the project settings the session loads.
+/// What every session is told on top of its agent's own system prompt: how AgentSwarm runs it. The
+/// repository's own instructions (such as its CLAUDE.md) the agent reads by itself.
 /// </summary>
 public static class AgentRules
 {

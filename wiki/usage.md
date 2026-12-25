@@ -4,7 +4,7 @@ title: Token Usage and Cost
 
 ## Read from the transcript
 
-A session in a terminal streams nothing, so `SessionUsage` reads the tokens from the transcript Claude Code writes (its
+A session in a terminal streams nothing, so `ClaudeUsage` reads the tokens from the transcript Claude Code writes (its
 hooks name the file) and from the subagents' in `<session id>/subagents/`. Its lines carry a response's final counts.
 The format is not documented: a transcript that cannot be read costs the task its token
 counts, never the run. A worker started anew sends a resumed session's responses again, which the master counts once.
