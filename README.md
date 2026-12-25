@@ -1,12 +1,12 @@
 # AgentSwarm
 
-A master node schedules coding tasks onto worker nodes; each worker runs a Claude Agent SDK session for the task
-in a git worktree and reports its progress, result and cost back over NATS JetStream.
-What it does today: a master and workers on one machine, tasks from Forgejo issues or entered by hand, single
-repositories and workspaces of several, pull requests followed through review to the merge, questions from the agent
-answered by a person, a web UI that follows the tasks and starts failed ones again, and scripts that install both
-nodes as Windows services, with repositories provisioning workers through hooks. How it works and why is in
-[wiki/](wiki/INDEX.md); work still to do is in the issues, ideas not yet decided on the
+A master node schedules coding tasks onto worker nodes; each worker runs a Claude Agent SDK session for the task in a
+git worktree and reports its progress, result and cost back over NATS JetStream. What it does today: a master and
+workers on one machine, tasks from Forgejo issues or entered by hand, single repositories and workspaces of several,
+pull requests followed through review to the merge, questions from the agent answered by a person, a web UI that follows
+the tasks and starts failed ones again, and scripts that install the master as a Windows service and workers for a user
+of theirs, with repositories provisioning workers through hooks. How it works and why is in [wiki/](wiki/INDEX.md); work
+still to do is in the issues, ideas not yet decided on the
 [Roadmap](http://localhost:3300/Its-my-diy/AgentSwarm/wiki/Roadmap) wiki page.
 
 ## Layout
@@ -20,7 +20,7 @@ nodes as Windows services, with repositories provisioning workers through hooks.
 | `sidecar/` | Python sidecar that runs one Agent SDK session, speaking JSON lines over stdio |
 | `tests/` | .NET tests, including a full-cycle test with a fake sidecar |
 | `compose.yaml` | Local NATS server with JetStream |
-| `deploy/` | Scripts that build the nodes and install them as Windows services |
+| `deploy/` | Scripts that build the nodes and install them on Windows |
 
 ## Prerequisites
 
@@ -255,16 +255,16 @@ What a session may do (allowed tools, permission mode, model, environment variab
 settings; files that still have these under `Sidecar` keep working. A session may take 500 turns and cost $100 (`Sidecar:MaxTurns`, `Sidecar:MaxBudgetUsd`, to be set
 in the worker's settings file to change them): ceilings against a session that runs away, not a budget for a task. The agent runs without anyone to approve a request, so whatever is not allowed there is refused:
 by default it may edit files and run any command in Bash or PowerShell, which it needs to commit, build and test.
-What keeps it in bounds is the account it runs as, without administrator rights on an installed worker.
+What keeps it in bounds is the account it runs as, which should have no administrator rights.
 
 ### Sessions in herdr terminals
 
-With `Agent:Runtime` set to `Hc` in the worker's settings, sessions run as Claude Code in terminals of
-[herdr](https://herdr.dev), in the space "Agent tasks" with a tab per task (names the [panel](#projects-panel-in-herdr) below gives them): watch them there, answer the agent's questions and
+With `Agent:Runtime` set to `Hc` in the worker's settings, as [its installer](#installing-a-worker-on-windows) sets it,
+sessions run as Claude Code in terminals of [herdr](https://herdr.dev), in the space "Agent tasks" with a tab per task
+(names the [panel](#projects-panel-in-herdr) below gives them): watch them there, answer the agent's questions and
 permission requests, or take over. The machine needs `hc` and `claude` on its PATH, and the worker has to run as the user
-whose Herdr is to show the terminals, so the installed service, with its account of its own, is no use for this: install
-[a worker in herdr](#a-worker-in-herdr) instead.
-The agent then has that user's access to files. What this mode lacks is in [wiki/hc-runtime.md](wiki/hc-runtime.md).
+whose Herdr is to show the terminals. The agent then has that user's access to files. What this mode lacks is in
+[wiki/hc-runtime.md](wiki/hc-runtime.md).
 
 ### Projects panel in Herdr
 
@@ -296,8 +296,8 @@ with `AGENTSWARM_REPOSITORY` and `AGENTSWARM_TASK_ID` set.
 - The hook is read from the base branch, never from the task branch, so only what was merged runs on the machine.
 - It runs when the worker first meets it and again whenever it changes; write it so that running it twice does no
   harm.
-- It runs under the worker's own account, without administrator rights, one hook at a time. An installed worker is a
-  service, where winget does not work: install into user folders, through installers that support it
+- It runs under the worker's own account, which should have no administrator rights, one hook at a time.
+  winget may not work for that account: install into user folders, through installers that support it
   (`dotnet-install.ps1`, `uv`, `npm`) or from direct downloads. Folders the hook adds to the user's or the machine's
   PATH reach the agent without a restart.
 - If it exits with an error or runs longer than `Worker:HookTimeout` (5 minutes), the task fails before its session
@@ -360,65 +360,16 @@ readable only by the service and administrators, since they hold the forge token
 Running the installer again upgrades the programs and keeps the data and the settings. `-Uninstall` removes the
 services and the programs, `-Uninstall -RemoveData` the data and the settings too; the NATS winget package stays.
 Both services listen on localhost only; a worker on another machine reaches them through an SSH tunnel
-([A worker in herdr](#a-worker-in-herdr)). NATS logs to
+([Installing a worker on Windows](#installing-a-worker-on-windows)). NATS logs to
 `C:\ProgramData\AgentSwarm\NATS\nats.log`, the master to the Application event log (warnings and errors).
 
 ## Installing a worker on Windows
 
-A worker installs as the Windows service `AgentSwarm-Worker` on the master's machine, from the same build. In
-PowerShell 7 as administrator, with the master installed and running:
-
-```powershell
-pwsh deploy/publish.ps1                                          # if not built yet; builds the sidecar's sources too
-pwsh deploy/install-worker.ps1 -AnthropicApiKey "<Claude API key>"
-# or, to work on a Claude subscription: make a token with `claude setup-token`, valid for a year, and
-pwsh deploy/install-worker.ps1 -ClaudeOAuthToken "<subscription token>"
-```
-
-The installer:
-
-1. Installs through winget what is missing from the machine's PATH: Git for Windows (the agent needs its Git Bash)
-   and PowerShell 7 for the repository hooks, and uv, which only the installer uses.
-2. Copies the worker to `C:\Program Files\AgentSwarm\Worker`, and the sidecar to `...\Sidecar` with a Python and an
-   environment of its own, prepared by uv from the sidecar's lock file.
-3. Creates the machine's SSH key in `C:\ProgramData\AgentSwarm\Worker\ssh` and prints its public half.
-4. Writes the settings to `C:\ProgramData\AgentSwarm\Worker\appsettings.json`: the worker's id (the computer's
-   name, or `-WorkerId`), the paths, the key, the sidecar and the API key or subscription token.
-5. Starts the service and waits until the worker shows up in the master's `GET /workers`.
-
-The service runs as the virtual account `NT SERVICE\AgentSwarm-Worker`, without administrator rights; the agent and
-the hooks run commands as that account, with its profile in `C:\Windows\ServiceProfiles\AgentSwarm-Worker`. Only the
-service and administrators can read the settings and the key.
-
-Then:
-
-- Add the public key to the forge account the worker pushes as, a machine user with write access to the
-  repositories.
-- List the catalog repositories the worker serves under `Worker:Repositories` in its settings, each as `{}` to use the
-  machine's key, and restart it with `Restart-Service AgentSwarm-Worker`.
-
-Running the installer again upgrades the programs and keeps the data, the key and the settings; `-AnthropicApiKey` or
-`-ClaudeOAuthToken` replaces whichever of the two the settings held. `-Uninstall` removes the service and the programs; `-Uninstall -RemoveData`
-removes the data, the key and the settings too. The working copies, the cached clones and the hooks' logs are under
-`C:\ProgramData\AgentSwarm\Worker\workspaces`; the worker logs to the Application event log.
-
-A variable the worker and everything it runs (the hooks, the agent's commands) should see goes into the service's own
-environment, once: running the installer again keeps it. For example, with Docker Desktop, whose pipe only its own
-user may open, expose its daemon on `tcp://localhost:2375` in its settings and point the worker there:
-
-```powershell
-$key = 'HKLM:\SYSTEM\CurrentControlSet\Services\AgentSwarm-Worker'
-Set-ItemProperty $key Environment (@((Get-ItemProperty $key).Environment) + 'DOCKER_HOST=tcp://localhost:2375') -Type MultiString
-Restart-Service AgentSwarm-Worker
-```
-
-## A worker in herdr
-
 A worker that runs its sessions in herdr terminals belongs to the user whose herdr shows them. It installs without
-administrator rights or a service, on this machine or over SSH on another one, and is started and closed by hand. On
-the worker's machine that user needs Git for Windows, PowerShell 7, herdr-core and Claude Code as `claude.exe` (its own
-installer, not npm's); [Preparing a machine](#preparing-a-machine) installs the first two. For another Windows machine,
-reachable by SSH with a key and added with `hc machine add`:
+administrator rights, on this machine or over SSH on another one, and is started and closed by hand. On the worker's
+machine that user needs Git for Windows, PowerShell 7, herdr-core and Claude Code as `claude.exe` (its own installer,
+not npm's); [Preparing a machine](#preparing-a-machine) installs the first two. For another Windows machine, reachable
+by SSH with a key and added with `hc machine add`:
 
 ```powershell
 pwsh deploy/publish.ps1                                                                       # if not built yet

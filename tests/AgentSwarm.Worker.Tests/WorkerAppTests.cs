@@ -7,7 +7,7 @@ namespace AgentSwarm.Worker.Tests;
 public sealed class WorkerAppTests
 {
     [Fact]
-    public void Started_by_hand_it_writes_nothing_to_the_windows_event_log()
+    public void It_writes_nothing_to_the_windows_event_log()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows has an event log.");
         using var host = WorkerApp.Build([]);

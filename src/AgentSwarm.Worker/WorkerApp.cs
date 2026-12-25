@@ -5,7 +5,6 @@ using AgentSwarm.Worker.Agents.Hc;
 using AgentSwarm.Worker.Execution;
 using AgentSwarm.Worker.Hooks;
 using AgentSwarm.Worker.Workspaces;
-using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Logging.EventLog;
 
 namespace AgentSwarm.Worker;
@@ -13,22 +12,13 @@ namespace AgentSwarm.Worker;
 /// <summary>Builds the worker's host.</summary>
 public static class WorkerApp
 {
-    /// <summary>Name of the worker's Windows service.</summary>
-    public const string ServiceName = "AgentSwarm-Worker";
-
     public static IHost Build(string[] args, Action<HostApplicationBuilder>? configure = null)
     {
-        // A Windows service starts in the system folder, so as one the worker looks for its files next to itself.
-        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
-        {
-            Args = args,
-            ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null,
-        });
-        builder.Services.AddWindowsService(service => service.ServiceName = ServiceName);
-        if (OperatingSystem.IsWindows() && !WindowsServiceHelpers.IsWindowsService())
+        var builder = Host.CreateApplicationBuilder(args);
+        if (OperatingSystem.IsWindows())
         {
             // The host logs there by default, and a user without the right to write to it gets an exception from
-            // every warning. Started by hand, the worker logs to its terminal.
+            // every warning. The worker logs to its terminal.
             builder.Logging.AddFilter<EventLogLoggerProvider>(null, LogLevel.None);
         }
 

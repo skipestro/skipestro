@@ -1,4 +1,4 @@
-# Helpers shared by the node installers; dot-sourced, not run on its own.
+# Helpers of the master's installer; dot-sourced, not run on its own.
 
 function Remove-NodeService([string]$Name) {
     $service = Get-Service -Name $Name -ErrorAction SilentlyContinue
@@ -70,17 +70,6 @@ function Protect-Secret([string]$Path, [string]$Service) {
     else {
         Invoke-Icacls $Path /inheritance:r /grant:r "NT SERVICE\${Service}:R" '*S-1-5-18:F' '*S-1-5-32-544:F'
     }
-}
-
-# A program on the machine's PATH: what a service sees, unlike the PATH of the administrator running this.
-function Find-MachineProgram([string]$FileName) {
-    foreach ($folder in ([Environment]::GetEnvironmentVariable('PATH', 'Machine') -split ';')) {
-        if ($folder -and (Test-Path (Join-Path $folder $FileName) -PathType Leaf)) {
-            return (Join-Path $folder $FileName)
-        }
-    }
-
-    return $null
 }
 
 # A program on this session's PATH or where winget puts portable programs, which a new install has not added yet.

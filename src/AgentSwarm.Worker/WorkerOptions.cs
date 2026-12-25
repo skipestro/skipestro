@@ -121,7 +121,7 @@ public sealed class SidecarOptions
 
     /// <summary>
     /// Executable that starts the sidecar: by default the one an installed sidecar puts on the PATH. A run from
-    /// the source tree goes through uv instead (appsettings.Development.json); the installer names the program.
+    /// the source tree goes through uv instead (appsettings.Development.json).
     /// </summary>
     public string Command { get; set; } = "agentswarm-sidecar";
 

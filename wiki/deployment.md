@@ -2,27 +2,26 @@
 title: Installed Nodes
 ---
 
-## Windows services
+## The master's service
 
-`MasterApp` and `WorkerApp` run as the Windows services `AgentSwarm-Master` and `AgentSwarm-Worker` when started as
-one (content root then = their own folder); the master serves `GET /health` and `GET /version`.
+`MasterApp` runs as the Windows service `AgentSwarm-Master` when started as one (content root then = its own folder);
+it serves `GET /health` and `GET /version`.
 
-Each service runs as its own virtual account (`NT SERVICE\<name>`): no password to keep, and the worker's has no
-administrator rights, since the agent runs commands as that account. Secrets (the master's forge tokens, the worker's
-Claude key or token) go into the settings file, which only the service and administrators can read, never into the
-service's environment, which every user can read. winget does not work inside a service, so a repository's hooks
-install through tools that do (`dotnet-install.ps1`, `uv`, `npm`) or from downloads. NATS and the master listen on
-localhost only until NATS has TLS and per-worker NKeys.
+The service runs as its own virtual account (`NT SERVICE\<name>`): no password to keep. The forge tokens go into the
+settings file, which only the service and administrators can read, never into the service's environment, which every
+user can read. NATS and the master listen on localhost only until NATS has TLS and per-worker NKeys.
 
-## A worker on another machine
+## A worker
 
-Such a worker reaches NATS and the forge through SSH ports the master's machine forwards (`deploy/connect-worker.ps1`),
-to the same ports of its own localhost: the forge addresses in the master's catalog then hold on both machines. NATS
-asks nobody who they are, so whoever uses that machine can act as the master or any worker while the tunnel is up.
+A worker (`deploy/install-herdr-worker.ps1`) is no service, since herdr shows only the terminals of its own account
+([hc-runtime.md](hc-runtime.md)). Give it an account of its own without administrator rights: the agent runs commands
+as that account and can read whatever it can. winget may not work for such an account, so a repository's hooks install
+through tools that do (`dotnet-install.ps1`, `uv`, `npm`) or from downloads.
 
-A worker with herdr sessions (`deploy/install-herdr-worker.ps1`) is no service, since herdr shows only the terminals of
-its own account ([hc-runtime.md](hc-runtime.md)). Give it an account of its own without administrator rights: the
-agent can read whatever that account can.
+A worker on another machine reaches NATS and the forge through SSH ports the master's machine forwards
+(`deploy/connect-worker.ps1`), to the same ports of its own localhost: the forge addresses in the master's catalog then
+hold on both machines. NATS asks nobody who they are, so whoever uses that machine can act as the master or any worker
+while the tunnel is up.
 
 ## Configuration
 
@@ -33,15 +32,14 @@ whose `appsettings.Development.json` starts the sidecar through `uv` from the so
 
 ## Versions
 
-`NodeVersion` (in Messaging) is the build's informational version, which a worker sends in
-`RegisterRequest.Version` and the master keeps in `workers.version`. `deploy/publish.ps1` builds both nodes and
-copies the sidecar's sources, stamped with the commit's version from GitVersion (`GitVersion.yml`: trunk-based, no
-tags, every commit on master raises it by its Conventional Commits type; the tool is pinned in
-`.config/dotnet-tools.json`); ordinary builds stay `1.0.0`.
+`NodeVersion` (in Messaging) is the build's informational version, which a worker sends in `RegisterRequest.Version` and
+the master keeps in `workers.version`. `deploy/publish.ps1` builds both nodes, stamped with the commit's version from
+GitVersion (`GitVersion.yml`: trunk-based, no tags, every commit on master raises it by its Conventional Commits type;
+the tool is pinned in `.config/dotnet-tools.json`); ordinary builds stay `1.0.0`.
 
 ## Install scripts
 
-`deploy/install-master.ps1` and `deploy/install-worker.ps1` (helpers in `deploy/NodeSetup.ps1`, dot-sourced) need
-administrator rights, so they are checked by hand on this machine, not by the tests. The worker's installer
-rebuilds the sidecar's package in its environment on every run (`--reinstall-package`): uv keeps a built copy of an
-unchanged version, new sources or not.
+`deploy/install-master.ps1` (helpers in `deploy/NodeSetup.ps1`, dot-sourced) and `deploy/install-prerequisites.ps1` need
+administrator rights, so they are checked by hand, not by the tests.
+
+No installer brings the [sidecar](sidecar.md): it runs from the source tree, for development and the tests.

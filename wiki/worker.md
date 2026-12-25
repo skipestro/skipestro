@@ -9,7 +9,7 @@ at a time, oldest first. Tasks left `Running` by a shutdown are reset to `Pendin
 executor round stops the worker.
 
 Before every task the worker adds the machine's and user's PATH, re-read from the registry, to its own
-(`SearchPath`), since a service keeps the environment it started with.
+(`SearchPath`), since it keeps the environment it started with.
 
 ## The working copy
 
@@ -69,7 +69,7 @@ A released working copy that cannot be removed yet (a process of the ended sessi
 
 ## Known security trade-offs
 
-Every task on a worker runs as its one service account, with `Worker:PermissionMode` `acceptEdits` and any command
+Every task on a worker runs as its one account, with `Worker:PermissionMode` `acceptEdits` and any command
 allowed, since nobody approves a request. So only the prompt keeps an agent out of other tasks' working copies and
 the repository caches, and the agent can read the worker's settings and with them its Claude credentials. Forge and
 tracker API tokens therefore stay on the master; a worker holds only its SSH key and its Claude credentials.

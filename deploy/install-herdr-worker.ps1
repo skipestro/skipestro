@@ -5,9 +5,8 @@
     administrator rights, on this machine or on another one over SSH.
 
 .DESCRIPTION
-    Unlike deploy/install-worker.ps1 it registers no service: the worker belongs to the user whose herdr shows its
-    terminals, and is started and closed by hand, best in a herdr terminal of its own (README.md, "A worker in
-    herdr"). The user needs Git for Windows, PowerShell 7, herdr-core (hc) and Claude Code as claude.exe.
+    The worker is no service: it belongs to the user whose herdr shows its terminals, and is started and closed by
+    hand, best in a herdr terminal of its own (README.md, "Installing a worker on Windows"). The user needs Git for Windows, PowerShell 7, herdr-core (hc) and Claude Code as claude.exe.
 
     With -Target it copies the build and itself to that machine and runs there as the user of the SSH connection,
     which has to work with a key. deploy/connect-worker.ps1 then gives that machine the way to NATS and the forge.

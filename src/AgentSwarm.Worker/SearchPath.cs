@@ -1,9 +1,8 @@
 namespace AgentSwarm.Worker;
 
 /// <summary>
-/// The worker's PATH, which it starts git, hooks and the sidecar from. A Windows service keeps the environment
-/// it was started with, which for a service is the machine's as it was at boot, so programs installed since
-/// (by the installer or by a repository hook) would stay out of sight; the machine's and the user's PATH are
+/// The worker's PATH, which it starts git, hooks and the sidecar from. It keeps the environment it was
+/// started with, so programs installed since (by an administrator or by a repository hook) would stay out of sight; the machine's and the user's PATH are
 /// therefore read again before every task and added to the worker's own.
 /// </summary>
 internal static class SearchPath
