@@ -7,7 +7,9 @@ namespace AgentSwarm.Master.Tasks;
 
 /// <summary>
 /// A task as a board shows it. <paramref name="Waiting"/> is set for one that goes nowhere without a person outside a
-/// review, and <paramref name="Note"/> says why, or why no worker can take a queued one.
+/// review, and <paramref name="Note"/> says why, or why no worker can take a queued one. <paramref name="Tokens"/> are
+/// those in and out together; the cost is null when no model it ran on has a price. <paramref name="TakenAt"/> is when
+/// the worker that has the task now was given it, or null while none works on it.
 /// </summary>
 public sealed record BoardCard(
     string Id,
@@ -17,8 +19,12 @@ public sealed record BoardCard(
     bool Waiting,
     string? Note,
     string? WorkerId,
+    string? Agent,
+    long? Tokens,
+    decimal? CostUsd,
     string? IssueUrl,
     IReadOnlyList<string> PullRequests,
+    DateTimeOffset? TakenAt,
     DateTimeOffset UpdatedAt);
 
 /// <summary>
@@ -37,9 +43,15 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
         await using var connection = await database.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<CardRow>(
             """
-            SELECT t.id AS Id, t.title AS Title, t.repository AS Repository, t.status AS Status, t.worker_id AS WorkerId,
+            SELECT t.id AS Id, t.title AS Title, t.repository AS Repository, t.status AS Status, t.worker_id AS WorkerId, t.agent AS Agent,
                    t.error AS Error, t.issue_url AS IssueUrl, t.updated_at AS UpdatedAt,
                    (SELECT GROUP_CONCAT(c.pr_url, ' ') FROM task_changes c WHERE c.task_id = t.id) AS PullRequests,
+                   (SELECT SUM(u.input_tokens + u.cache_creation_tokens + u.cache_read_tokens + u.output_tokens)
+                    FROM message_usage u WHERE u.task_id = t.id) AS Tokens,
+                   (SELECT SUM(u.cost_micro_usd) FROM message_usage u WHERE u.task_id = t.id) AS CostMicroUsd,
+                   CASE WHEN t.status IN @occupying
+                        THEN (SELECT e.occurred_at FROM task_events e
+                              WHERE e.task_id = t.id AND e.kind IN @takenUp ORDER BY e.id DESC LIMIT 1) END AS TakenAt,
                    CASE WHEN t.status = @running
                         THEN (SELECT e.summary FROM task_events e WHERE e.task_id = t.id ORDER BY e.id DESC LIMIT 1) END AS LastEvent
             FROM tasks t
@@ -50,6 +62,8 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
             new
             {
                 running = SwarmTaskStatus.Running,
+                occupying = SwarmTaskStatus.OccupyingWorker,
+                takenUp = TaskEvents.TakenUp,
                 failed = SwarmTaskStatus.Failed,
                 ended = new[] { SwarmTaskStatus.Done, SwarmTaskStatus.Cancelled },
                 since = (timeProvider.GetUtcNow() - TaskAttention.RecentFailures).ToString("O"),
@@ -66,8 +80,12 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
                 atTerminal || row.Status is SwarmTaskStatus.Stopped or SwarmTaskStatus.Failed,
                 atTerminal ? row.LastEvent : reasons.GetValueOrDefault(row.Id) ?? row.Error,
                 row.WorkerId,
+                row.Agent,
+                row.Tokens,
+                row.CostMicroUsd / 1_000_000m,
                 row.IssueUrl,
                 row.PullRequests?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [],
+                row.TakenAt is null ? null : DateTimeOffset.Parse(row.TakenAt, CultureInfo.InvariantCulture),
                 DateTimeOffset.Parse(row.UpdatedAt, CultureInfo.InvariantCulture));
         }).ToList();
     }
@@ -79,10 +97,14 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
         public string Repository { get; init; } = "";
         public string Status { get; init; } = "";
         public string? WorkerId { get; init; }
+        public string? Agent { get; init; }
+        public long? Tokens { get; init; }
+        public long? CostMicroUsd { get; init; }
         public string? Error { get; init; }
         public string? IssueUrl { get; init; }
         public string? PullRequests { get; init; }
         public string? LastEvent { get; init; }
+        public string? TakenAt { get; init; }
         public string UpdatedAt { get; init; } = "";
     }
 }

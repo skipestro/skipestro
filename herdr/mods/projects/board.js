@@ -38,11 +38,49 @@ export function workspaceFor(projects, repository) {
   return projects.flatMap((project) => project.workspaces).find((w) => w.repository === repository) ?? null;
 }
 
+/** The whole minutes since a time. */
+const minutesSince = (time, now) => Math.max(0, Math.floor((now - Date.parse(time)) / 60000));
+
 /** How long ago a time was, in one unit. */
 export function ago(time, now) {
-  const minutes = Math.max(0, Math.floor((now - Date.parse(time)) / 60000));
+  const minutes = minutesSince(time, now);
   if (minutes < 1) return "now";
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 60) return `${minutes}m ago`;
   const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
+}
+
+/** How long something has been going on. */
+export function lasting(since, now) {
+  const minutes = minutesSince(since, now);
+  if (minutes < 1) return "<1m";
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+/** A card's time: how long the run has been going on for a task at work, for others when they last changed. */
+export function timeOf(card, now) {
+  return card.takenAt && columnOf(card) === "working" ? lasting(card.takenAt, now) : ago(card.updatedAt, now);
+}
+
+/** Herdr has no icon for Qwen Code, so the mod brings one, a glyph of one color. */
+const ICONS = { claude: { path: "icons/claude.svg" }, qwen: { path: "mods/projects/qwen.svg", tint: true } };
+
+/** The icon of an agent by the name workers call it, or null for a task that has none yet. */
+export function iconOf(agent) {
+  return agent ? ICONS[agent] ?? { path: "icons/agent.svg", tint: true } : null;
+}
+
+/** A count in thousands or millions with one decimal at most: 950, 12.3k, 2M. */
+export function tokens(count) {
+  if (count < 1000) return String(count);
+  // From 999950 on, thousands would round to "1000k".
+  const [scaled, unit] = count < 999950 ? [count / 1000, "k"] : [count / 1000000, "M"];
+  return `${Number(scaled.toFixed(1))}${unit}`;
+}
+
+/** What a task spent: its tokens, and its cost if its model has a price. Empty before its first answer. */
+export function spent(card) {
+  if (!card.tokens) return [];
+  const cost = card.costUsd;
+  return cost == null ? [tokens(card.tokens)] : [tokens(card.tokens), cost > 0 && cost < 0.01 ? "<$0.01" : `$${cost.toFixed(2)}`];
 }

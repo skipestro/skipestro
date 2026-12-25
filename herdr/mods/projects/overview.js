@@ -1,9 +1,9 @@
 // A board of AgentSwarm's tasks.
-import { div } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, notify, openOverlay, panes, readTextFile, run, shared, spaces, terminals, theme } from "herdr";
 import { parseProjects } from "./catalog.js";
-import { COLUMNS, ago, columnOf, repositoriesOf, tabOf, workspaceFor } from "./board.js";
+import { COLUMNS, columnOf, iconOf, repositoriesOf, spent, tabOf, timeOf, workspaceFor } from "./board.js";
 import { MASTER, cards } from "./master.js";
 
 /** A card has room for the beginning of a note; the task's page has the rest. */
@@ -90,6 +90,12 @@ export class Overview {
       .hover((s) => s.bg(t.selected)).on_click((_e, cx) => { cx.stop_propagation(); act(cx); }).child(text);
   }
 
+  agentIcon(card) {
+    const icon = iconOf(card.agent);
+    return div().id(`agent-${card.id}`).flex_none().mt(4).tooltip(card.agent)
+      .child(icon.tint ? svg(icon.path).size(14).text_color(theme().foreground) : image(icon.path).w(14).h(14));
+  }
+
   renderCard(card) {
     const t = theme();
     const actions = card.status === "Draft"
@@ -100,8 +106,11 @@ export class Overview {
     const ended = card.status === "Cancelled" || card.status === "Failed" || card.status === "Stopped" ? `${card.status} · ` : "";
     return v_flex().id(`c-${card.id}`).p(9).gap(5).rounded(8).bg(t.surface).border_1().border_color(t.border).hover((s) => s.border_color(t.input))
       .on_click((_e, cx) => this.open(card, cx))
-      .child(div().text_size(12.8).child(card.title))
-      .child(div().text_size(11).text_color(t.dim).truncate().child(`${ended}${card.repository}${card.workerId ? ` · ${card.workerId}` : ""} · ${ago(card.updatedAt, Date.now())}`))
+      .child(h_flex().gap(6).items_start().when(Boolean(card.agent), (el) => el.child(this.agentIcon(card)))
+        .child(div().flex_1().min_w(0).text_size(12.8).child(card.title)))
+      .child(h_flex().gap(8).text_size(11).text_color(t.dim)
+        .child(div().flex_1().min_w(0).truncate().child(`${ended}${card.repository}${card.workerId ? ` · ${card.workerId}` : ""}`))
+        .child(div().flex_none().child([...spent(card), timeOf(card, Date.now())].join(" · "))))
       .when(Boolean(card.note), (el) => el.child(div().text_size(11.5).text_color(card.waiting ? t.blocked : t.muted).child(short(card.note))))
       .when(actions.length > 0, (el) => el.child(h_flex().flex_wrap().gap(5).children(actions)));
   }

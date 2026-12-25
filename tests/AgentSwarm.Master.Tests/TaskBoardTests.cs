@@ -61,6 +61,59 @@ public sealed class TaskBoardTests : IAsyncLifetime
         Assert.Equal(["https://forge/1"], cards[0].PullRequests);
     }
 
+    [Fact]
+    public async Task Cards_tell_the_agent_and_what_the_task_spent()
+    {
+        var priced = await TaskAsync("Priced", SwarmTaskStatus.Running);
+        var local = await TaskAsync("Local", SwarmTaskStatus.Running);
+        await TaskAsync("Queued", SwarmTaskStatus.Queued);
+        await ExecuteAsync("UPDATE tasks SET agent = 'claude' WHERE id = @priced", new { priced });
+        await ExecuteAsync("UPDATE tasks SET agent = 'qwen' WHERE id = @local", new { local });
+        await UsageAsync(priced, "m1", 1_500_000);
+        await UsageAsync(priced, "m2", 20_000);
+        await UsageAsync(local, "m3", null);
+
+        var cards = (await _board.ListAsync(Ct)).ToDictionary(c => c.Title);
+
+        Assert.Equal(("claude", 2222L, 1.52m), (cards["Priced"].Agent, cards["Priced"].Tokens, cards["Priced"].CostUsd));
+        Assert.Equal(("qwen", 1111L, null), (cards["Local"].Agent, cards["Local"].Tokens, cards["Local"].CostUsd));
+        Assert.Equal((null, null, null), (cards["Queued"].Agent, cards["Queued"].Tokens, cards["Queued"].CostUsd));
+    }
+
+    [Fact]
+    public async Task Cards_tell_since_when_a_worker_has_the_task_it_works_on()
+    {
+        var first = new DateTimeOffset(2026, 1, 1, 10, 0, 0, TimeSpan.Zero);
+        var again = first.AddHours(2);
+        foreach (var (title, status) in new[] { ("Working", SwarmTaskStatus.Running), ("Sent back", SwarmTaskStatus.Assigned), ("In review", SwarmTaskStatus.InReview) })
+        {
+            var id = await TaskAsync(title, status);
+            await EventAsync(id, TaskEvents.Assigned, first);
+            await EventAsync(id, TaskEvents.Started, first.AddMinutes(1));
+            if (title == "Sent back")
+            {
+                await EventAsync(id, TaskEvents.ReviewRequested, again);
+            }
+        }
+
+        var cards = (await _board.ListAsync(Ct)).ToDictionary(c => c.Title, c => c.TakenAt);
+
+        Assert.Equal(first, cards["Working"]);
+        Assert.Equal(again, cards["Sent back"]);
+        Assert.Null(cards["In review"]);
+    }
+
+    private Task EventAsync(string task, string kind, DateTimeOffset at) => ExecuteAsync(
+        "INSERT INTO task_events (task_id, message_id, kind, occurred_at) VALUES (@task, @message, @kind, @at)",
+        new { task, message = Guid.NewGuid().ToString(), kind, at = at.ToString("O") });
+
+    private Task UsageAsync(string task, string message, long? cost) => ExecuteAsync(
+        """
+        INSERT INTO message_usage (task_id, message_id, at, worker_id, model, input_tokens, cache_creation_tokens, cache_read_tokens, output_tokens, cost_micro_usd)
+        VALUES (@task, @message, '', 'w1', 'model', 1, 10, 100, 1000, @cost)
+        """,
+        new { task, message, cost });
+
     private async Task<string> TaskAsync(string title, string status, params string[] events)
     {
         var task = await _tasks.CreateAsync("app", title, "", Ct);

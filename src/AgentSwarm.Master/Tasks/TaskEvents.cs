@@ -59,6 +59,9 @@ public static class TaskEvents
         Assigned, Continued, Requeued, Retried, ReviewRequested, Started,
     };
 
+    /// <summary>Kinds after which a worker has the task: the scheduler gave it, or sent it back to its session.</summary>
+    public static readonly IReadOnlyList<string> TakenUp = [Assigned, Continued, ReviewRequested];
+
     public static bool IsResult(string kind) => kind.StartsWith(ResultPrefix, StringComparison.Ordinal);
 
     /// <summary>True for an event the master wrote, not one its worker reported.</summary>

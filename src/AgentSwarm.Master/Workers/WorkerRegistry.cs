@@ -111,7 +111,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
             new
             {
                 occupying = SwarmTaskStatus.OccupyingWorker,
-                takenUp = TakenUp,
+                takenUp = TaskEvents.TakenUp,
                 inReview = SwarmTaskStatus.InReview,
                 stopped = SwarmTaskStatus.Stopped,
             });
@@ -137,9 +137,6 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
                 r.Version))
             .ToList();
     }
-
-    /// <summary>Events after which a worker has the task: the scheduler gave it, or sent it back to its session.</summary>
-    private static readonly string[] TakenUp = [TaskEvents.Assigned, TaskEvents.Continued, TaskEvents.ReviewRequested];
 
     private static DateTimeOffset Parse(string time) => DateTimeOffset.Parse(time, System.Globalization.CultureInfo.InvariantCulture);
 

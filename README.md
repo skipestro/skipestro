@@ -268,7 +268,9 @@ List the projects in `~/.config/herdr-app/projects.json`, as in [herdr/projects.
 the file within seconds. It comes in a layout of its own, `projects`; `ctrl-shift-l` switches between layouts.
 
 "Overview" at the top of the panel opens a tab with a board of the master's tasks. A click on a card opens the agent's
-terminal, or the pull request or the task's page once the terminal is gone. `+` adds a draft; "Write spec" on a draft
+terminal, or the pull request or the task's page once the terminal is gone. A card shows the task's agent, its tokens (in
+and out together, cache reads included) and their cost, if the model has a price, then for a task at work how
+long its run has been going on, for any other how long ago it changed. `+` adds a draft; "Write spec" on a draft
 opens a Claude Code session that works out its spec with you (it needs the `orchestrate` skill); a task in review can be
 accepted, sent back or declined there. The board talks to the master on this computer, `http://localhost:5080`.
 
