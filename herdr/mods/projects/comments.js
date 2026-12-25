@@ -98,3 +98,24 @@ export function wrap(text, columns) {
     return [...lines, rest];
   });
 }
+
+/** The most lines of the code a comment quotes; the agent has the rest in its working copy. */
+const QUOTED = 60;
+
+/**
+ * What the agent is told: each comment with the lines it is on, then the other remarks. `commits` has the shown commit
+ * of each repository of the task. A repository is named only among several, a commit only when it is an earlier one.
+ */
+export function messageOf(comments, remarks, commits) {
+  const several = Object.keys(commits).length > 1;
+  const sorted = [...comments].sort((a, b) => a.repository.localeCompare(b.repository) || a.path.localeCompare(b.path) || a.first - b.first);
+  const parts = sorted.map((comment) => {
+    const lines = comment.lines.length > QUOTED ? [...comment.lines.slice(0, QUOTED), "…"] : comment.lines;
+    // Longer than any fence in the code itself, or that would end the quote.
+    const fence = "`".repeat(Math.max(3, ...(lines.join("\n").match(/`+/g) ?? []).map((ticks) => ticks.length + 1)));
+    const at = commits[comment.repository] === comment.commit ? "" : ` at ${comment.commit.slice(0, 10)}`;
+    return `${several ? `${comment.repository}: ` : ""}${comment.path}, ${linesOf(comment)}${at}:\n${fence}diff\n${lines.join("\n")}\n${fence}\n${comment.text}`;
+  });
+  if (remarks) parts.push(parts.length ? `Other remarks:\n${remarks}` : remarks);
+  return parts.join("\n\n");
+}

@@ -1,6 +1,7 @@
 // What the overview and a task's changes both draw and do.
 import { h_flex } from "gpui-base";
 import { openOverlay, theme } from "herdr";
+import { readComments } from "./comments.js";
 
 /** A small button; a click on it is not one on the card it is on. Without anything to do it is disabled. */
 export function action(id, text, act) {
@@ -11,11 +12,14 @@ export function action(id, text, act) {
 }
 
 /** Opens one of the dialogs. */
-export function ask(form, props) {
-  openOverlay({ mod: "projects", kind: "dialog", width: 460, props: { form, ...props } });
+export function ask(form, props, width = 460) {
+  openOverlay({ mod: "projects", kind: "dialog", width, props: { form, ...props } });
 }
 
 /** Asks for a decision on a task in review. */
 export function decide(form, card) {
-  ask(form, { id: card.id, title: card.title, merges: card.changes.some((change) => change.pullRequestUrl) });
+  const commits = Object.fromEntries(card.changes.map((change) => [change.repository, change.commitSha]));
+  const merges = card.changes.some((change) => change.pullRequestUrl);
+  // The remarks are more than a line, and the comments to go with them are listed.
+  ask(form, { id: card.id, title: card.title, merges, commits }, form === "send-back" && readComments(card.id).length ? 620 : 460);
 }

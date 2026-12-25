@@ -276,7 +276,8 @@ Claude Code session that works out its spec with you (it needs the `orchestrate`
 the repositories it changed: "View PR" opens the pull request in the browser, "View diff" a tab with the changes, where
 the task is accepted, sent back or declined. The diff is read with git from your clone in `projects.json`: the branch is
 fetched there, nothing in the working copy changes. Press a line of the diff,
-or drag over several, to comment on it; comments stay on this machine. The board talks to the master on this computer, `http://localhost:5080`.
+or drag over several, to comment on it; "Send back" takes the comments on all
+its repositories along to the agent, with any other remarks. Until then they stay on this machine. The board talks to the master on this computer, `http://localhost:5080`.
 
 ### Repository hooks
 

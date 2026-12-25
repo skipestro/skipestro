@@ -200,6 +200,10 @@ export class Review {
     const t = theme();
     const { card, change } = this;
     const none = card && card.changes.every((c) => !c.pullRequestUrl);
+    // Of the whole task: it goes back with the comments on all its repositories.
+    const comments = readComments(this.p.task).length;
+    // A comment still in the editor is one to decide with, so it is saved first.
+    const ask = (form) => (cx) => { this.finish(); decide(form, card); cx.notify(); };
     return h_flex().flex_none().gap(12).items_start()
       .child(v_flex().flex_1().min_w(0).gap(3)
         .child(div().text_size(15).font_semibold().child(card?.title ?? "Changes"))
@@ -209,9 +213,9 @@ export class Review {
       .child(h_flex().flex_none().gap(6)
         .when(Boolean(change?.pullRequestUrl), (el) => el.child(action("open-pr", "View PR", (cx) => cx.open_url(change.pullRequestUrl))))
         .when(card?.status === "InReview" && Boolean(change) && !this.gone, (el) => el
-          .child(action("accept", none ? "Done, keep branch" : "Accept", () => decide("accept", card)))
-          .child(action("send-back", "Send back", () => decide("send-back", card)))
-          .child(action("decline", "Decline", () => decide("decline", card)))));
+          .child(action("accept", none ? "Done, keep branch" : "Accept", ask("accept")))
+          .child(action("send-back", comments ? `Send back (${comments})` : "Send back", ask("send-back")))
+          .child(action("decline", "Decline", ask("decline")))));
   }
 
   renderFile(file, comments) {

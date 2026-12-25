@@ -1,7 +1,8 @@
 // The dialogs of the overview: a new draft, and the decisions on a task in review.
 import { div } from "gpui-kit";
-import { h_flex, v_flex, Input, InputState } from "gpui-base";
+import { h_flex, v_flex, Input, InputState, Textarea, TextareaState } from "gpui-base";
 import { closeOverlay, notify, setShared, theme } from "herdr";
+import { dropComments, linesOf, messageOf, readComments } from "./comments.js";
 import { post } from "./master.js";
 
 /** What the decisions say on a task without pull requests. */
@@ -22,7 +23,12 @@ export class Form {
     this.p = p;
     this.repository = p.repositories?.[0];
     this.handle = cx.focus_handle();
-    if (p.form === "draft" || DECISIONS[p.form].field) {
+    this.comments = p.id ? readComments(p.id) : [];
+    if (p.form === "send-back") {
+      this.input = TextareaState.new({ value: "", rows: 3 });
+      this.input.set_auto_grow(3, 8);
+      this.input.focus();
+    } else if (p.form === "draft" || DECISIONS[p.form].field) {
       this.input = InputState.new({ value: "" });
       this.input.on("submit", (_e, cx) => this.send(cx));
       this.input.focus();
@@ -34,7 +40,8 @@ export class Form {
   send(cx) {
     if (this.busy) return;
     const { form, id } = this.p;
-    const text = (this.input?.value() ?? "").trim();
+    const typed = (this.input?.value() ?? "").trim();
+    const text = form === "send-back" ? messageOf(this.comments, typed, this.p.commits ?? {}) : typed;
     if (!text && (form === "draft" || DECISIONS[form].required)) return;
     this.busy = true;
     this.error = null;
@@ -42,7 +49,10 @@ export class Form {
     cx.spawn(async (cx) => {
       try {
         if (form === "draft") await post("/tasks", { repository: this.repository, title: text, draft: true });
-        else await post(`/tasks/${id}/${form}`, text ? { message: text } : {});
+        else {
+          await post(`/tasks/${id}/${form}`, text ? { message: text } : {});
+          dropComments(id, this.comments.map((c) => c.id));
+        }
         setShared("agentswarm.changed", Date.now());
         closeOverlay(this.p.overlay);
         if (form === "accept") notify({ title: "Task accepted", body: this.p.title, level: "success" });
@@ -52,6 +62,21 @@ export class Form {
       this.busy = false;
       cx.notify();
     });
+  }
+
+  /** The comments that go with the remarks, or that a decision leaves unsent. */
+  renderComments() {
+    const t = theme();
+    if (this.p.form !== "send-back") {
+      const count = this.comments.length;
+      return div().text_color(t.blocked).child(`${count} ${count === 1 ? "comment" : "comments"} on the diff will not be sent to the agent.`);
+    }
+    const several = Object.keys(this.p.commits ?? {}).length > 1;
+    return v_flex().max_h(240).rounded(8).overflow_hidden().border_1().border_color(t.border)
+      .child(v_flex().id("comments").min_h(0).overflow_y_scrollbar().children(this.comments.map((c, index) =>
+        v_flex().px(10).py(6).gap(2).when(index > 0, (el) => el.border_t_1().border_color(t.border))
+          .child(div().text_size(11.5).text_color(t.dim).truncate().child(`${several ? `${c.repository}: ` : ""}${c.path}, ${linesOf(c)}`))
+          .child(div().child(c.text)))));
   }
 
   button(id, text, primary, action) {
@@ -69,17 +94,18 @@ export class Form {
       ? { title: "New draft", text: "Kept on the board until its spec is worked out.", button: "Create", field: "Title" }
       : { ...DECISIONS[form], ...(this.p.merges ? {} : WITHOUT[form]) };
     return v_flex().id("overview-form").track_focus(this.handle).w_full().p(18).gap(10).rounded(11).bg(t.popover).text_color(t.foreground).text_size(12.8)
-      .on_key_down((e, cx) => { if (e.key === "enter" && !this.input) this.send(cx); })
+      .on_key_down((e, cx) => { if (e.key === "enter" && (!this.input || (form === "send-back" && (e.modifiers.control || e.modifiers.platform)))) this.send(cx); })
       .child(div().text_size(15).font_semibold().child(about.title))
       .when(Boolean(title), (el) => el.child(div().font_medium().child(title ?? "")))
       .child(div().text_color(t.muted).child(about.text))
+      .when(this.comments.length > 0, (el) => el.child(this.renderComments()))
       .when(form === "draft", (el) => el.child(h_flex().flex_wrap().gap(6).children((repositories ?? []).map((name) =>
         h_flex().id(`r-${name}`).h(24).px(9).items_center().rounded(12).text_size(11.5).border_1()
           .border_color(name === this.repository ? t.accent : t.border).text_color(name === this.repository ? t.foreground : t.muted)
           .on_click((_e, cx) => { this.repository = name; cx.notify(); }).child(name)))))
       .when(Boolean(this.input), (el) => el
-        .child(div().text_size(11.5).text_color(t.dim).child(about.field ?? ""))
-        .child(Input.new(this.input).h(36).px(10).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8).text_color(t.foreground)))
+        .child(div().text_size(11.5).text_color(t.dim).child(form === "send-back" && this.comments.length ? "Other remarks (optional)" : about.field ?? ""))
+        .child((form === "send-back" ? Textarea.new(this.input).py(6) : Input.new(this.input).h(36)).px(10).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8).text_color(t.foreground)))
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error ?? "")))
       .child(h_flex().pt(6).gap(8).justify_end()
         .child(this.button("form-close", "Close", false, () => closeOverlay(overlay)))
