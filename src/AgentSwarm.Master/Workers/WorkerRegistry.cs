@@ -26,12 +26,12 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
         await using var connection = await database.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
-            INSERT INTO workers (id, protocol_version, repositories, agent_auth, version, registered_at, last_seen_at)
-            VALUES (@WorkerId, @ProtocolVersion, @repositories, @agentAuth, @Version, @now, @now)
+            INSERT INTO workers (id, protocol_version, repositories, agents, version, registered_at, last_seen_at)
+            VALUES (@WorkerId, @ProtocolVersion, @repositories, @agents, @Version, @now, @now)
             ON CONFLICT (id) DO UPDATE SET
                 protocol_version = excluded.protocol_version,
                 repositories = excluded.repositories,
-                agent_auth = excluded.agent_auth,
+                agents = excluded.agents,
                 version = excluded.version,
                 last_seen_at = excluded.last_seen_at
             """,
@@ -41,7 +41,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
                 request.ProtocolVersion,
                 request.Version,
                 repositories = JsonSerializer.Serialize(request.Repositories),
-                agentAuth = request.AgentAuth.ToString(),
+                agents = JsonSerializer.Serialize(request.Agents),
                 now = timeProvider.GetUtcNow().ToString("O"),
             });
 
@@ -93,7 +93,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
         await using var connection = await database.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<WorkerRow>(
             """
-            SELECT w.id AS Id, w.repositories AS Repositories, w.agent_auth AS AgentAuth, w.registered_at AS RegisteredAt,
+            SELECT w.id AS Id, w.repositories AS Repositories, w.agents AS Agents, w.registered_at AS RegisteredAt,
                    w.last_seen_at AS LastSeenAt, w.version AS Version,
                    t.id AS TaskId, t.title AS TaskTitle, t.status AS TaskStatus,
                    (SELECT occurred_at FROM task_events
@@ -120,7 +120,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
             .Select(r => new WorkerView(
                 r.Id,
                 JsonSerializer.Deserialize<List<string>>(r.Repositories) ?? [],
-                Enum.TryParse<AgentAuth>(r.AgentAuth, out var auth) ? auth : AgentAuth.None,
+                JsonSerializer.Deserialize<List<WorkerAgent>>(r.Agents) ?? [],
                 Parse(r.RegisteredAt),
                 r.TaskId is null
                     ? null
@@ -147,7 +147,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
     {
         public string Id { get; init; } = "";
         public string Repositories { get; init; } = "";
-        public string AgentAuth { get; init; } = "";
+        public string Agents { get; init; } = "[]";
         public string RegisteredAt { get; init; } = "";
         public string? LastSeenAt { get; init; }
         public string? Version { get; init; }
@@ -176,12 +176,12 @@ public enum WorkerState
     /// <summary>Running a task.</summary>
     Busy,
 
-    /// <summary>No task and no way to sign in to Claude, so it gets none.</summary>
-    NoClaude,
+    /// <summary>No task and no agent that could run one, so it gets none.</summary>
+    NoAgent,
 }
 
 /// <summary>
-/// A registered worker with the task it runs, if any; one whose agent has no way to sign in to Claude is
+/// A registered worker with the task it runs, if any; one without an agent that is ready is
 /// given no tasks. Its tasks in review or stopped are not running but keep their working copies, and their
 /// sessions, on it. It is online while its heartbeats come; one that stopped sending them may be down or cut off
 /// from NATS, and keeps its tasks all the same. Its version is that of the build it registered with; none for a worker
@@ -190,7 +190,7 @@ public enum WorkerState
 public sealed record WorkerView(
     string Id,
     IReadOnlyList<string> Repositories,
-    AgentAuth AgentAuth,
+    IReadOnlyList<WorkerAgent> Agents,
     DateTimeOffset RegisteredAt,
     WorkerTaskView? CurrentTask,
     int TasksInReview,
@@ -203,7 +203,7 @@ public sealed record WorkerView(
     {
         SwarmTaskStatus.Running => WorkerState.Busy,
         SwarmTaskStatus.Assigned => WorkerState.Starting,
-        _ when AgentAuth == AgentAuth.None => WorkerState.NoClaude,
+        _ when !Agents.Any(a => a.Ready) => WorkerState.NoAgent,
         _ => WorkerState.Idle,
     };
 }

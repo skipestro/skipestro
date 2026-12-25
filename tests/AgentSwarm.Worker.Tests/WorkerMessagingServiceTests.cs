@@ -85,9 +85,14 @@ public sealed class WorkerMessagingServiceTests : IAsyncLifetime
             new InboxProcessor(db.Database, new Inbox(TimeProvider.System), outbox),
             applier,
             options,
-            Options.Create(new AgentsOptions()),
+            new NoAgents(),
             TimeProvider.System,
             NullLogger<WorkerMessagingService>.Instance);
+    }
+
+    private sealed class NoAgents : IAgentRuntime
+    {
+        public IAsyncEnumerable<AgentEvent> RunAsync(AgentRunRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     /// <summary>Plays the master: accepts each registration and keeps it.</summary>

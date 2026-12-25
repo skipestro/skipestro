@@ -1,3 +1,5 @@
+using AgentSwarm.Contracts;
+
 namespace AgentSwarm.Worker.Agents;
 
 /// <summary>How to start a session: the program with its arguments, and the variables it needs.</summary>
@@ -20,6 +22,9 @@ internal interface ITerminalAgent
 
     /// <summary>The tool by which the agent asks the person at the terminal.</summary>
     string QuestionTool { get; }
+
+    /// <summary>Whether a session could start: the program is there and there is a way to sign in.</summary>
+    WorkerAgent Check();
 
     /// <summary>Writes what the session needs to find and says how to start it.</summary>
     Task<AgentCommand> PrepareAsync(AgentRunRequest request, TurnFolders folders, CancellationToken cancellationToken);

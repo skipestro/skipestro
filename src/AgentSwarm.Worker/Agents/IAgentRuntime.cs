@@ -1,9 +1,12 @@
+using AgentSwarm.Contracts;
+
 namespace AgentSwarm.Worker.Agents;
 
 /// <summary>
-/// What the agent should do and where. <paramref name="Title"/> is the task's, for people to tell sessions apart.
+/// Which agent should do what and where. <paramref name="Title"/> is the task's, for people to tell sessions apart.
 /// </summary>
 public sealed record AgentRunRequest(
+    string Agent,
     string Prompt,
     string WorkingDirectory,
     string? ResumeSessionId = null,
@@ -44,6 +47,9 @@ public sealed record AgentEvent(
 /// <summary>Runs one agent session and streams its events; the last event is final.</summary>
 public interface IAgentRuntime
 {
+    /// <summary>The agents set up on this worker, each with what keeps it from running, if anything does.</summary>
+    IReadOnlyList<WorkerAgent> CheckAgents() => [];
+
     /// <summary>Ends sessions of this worker that outlived it, before any task runs.</summary>
     Task CloseLeftoversAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 

@@ -53,11 +53,11 @@ else if (_workers.Count == 0)
 }
 else
 {
-    @if (_workers.Count(w => w.AgentAuth == AgentAuth.None) is var unsigned and > 0)
+    @if (_workers.Count(w => !w.Agents.Any(a => a.Ready)) is var unsigned and > 0)
     {
         <FluentMessageBar Intent="MessageBarIntent.Warning" AllowDismiss="false" Class="page-message">
-            @(unsigned == 1 ? "One worker gets" : $"{unsigned} workers get") no tasks: it has no way to sign in to Claude.
-            Install it again with an API key or a subscription token.
+            @(unsigned == 1 ? "One worker gets" : $"{unsigned} workers get") no tasks for want of an agent that is ready.
+            What each agent lacks is on the card; mend it in the worker's settings and restart the worker.
         </FluentMessageBar>
     }
 

@@ -59,11 +59,11 @@ public static class WorkerApp
         {
             // A folder of the worker's own: what the sessions need written there is no business of the account's own Claude Code.
             claude.Environment.TryAdd(ClaudeFolder.Variable, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.DatabasePath))!, "claude"));
+            builder.Services.AddSingleton<ITerminalAgent, ClaudeAgent>();
         }
 
         builder.Services.AddSingleton(Options.Create(agents));
         builder.Services.AddSingleton<HcClient>();
-        builder.Services.AddSingleton<ITerminalAgent, ClaudeAgent>();
         builder.Services.AddSingleton<IAgentRuntime, HcAgentRuntime>();
     }
 }

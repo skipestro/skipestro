@@ -20,6 +20,7 @@ public sealed record TaskView(
     string? Error,
     string? IssueUrl,
     string? Workspace,
+    string? Agent,
     string? Model,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
@@ -56,7 +57,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
 
     /// <summary>
     /// Queues a task on <paramref name="repository"/>; without a target it is worked on alone, and
-    /// without a model on the master's default. Its branches must have names (<see cref="BranchErrorsAsync"/>).
+    /// without an agent or a model on the master's default. Its branches must have names (<see cref="BranchErrorsAsync"/>).
     /// </summary>
     public async Task<TaskView> CreateAsync(
         string repository,
@@ -65,7 +66,8 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         CancellationToken cancellationToken,
         TaskTarget? target = null,
         string? model = null,
-        string? id = null)
+        string? id = null,
+        string? agent = null)
     {
         target ??= TaskTarget.Alone(repository);
         var at = timeProvider.GetUtcNow();
@@ -75,10 +77,10 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
-            INSERT INTO tasks (id, repository, workspace, title, description, status, model, created_at, updated_at)
-            VALUES (@id, @repository, @workspace, @title, @description, @status, @model, @now, @now)
+            INSERT INTO tasks (id, repository, workspace, title, description, status, agent, model, created_at, updated_at)
+            VALUES (@id, @repository, @workspace, @title, @description, @status, @agent, @model, @now, @now)
             """,
-            new { id, repository, workspace = target.Workspace, title, description, status = SwarmTaskStatus.Queued, model, now },
+            new { id, repository, workspace = target.Workspace, title, description, status = SwarmTaskStatus.Queued, agent, model, now },
             transaction);
         var (named, errors) = await NameBranchesAsync(connection, transaction, id, target, _options, title, issue: null, nameAnyway: false);
         if (errors.Count > 0)
@@ -98,14 +100,15 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         string description,
         IReadOnlyList<string>? members,
         string? model,
+        string? agent,
         CancellationToken cancellationToken)
     {
         var id = Guid.NewGuid().ToString("N");
         await using var connection = await database.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
-            INSERT INTO tasks (id, repository, title, description, status, model, draft_members, created_at, updated_at)
-            VALUES (@id, @repository, @title, @description, @status, @model, @members, @now, @now)
+            INSERT INTO tasks (id, repository, title, description, status, agent, model, draft_members, created_at, updated_at)
+            VALUES (@id, @repository, @title, @description, @status, @agent, @model, @members, @now, @now)
             """,
             new
             {
@@ -114,6 +117,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
                 title,
                 description,
                 status = SwarmTaskStatus.Draft,
+                agent,
                 model,
                 members = TaskDrafts.MembersJson(members),
                 now = timeProvider.GetUtcNow().ToString("O"),
@@ -350,7 +354,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
                (SELECT SUM(cost_micro_usd) FROM message_usage u WHERE u.task_id = tasks.id) AS CostMicroUsd,
                (SELECT SUM(input_tokens + cache_creation_tokens + cache_read_tokens) FROM message_usage u WHERE u.task_id = tasks.id) AS InputTokens,
                (SELECT SUM(output_tokens) FROM message_usage u WHERE u.task_id = tasks.id) AS OutputTokens,
-               error AS Error, issue_url AS IssueUrl, workspace AS Workspace, model AS Model, created_at AS CreatedAt, updated_at AS UpdatedAt
+               error AS Error, issue_url AS IssueUrl, workspace AS Workspace, agent AS Agent, model AS Model, created_at AS CreatedAt, updated_at AS UpdatedAt
         FROM tasks
         """;
 
@@ -369,6 +373,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         public string? Error { get; init; }
         public string? IssueUrl { get; init; }
         public string? Workspace { get; init; }
+        public string? Agent { get; init; }
         public string? Model { get; init; }
         public string CreatedAt { get; init; } = "";
         public string UpdatedAt { get; init; } = "";
@@ -387,6 +392,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
             Error,
             IssueUrl,
             Workspace,
+            Agent,
             Model,
             DateTimeOffset.Parse(CreatedAt, System.Globalization.CultureInfo.InvariantCulture),
             DateTimeOffset.Parse(UpdatedAt, System.Globalization.CultureInfo.InvariantCulture));

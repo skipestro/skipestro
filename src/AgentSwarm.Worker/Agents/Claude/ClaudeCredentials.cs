@@ -1,5 +1,3 @@
-using AgentSwarm.Contracts;
-
 namespace AgentSwarm.Worker.Agents.Claude;
 
 /// <summary>
@@ -12,24 +10,27 @@ internal static class ClaudeCredentials
 {
     public const string ApiKeyVariable = "ANTHROPIC_API_KEY";
     public const string TokenVariable = "CLAUDE_CODE_OAUTH_TOKEN";
+    public const string ApiKey = "API key";
+    public const string SubscriptionToken = "subscription token";
+    public const string SubscriptionLogin = "subscription login";
     private const string ConfigFolderVariable = "CLAUDE_CONFIG_DIR";
 
     /// <summary>
     /// The way Claude Code picks first: an API key wins over a subscription token, which wins over a
-    /// stored sign-in.
+    /// stored sign-in. Null for none.
     /// </summary>
-    public static AgentAuth Detect(AgentOptions agent, Func<string, string?> environment, string userProfile)
+    public static string? Detect(AgentOptions agent, Func<string, string?> environment, string userProfile)
     {
         ArgumentNullException.ThrowIfNull(agent);
         ArgumentNullException.ThrowIfNull(environment);
         if (IsSet(agent, environment, ApiKeyVariable))
         {
-            return AgentAuth.ApiKey;
+            return ApiKey;
         }
 
         if (IsSet(agent, environment, TokenVariable))
         {
-            return AgentAuth.SubscriptionToken;
+            return SubscriptionToken;
         }
 
         var folder = Value(agent, environment, ConfigFolderVariable);
@@ -38,7 +39,7 @@ internal static class ClaudeCredentials
             folder = Path.Combine(userProfile, ".claude");
         }
 
-        return File.Exists(Path.Combine(folder, ".credentials.json")) ? AgentAuth.SubscriptionLogin : AgentAuth.None;
+        return File.Exists(Path.Combine(folder, ".credentials.json")) ? SubscriptionLogin : null;
     }
 
     /// <summary>Whether both an API key and a subscription token are given, of which only the key is used.</summary>

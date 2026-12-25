@@ -284,7 +284,7 @@ public sealed class TaskExecutor(
         CancellationToken shutdown)
     {
         var sessionId = resumeSessionId;
-        var request = new AgentRunRequest(prompt, workingDirectory, resumeSessionId, task.Model, task.Title);
+        var request = new AgentRunRequest(task.Agent, prompt, workingDirectory, resumeSessionId, task.Model, task.Title);
         await foreach (var agentEvent in runtime.RunAsync(request, cancellationToken))
         {
             if (agentEvent.IsFinal)
@@ -515,7 +515,7 @@ public sealed class TaskExecutor(
             """
             UPDATE local_tasks
             SET repositories = @repositories, title = @Title, description = @Description, status = @pending, session_id = @ResumeSessionId,
-                model = @Model, assignment = @Assignment, next_message = NULL, release_pending = 0, replacement = NULL, updated_at = @now
+                agent = @Agent, model = @Model, assignment = @Assignment, next_message = NULL, release_pending = 0, replacement = NULL, updated_at = @now
             WHERE task_id = @taskId
             """,
             new
@@ -525,6 +525,7 @@ public sealed class TaskExecutor(
                 assign.Title,
                 assign.Description,
                 assign.ResumeSessionId,
+                assign.Agent,
                 assign.Model,
                 assign.Assignment,
                 pending = LocalTaskStatus.Pending,
@@ -567,7 +568,7 @@ public sealed class TaskExecutor(
     private const string SelectTasks =
         """
         SELECT task_id AS TaskId, repositories AS Repositories, title AS Title, description AS Description,
-               session_id AS SessionId, next_message AS NextMessage, model AS Model, assignment AS Assignment
+               session_id AS SessionId, next_message AS NextMessage, agent AS Agent, model AS Model, assignment AS Assignment
         FROM local_tasks
         """;
 
@@ -627,6 +628,9 @@ internal sealed class LocalTask
     /// <summary>The message a continued session resumes with, instead of the task's prompt.</summary>
     public string? NextMessage { get; init; }
 
+    /// <summary>The name of the agent that runs the task.</summary>
+    public string Agent { get; init; } = "";
+
     /// <summary>The model the master chose for the task; without one the worker's setting applies.</summary>
     public string? Model { get; init; }
 
@@ -642,6 +646,7 @@ internal sealed class LocalTaskRow
     public string Description { get; init; } = "";
     public string? SessionId { get; init; }
     public string? NextMessage { get; init; }
+    public string Agent { get; init; } = "";
     public string? Model { get; init; }
     public int Assignment { get; init; }
 
@@ -653,6 +658,7 @@ internal sealed class LocalTaskRow
         Description = Description,
         SessionId = SessionId,
         NextMessage = NextMessage,
+        Agent = Agent,
         Model = Model,
         Assignment = Assignment,
     };

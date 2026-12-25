@@ -14,7 +14,7 @@ namespace AgentSwarm.Worker.Agents.Hc;
 internal sealed class HcAgentRuntime(
     HcClient hc,
     IOptions<HcOptions> options,
-    ITerminalAgent agent,
+    IEnumerable<ITerminalAgent> agents,
     IOptions<WorkerOptions> workerOptions,
     ILogger<HcAgentRuntime> logger) : IAgentRuntime
 {
@@ -32,8 +32,10 @@ internal sealed class HcAgentRuntime(
     // Windows takes command lines of up to 32767 characters.
     private const int LongestPromptArgument = 20_000;
 
-    // Of the one session that runs, as its hooks name it.
+    // Of the one session that runs: its transcript as its hooks name it.
     private string? _transcript;
+
+    public IReadOnlyList<WorkerAgent> CheckAgents() => agents.Select(a => a.Check()).ToList();
 
     public async Task CloseLeftoversAsync(CancellationToken cancellationToken)
     {
@@ -50,6 +52,9 @@ internal sealed class HcAgentRuntime(
     {
         ArgumentNullException.ThrowIfNull(request);
 
+        var agent = agents.FirstOrDefault(a => a.Name == request.Agent)
+            ?? throw new InvalidOperationException($"The agent '{request.Agent}' is not set up on this worker.");
+
         // The worker runs one session at a time, so any terminal of its own still open is a leftover.
         await CloseLeftoversAsync(cancellationToken);
 
@@ -58,9 +63,9 @@ internal sealed class HcAgentRuntime(
         string? terminal = null;
         try
         {
-            terminal = await StartAsync(request, folder, cancellationToken);
+            terminal = await StartAsync(agent, request, folder, cancellationToken);
             logger.LogInformation("Session of {Directory} runs in terminal {Terminal}.", request.WorkingDirectory, terminal);
-            await foreach (var agentEvent in FollowAsync(terminal, folder, cancellationToken))
+            await foreach (var agentEvent in FollowAsync(agent, terminal, folder, cancellationToken))
             {
                 if (agentEvent.IsFinal && _transcript is not null)
                 {
@@ -80,7 +85,7 @@ internal sealed class HcAgentRuntime(
         }
     }
 
-    private async Task<string> StartAsync(AgentRunRequest request, string folder, CancellationToken cancellationToken)
+    private async Task<string> StartAsync(ITerminalAgent agent, AgentRunRequest request, string folder, CancellationToken cancellationToken)
     {
         var folders = new TurnFolders(folder, Directory.CreateDirectory(Path.Combine(folder, "events")).FullName);
         if (request.Prompt.Length > LongestPromptArgument)
@@ -115,7 +120,7 @@ internal sealed class HcAgentRuntime(
     }
 
     /// <summary>Turns what the hooks report into events until the turn ends, or the terminal does.</summary>
-    private async IAsyncEnumerable<AgentEvent> FollowAsync(string terminal, string folder, [EnumeratorCancellation] CancellationToken cancellationToken)
+    private async IAsyncEnumerable<AgentEvent> FollowAsync(ITerminalAgent agent, string terminal, string folder, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var events = Path.Combine(folder, "events");
         var started = TimeProvider.System.GetTimestamp();
@@ -141,7 +146,7 @@ internal sealed class HcAgentRuntime(
             foreach (var input in HookEvents.Collect(events))
             {
                 _transcript = (string?)input["transcript_path"] ?? _transcript;
-                foreach (var agentEvent in Translate(input, sessionId, lastTool))
+                foreach (var agentEvent in Translate(input, agent.QuestionTool, sessionId, lastTool))
                 {
                     sessionId = agentEvent.SessionId ?? sessionId;
                     lastTool = agentEvent.Name ?? lastTool;
@@ -172,7 +177,7 @@ internal sealed class HcAgentRuntime(
     }
 
     /// <summary>The events of one hook's input, given the session and the last tool known so far.</summary>
-    private IEnumerable<AgentEvent> Translate(JsonNode input, string? sessionId, string? lastTool)
+    private static IEnumerable<AgentEvent> Translate(JsonNode input, string questionTool, string? sessionId, string? lastTool)
     {
         var session = (string?)input["session_id"];
         var text = (string?)input["last_assistant_message"];
@@ -186,7 +191,7 @@ internal sealed class HcAgentRuntime(
             case "PreToolUse":
                 var tool = (string?)input["tool_name"];
                 yield return new AgentEvent(AgentEvent.ToolUse, Name: tool);
-                if (tool == agent.QuestionTool)
+                if (tool == questionTool)
                 {
                     yield return new AgentEvent(AgentEvent.AgentMessage, Text: TerminalWait.Question);
                 }
@@ -194,7 +199,7 @@ internal sealed class HcAgentRuntime(
                 break;
 
             // A question is followed by one too, though it needs no permission.
-            case "Notification" when (string?)input["notification_type"] == "permission_prompt" && lastTool != agent.QuestionTool:
+            case "Notification" when (string?)input["notification_type"] == "permission_prompt" && lastTool != questionTool:
                 yield return new AgentEvent(AgentEvent.AgentMessage, Text: TerminalWait.Permission + (string?)input["message"]);
                 break;
 

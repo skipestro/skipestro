@@ -17,7 +17,7 @@ public sealed record HeldTask(string Id, string Title, string Status);
 
 /// <summary>
 /// Finds what goes nowhere until a person acts: stopped tasks, tasks whose agent asks a person, recently failed ones, queued ones that no online
-/// worker able to sign in to Claude can take, because none serves all of their repositories, and workers offline
+/// worker can take, because none has their agent ready or serves all of their repositories, and workers offline
 /// for long with tasks that wait for them.
 /// </summary>
 public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOptions> options, TimeProvider timeProvider)
@@ -32,7 +32,7 @@ public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOption
         var since = (timeProvider.GetUtcNow() - RecentFailures).ToString("O");
         var tasks = await connection.QueryAsync<TaskRow>(
             """
-            SELECT id AS Id, title AS Title, status AS Status, error AS Error, stop_pending AS StopPending,
+            SELECT id AS Id, title AS Title, status AS Status, error AS Error, agent AS Agent, stop_pending AS StopPending,
                    updated_at AS UpdatedAt
             FROM tasks
             WHERE status IN @waiting OR (status = @failed AND updated_at >= @since)
@@ -45,10 +45,11 @@ public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOption
                 since,
             });
         var onlineSince = timeProvider.GetUtcNow() - options.Value.WorkerOfflineAfter;
-        var workers = (await connection.QueryAsync<(string Repositories, string? LastSeenAt)>(
-                "SELECT repositories, last_seen_at FROM workers WHERE agent_auth <> @noAuth",
-                new { noAuth = nameof(AgentAuth.None) }))
-            .Select(r => new SigningWorker(
+        var workers = (await connection.QueryAsync<(string Id, string Repositories, string Agents, string? LastSeenAt)>(
+                "SELECT id, repositories, agents, last_seen_at FROM workers ORDER BY id"))
+            .Select(r => new RegisteredWorker(
+                r.Id,
+                JsonSerializer.Deserialize<List<WorkerAgent>>(r.Agents) ?? [],
                 (JsonSerializer.Deserialize<List<string>>(r.Repositories) ?? []).ToHashSet(StringComparer.Ordinal),
                 r.LastSeenAt is not null && Parse(r.LastSeenAt) >= onlineSince))
             .ToList();
@@ -68,7 +69,7 @@ public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOption
                 SwarmTaskStatus.Stopped when task.StopPending => "Stopping: waits for its worker to end the run.",
                 SwarmTaskStatus.Stopped => "Stopped: continue it, queue it again or cancel it.",
                 SwarmTaskStatus.Failed => string.IsNullOrWhiteSpace(task.Error) ? "Failed." : task.Error,
-                _ => NoWorkerFor(repositories[task.Id].ToList(), workers),
+                _ => NoWorkerFor(task.Agent ?? options.Value.DefaultAgent, repositories[task.Id].ToList(), workers),
             };
             if (reason is not null)
             {
@@ -113,24 +114,39 @@ public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOption
         SwarmTaskStatus.Assigned, SwarmTaskStatus.Running, SwarmTaskStatus.Stopped, SwarmTaskStatus.InReview,
     ];
 
-    /// <summary>Why no worker can take a queued task with these repositories, or null if one can.</summary>
-    private static string? NoWorkerFor(List<string> repositories, List<SigningWorker> workers)
+    /// <summary>Why no worker can take a queued task with this agent and these repositories, or null if one can.</summary>
+    private static string? NoWorkerFor(string agent, List<string> repositories, List<RegisteredWorker> workers)
     {
-        var capable = workers.Where(w => repositories.All(w.Repositories.Contains)).ToList();
+        if (workers.Count == 0)
+        {
+            return "Queued: no worker has registered.";
+        }
+
+        var ready = workers.Where(w => w.Agents.Any(a => a.Ready && a.Name == agent)).ToList();
+        if (ready.Count == 0)
+        {
+            var problems = workers
+                .SelectMany(w => w.Agents.Where(a => a.Name == agent).Select(a => $"{w.Id}: {a.Problem}"))
+                .ToList();
+            return problems.Count == 0
+                ? $"Queued: no worker has the agent {agent}."
+                : $"Queued: the agent {agent} is not ready on any worker ({string.Join("; ", problems)}).";
+        }
+
+        var capable = ready.Where(w => repositories.All(w.Repositories.Contains)).ToList();
         var names = string.Join(", ", repositories);
         return capable switch
         {
             _ when capable.Any(w => w.Online) => null,
-            [] when workers.Count == 0 => "Queued: no worker that can sign in to Claude has registered.",
-            [] => $"Queued: no worker that can sign in to Claude serves {names}.",
-            _ => $"Queued: every worker that serves {names} is offline.",
+            [] => $"Queued: no worker with the agent {agent} serves {names}.",
+            _ => $"Queued: every worker with the agent {agent} that serves {names} is offline.",
         };
     }
 
     private static DateTimeOffset Parse(string time) => DateTimeOffset.Parse(time, System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>A registered worker able to sign in to Claude, with what it serves.</summary>
-    private sealed record SigningWorker(HashSet<string> Repositories, bool Online);
+    /// <summary>A registered worker with its agents and what it serves.</summary>
+    private sealed record RegisteredWorker(string Id, List<WorkerAgent> Agents, HashSet<string> Repositories, bool Online);
 
     private sealed class TaskRow
     {
@@ -138,6 +154,7 @@ public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOption
         public string Title { get; init; } = "";
         public string Status { get; init; } = "";
         public string? Error { get; init; }
+        public string? Agent { get; init; }
         public bool StopPending { get; init; }
         public string UpdatedAt { get; init; } = "";
     }

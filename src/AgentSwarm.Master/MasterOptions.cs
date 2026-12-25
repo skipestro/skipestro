@@ -50,9 +50,13 @@ public sealed class MasterOptions
     /// </summary>
     public string ModelLabelPrefix { get; set; } = "model:";
 
+    /// <summary>The agent of a task that names none, by its name in the workers' settings.</summary>
+    public string DefaultAgent { get; set; } = "claude";
+
     /// <summary>
-    /// The model of a task that names none, as Claude Code takes it: an alias such as <c>sonnet</c> or a
-    /// full model id. Without one, the worker's settings decide, and without those Claude Code.
+    /// The model of a task that names none, as <see cref="DefaultAgent"/> takes it: for Claude Code an alias such as
+    /// <c>sonnet</c> or a full model id. Without one, the worker's settings decide, and without those the agent; so
+    /// they do for a task on another agent, which may not know this model.
     /// </summary>
     public string? DefaultModel { get; set; }
 

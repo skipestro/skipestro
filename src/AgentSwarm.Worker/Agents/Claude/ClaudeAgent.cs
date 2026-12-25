@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgentSwarm.Contracts;
 using AgentSwarm.Worker.Agents.Hc;
 using Microsoft.Extensions.Options;
 
@@ -19,6 +20,23 @@ internal sealed class ClaudeAgent(IOptions<AgentsOptions> agents, ILogger<Claude
 
     public string QuestionTool => "AskUserQuestion";
 
+    public WorkerAgent Check()
+    {
+        var options = agents.Value.ByName[Name];
+        var signIn = ClaudeCredentials.Detect(options, Environment.GetEnvironmentVariable, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        if (ClaudeCredentials.HasKeyAndToken(options, Environment.GetEnvironmentVariable))
+        {
+            logger.LogWarning(
+                "Both {ApiKey} and {Token} are set; Claude Code signs in with the API key. Remove the one not meant.",
+                ClaudeCredentials.ApiKeyVariable,
+                ClaudeCredentials.TokenVariable);
+        }
+
+        var problem = AgentProgram.Missing(Command(options))
+            ?? (signIn is null ? $"no credentials: set {ClaudeCredentials.ApiKeyVariable} or {ClaudeCredentials.TokenVariable}" : null);
+        return new WorkerAgent(Name, signIn, problem);
+    }
+
     public async Task<AgentCommand> PrepareAsync(AgentRunRequest request, TurnFolders folders, CancellationToken cancellationToken)
     {
         var options = agents.Value.ByName[Name];
@@ -28,10 +46,9 @@ internal sealed class ClaudeAgent(IOptions<AgentsOptions> agents, ILogger<Claude
         var settingsFile = Path.Combine(folders.Files, "settings.json");
         await File.WriteAllTextAsync(settingsFile, Settings(folders.Events), cancellationToken);
 
-        // Not a script: the one npm installs on Windows would take the prompt apart.
         List<string> command =
         [
-            options.Command ?? "claude",
+            Command(options),
             "--setting-sources", "project",
             "--settings", settingsFile,
             "--append-system-prompt", AgentRules.Text,
@@ -67,6 +84,9 @@ internal sealed class ClaudeAgent(IOptions<AgentsOptions> agents, ILogger<Claude
     }
 
     public IReadOnlyList<AgentEvent> ReadUsage(string transcript) => _usage.Read(transcript);
+
+    // Not a script: the one npm installs on Windows would take the prompt apart.
+    private static string Command(AgentOptions options) => options.Command ?? "claude";
 
     private static string Settings(string events) => JsonSerializer.Serialize(new
     {

@@ -15,9 +15,9 @@
     {
         <FluentBadge Color="BadgeColor.Danger" Appearance="BadgeAppearance.Tint">@_offline offline</FluentBadge>
     }
-    @if (_withoutClaude > 0)
+    @if (_withoutAgent > 0)
     {
-        <FluentBadge Color="BadgeColor.Warning" Appearance="BadgeAppearance.Tint">@_withoutClaude without Claude</FluentBadge>
+        <FluentBadge Color="BadgeColor.Warning" Appearance="BadgeAppearance.Tint">@_withoutAgent without an agent</FluentBadge>
     }
 </span>
 
@@ -25,7 +25,7 @@
     private IReadOnlyDictionary<string, int> _counts = new Dictionary<string, int>();
     private int _ready;
     private int _busy;
-    private int _withoutClaude;
+    private int _withoutAgent;
     private int _offline;
 
     protected override async Task LoadAsync(CancellationToken cancellationToken)
@@ -33,9 +33,9 @@
         _counts = await Store.CountByStatusAsync(cancellationToken);
         var workers = await Registry.ListAsync(cancellationToken);
         var online = workers.Where(w => w.Online).ToList();
-        _ready = online.Count(w => w.AgentAuth != AgentAuth.None);
+        _ready = online.Count(w => w.Agents.Any(a => a.Ready));
         _busy = online.Count(w => w.CurrentTask is not null);
-        _withoutClaude = online.Count - _ready;
+        _withoutAgent = online.Count - _ready;
         _offline = workers.Count - online.Count;
     }
 

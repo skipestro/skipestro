@@ -29,8 +29,8 @@ still to do is in the issues, ideas not yet decided on the
 - For real agent runs, `hc` ([herdr](https://herdr.dev)) and `claude` on the PATH, the agent set up on the worker
   (`Agents__claude__Command=claude`), and a way for it to sign in to Claude: an API key in `ANTHROPIC_API_KEY`, a subscription
   token from `claude setup-token` in `CLAUDE_CODE_OAUTH_TOKEN`, or `claude` signed in to a subscription as the user
-  the worker runs as. The worker tells the master which one it found when it registers; one that has none is
-  flagged on the dashboard and given no tasks. An API key wins over a token, which wins over a stored sign-in.
+  the worker runs as. The worker tells the master its agents when it registers; one whose program or credentials
+  are missing is flagged on the dashboard and given no tasks. An API key wins over a token, which wins over a stored sign-in.
 
 ## Running locally
 
@@ -81,7 +81,7 @@ worker pushes the task branch, and only it: a history the agent rewrote, such as
 replaces the pushed one with `--force-with-lease`, so a task branch someone else moved is never overwritten.
 
 Open `http://localhost:5080/` for the web UI: a dashboard with the tasks that wait for a person (stopped ones,
-ones failed in the last week, queued ones that no online worker able to sign in to Claude can take, and workers
+ones failed in the last week, queued ones that no online worker can take, and workers
 offline for more than 10 minutes with the tasks that wait for them) and a card per registered worker (online while its heartbeats come, its state, the task
 it runs and for how long, that task's latest event, and the tasks in review or stopped it still holds), the task
 list, filtered to open, in review, finished or all tasks,
@@ -135,10 +135,15 @@ pull request; every one links the issue and the task's other pull requests. The 
 merged, and the master then closes the issue itself. Reviews on any of them go back to the same session, grouped by
 repository; one closed without merging cancels the task, and the issue's comment says which were merged already.
 
+A task runs on the agent `Master:DefaultAgent` names (`claude` unless set) or on the one it asks for: `agent` in
+`POST /tasks` and in the MCP tools `create_task` and `queue_draft`, or the choice on a draft's page. It waits for a worker
+that has the agent, and stays with that agent afterwards, also when it is started again.
+
 A label such as `model:haiku` on the issue picks the model its task runs on (`Master:ModelLabelPrefix`): an alias
 Claude Code knows (`haiku`, `sonnet`, `opus`) or a full model id. A task that names none runs on
 `Master:WorkspaceModel` if it works across a workspace (an issue in its root, with members), else on
-`Master:DefaultModel`, and without those on the worker's `Agents:claude:Model` or Claude Code's default. The model is not
+`Master:DefaultModel`, and without those on the worker's `Agents:claude:Model` or Claude Code's default. The
+master's defaults are for the default agent alone; another one runs on the `Model` of its settings on the worker. The model is not
 checked in advance: a name Claude Code does not know fails the task. A rule of thumb: Haiku for simple changes that
 need no design decisions (its label set by hand), Sonnet as the default, Opus for work across a workspace.
 

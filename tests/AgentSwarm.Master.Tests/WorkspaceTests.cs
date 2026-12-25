@@ -108,8 +108,8 @@ public sealed class WorkspaceTests : IAsyncLifetime
     [Fact]
     public async Task Workspace_task_goes_to_a_worker_serving_all_its_repositories_with_the_layout_in_the_prompt()
     {
-        await _registry.RegisterAsync(new RegisterRequest("partial", Protocol.Version, ["root", "backend"], AgentAuth.ApiKey), Ct);
-        await _registry.RegisterAsync(new RegisterRequest("full", Protocol.Version, ["root", "backend", "frontend", "deploy"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("partial", Protocol.Version, ["root", "backend"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("full", Protocol.Version, ["root", "backend", "frontend", "deploy"], [new WorkerAgent("claude")]), Ct);
         var task = await _tasks.CreateAsync("root", "Add a page", "Show the orders.", Ct, TaskTargets.Resolve(_options, "root").Target);
 
         Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
@@ -136,7 +136,7 @@ public sealed class WorkspaceTests : IAsyncLifetime
         _options.WorkspaceModel = "opus";
         foreach (var worker in new[] { "full-1", "full-2", "full-3" })
         {
-            await _registry.RegisterAsync(new RegisterRequest(worker, Protocol.Version, ["root", "backend", "frontend", "deploy"], AgentAuth.ApiKey), Ct);
+            await _registry.RegisterAsync(new RegisterRequest(worker, Protocol.Version, ["root", "backend", "frontend", "deploy"], [new WorkerAgent("claude")]), Ct);
         }
 
         var workspace = await _tasks.CreateAsync("root", "Add a page", "", Ct, TaskTargets.Resolve(_options, "root").Target);

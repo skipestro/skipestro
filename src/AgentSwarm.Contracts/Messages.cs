@@ -8,27 +8,21 @@ public sealed record RegisterRequest(
     string WorkerId,
     int ProtocolVersion,
     IReadOnlyList<string> Repositories,
-    AgentAuth AgentAuth,
+    IReadOnlyList<WorkerAgent> Agents,
     string? Version = null,
     IReadOnlyList<HeldAssignment>? Tasks = null);
 
 /// <summary>A task a worker holds, with the number of the assignment it holds it under.</summary>
 public sealed record HeldAssignment(string TaskId, int Assignment);
 
-/// <summary>How a worker's agent signs in to Claude, as far as the worker can tell from its settings.</summary>
-public enum AgentAuth
+/// <summary>
+/// An agent set up on a worker, by the name tasks ask for it. <paramref name="SignIn"/> says how it signs in to its model, and
+/// <paramref name="Problem"/> what keeps it from running a session, as far as the worker can tell from its settings; an
+/// agent with a problem is given no tasks.
+/// </summary>
+public sealed record WorkerAgent(string Name, string? SignIn = null, string? Problem = null)
 {
-    /// <summary>No credentials found: the worker cannot run a session, so it is given no tasks.</summary>
-    None,
-
-    /// <summary>An API key, <c>ANTHROPIC_API_KEY</c>.</summary>
-    ApiKey,
-
-    /// <summary>A subscription's long-lived token from <c>claude setup-token</c>, <c>CLAUDE_CODE_OAUTH_TOKEN</c>.</summary>
-    SubscriptionToken,
-
-    /// <summary>A subscription signed in by <c>claude</c> itself, kept in its credentials file.</summary>
-    SubscriptionLogin,
+    public bool Ready => Problem is null;
 }
 
 /// <summary>
@@ -64,6 +58,8 @@ public sealed record CommitAuthor(string Name, string Email)
 /// <summary>
 /// Master to worker: run a task, on <paramref name="Model"/> if the master chose one (an alias such as
 /// <c>haiku</c> or a full model id), else on the model the worker's settings name.
+/// <paramref name="Agent"/> is the name of the agent to run it, the one that later runs of the task on this worker resume;
+/// an assignment from before agents had names means Claude Code.
 /// <paramref name="Assignment"/> grows each time the master assigns the task again; the worker puts it on every
 /// event of the task, and the master ignores events of an older one.
 /// </summary>
@@ -74,7 +70,8 @@ public sealed record AssignTask(
     string Description,
     string? ResumeSessionId = null,
     string? Model = null,
-    int Assignment = 0);
+    int Assignment = 0,
+    string Agent = "claude");
 
 /// <summary>
 /// Master to worker: resume the finished session of a task with one more message, e.g. the

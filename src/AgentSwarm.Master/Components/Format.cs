@@ -70,18 +70,10 @@ internal static class Format
 
     public static string ShortSha(string sha) => sha[..Math.Min(10, sha.Length)];
 
-    public static string AgentAuth(AgentAuth auth) => auth switch
-    {
-        Contracts.AgentAuth.ApiKey => "API key",
-        Contracts.AgentAuth.SubscriptionToken => "subscription token",
-        Contracts.AgentAuth.SubscriptionLogin => "subscription login",
-        _ => "none: gets no tasks",
-    };
-
     /// <summary>A worker's state as words.</summary>
     public static string WorkerStateText(WorkerState state) => state switch
     {
-        WorkerState.NoClaude => "No Claude",
+        WorkerState.NoAgent => "No agent",
         _ => state.ToString(),
     };
 
@@ -89,7 +81,7 @@ internal static class Format
     public static BadgeColor WorkerStateColor(WorkerState state) => state switch
     {
         WorkerState.Busy or WorkerState.Starting => BadgeColor.Brand,
-        WorkerState.NoClaude => BadgeColor.Warning,
+        WorkerState.NoAgent => BadgeColor.Warning,
         _ => BadgeColor.Informative,
     };
 

@@ -11,8 +11,8 @@ using Microsoft.Extensions.Options;
 namespace AgentSwarm.Master.Scheduling;
 
 /// <summary>
-/// Gives queued tasks to registered workers that serve every repository of the task and run no other task;
-/// a worker whose agent cannot sign in to Claude gets none, nor does one that is offline, since its command would
+/// Gives queued tasks to registered workers that serve every repository of the task, have its agent ready and run no
+/// other task. One that is offline gets none, since its command would
 /// wait in its queue while another worker could take the task.
 /// The status change and the AssignTask command are written in one transaction.
 /// </summary>
@@ -35,17 +35,16 @@ public sealed class Scheduler(
 
         var workers = (await connection.QueryAsync<WorkerRow>(
             """
-            SELECT w.id AS Id, w.repositories AS Repositories,
+            SELECT w.id AS Id, w.repositories AS Repositories, w.agents AS Agents,
                    NOT EXISTS (SELECT 1 FROM tasks t
                                WHERE t.worker_id = w.id AND t.status IN @occupying) AS Idle
             FROM workers w
-            WHERE w.agent_auth <> @noAuth AND w.last_seen_at >= @onlineSince
+            WHERE w.last_seen_at >= @onlineSince
             ORDER BY w.registered_at
             """,
             new
             {
                 occupying = SwarmTaskStatus.OccupyingWorker,
-                noAuth = nameof(AgentAuth.None),
                 onlineSince = (timeProvider.GetUtcNow() - options.Value.WorkerOfflineAfter).ToString("O"),
             },
             transaction)).ToList();
@@ -53,7 +52,7 @@ public sealed class Scheduler(
         var queued = await connection.QueryAsync<QueuedRow>(
             """
             SELECT id AS Id, repository AS Repository, workspace AS Workspace, title AS Title,
-                   description AS Description, pending_message AS PendingMessage, model AS Model, assignment + 1 AS Assignment
+                   description AS Description, pending_message AS PendingMessage, agent AS Agent, model AS Model, assignment + 1 AS Assignment
             FROM tasks WHERE status = @queued ORDER BY created_at
             """,
             new { queued = SwarmTaskStatus.Queued },
@@ -92,20 +91,22 @@ public sealed class Scheduler(
                 repositories.Add(new TaskRepository(part.Repository, entry.Url, part.BaseBranch ?? entry.BaseBranch, part.Branch, part.Path, author));
             }
 
+            var agent = task.Agent ?? options.Value.DefaultAgent;
             var worker = repositories.Count == 0
                 ? null
-                : workers.FirstOrDefault(w => w.Idle && repositories.All(r => w.Has(r.Name)));
+                : workers.FirstOrDefault(w => w.Idle && w.Runs(agent) && repositories.All(r => w.Has(r.Name)));
             if (worker is null)
             {
                 continue;
             }
 
             await connection.ExecuteAsync(
-                "UPDATE tasks SET status = @status, worker_id = @workerId, assignment = @assignment, pending_message = NULL, updated_at = @now WHERE id = @id",
+                "UPDATE tasks SET status = @status, worker_id = @workerId, agent = @agent, assignment = @assignment, pending_message = NULL, updated_at = @now WHERE id = @id",
                 new
                 {
                     status = SwarmTaskStatus.Assigned,
                     workerId = worker.Id,
+                    agent,
                     assignment = task.Assignment,
                     now = timeProvider.GetUtcNow().ToString("O"),
                     id = task.Id,
@@ -116,7 +117,7 @@ public sealed class Scheduler(
                 Subjects.WorkerCommands(worker.Id),
                 MessageTypes.AssignTask,
                 task.Id,
-                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories), Model: task.Model ?? ModelFor(SpansWorkspace(task, repositories)), Assignment: task.Assignment));
+                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories), Model: task.Model ?? ModelFor(agent, SpansWorkspace(task, repositories)), Assignment: task.Assignment, Agent: agent));
             await TaskEvents.AddAsync(transaction, task.Id, TaskEvents.Assigned, worker.Id, timeProvider.GetUtcNow());
 
             worker.Idle = false;
@@ -161,9 +162,9 @@ public sealed class Scheduler(
     private static bool SpansWorkspace(QueuedRow task, List<TaskRepository> repositories) =>
         repositories.Count > 1 && repositories[0].Name == task.Repository;
 
-    /// <summary>The model of a task that names none: the workspace model for work across a workspace, else the default.</summary>
-    private string? ModelFor(bool spansWorkspace) =>
-        (spansWorkspace ? Setting(options.Value.WorkspaceModel) : null) ?? Setting(options.Value.DefaultModel);
+    /// <summary>The model of a task that names none: the workspace model for work across a workspace, else the default. Both are names the default agent knows.</summary>
+    private string? ModelFor(string agent, bool spansWorkspace) =>
+        agent != options.Value.DefaultAgent ? null : (spansWorkspace ? Setting(options.Value.WorkspaceModel) : null) ?? Setting(options.Value.DefaultModel);
 
     private static string? Setting(string? model) => string.IsNullOrWhiteSpace(model) ? null : model.Trim();
 
@@ -224,7 +225,12 @@ public sealed class Scheduler(
 
         public string Repositories { get; init; } = "[]";
 
+        public string Agents { get; init; } = "[]";
+
         public bool Idle { get; set; }
+
+        public bool Runs(string agent) =>
+            System.Text.Json.JsonSerializer.Deserialize<WorkerAgent[]>(Agents)?.Any(a => a.Ready && a.Name == agent) == true;
 
         public bool Has(string repository) =>
             System.Text.Json.JsonSerializer.Deserialize<string[]>(Repositories)?.Contains(repository, StringComparer.Ordinal) == true;
@@ -240,6 +246,9 @@ public sealed class Scheduler(
 
         /// <summary>Review feedback for a task whose earlier worker is gone, to put in the new session's prompt.</summary>
         public string? PendingMessage { get; init; }
+
+        /// <summary>The agent the task asks for or ran on; null for the default one.</summary>
+        public string? Agent { get; init; }
 
         public string? Model { get; init; }
 

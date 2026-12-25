@@ -186,9 +186,10 @@ public sealed class SwarmTools(
         [Description("The model to run on; omit for the master's default.")] string? model = null,
         [Description("Per repository, the name of its task branch; omit for the name the branch template makes. If it cannot make one, the call is refused with the reason: give a name then.")]
         IReadOnlyDictionary<string, string>? branches = null,
+        [Description("The agent to run it, by its name in list_workers, such as claude; omit for the master's default.")] string? agent = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await creation.CreateAsync(new CreateTaskRequest(repository, title, description, members, baseBranches, model, branches), cancellationToken);
+        var result = await creation.CreateAsync(new CreateTaskRequest(repository, title, description, members, baseBranches, model, branches, Agent: agent), cancellationToken);
         return result.Task ?? throw new McpException(Joined(result.Errors));
     }
 
@@ -209,9 +210,10 @@ public sealed class SwarmTools(
         [Description("The model to run on; omit for the draft's or the master's default.")] string? model = null,
         [Description("Per repository, the name of its task branch; omit for the name the branch template makes. If it cannot make one, the call is refused with the reason: give a name then.")]
         IReadOnlyDictionary<string, string>? branches = null,
+        [Description("The agent to run it, by its name in list_workers, such as claude; omit for the draft's or the master's default.")] string? agent = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await drafts.QueueAsync(id, new QueueDraftRequest(title, description, members, baseBranches, model, branches), cancellationToken);
+        var result = await drafts.QueueAsync(id, new QueueDraftRequest(title, description, members, baseBranches, model, branches, Agent: agent), cancellationToken);
         if (result.Outcome == ControlOutcome.Refused)
         {
             throw new McpException(Joined(result.Errors));

@@ -97,7 +97,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             Assert.Contains(details.Events, e => e.Kind == "Started");
             Assert.Contains(details.Events, e => e.Kind == "ToolUse");
             Assert.Contains(details.Events, e => e.Kind == "Result:Succeeded");
-            Assert.Equal("haiku", task.Model);
+            Assert.Equal(("claude", "haiku"), (task.Agent, task.Model));
             Assert.Contains("Done on haiku.", details.Events.Select(e => e.Summary));
 
             // The web UI renders the task on the server before its interactive connection takes over.
@@ -115,7 +115,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             Assert.Contains("API key", dashboard, StringComparison.Ordinal);
             Assert.Contains("Online", dashboard, StringComparison.Ordinal);
             var workerList = await client.GetStringAsync(new Uri("/workers", UriKind.Relative), TestContext.Current.CancellationToken);
-            Assert.Contains("\"agentAuth\":\"ApiKey\"", workerList, StringComparison.Ordinal);
+            Assert.Contains("\"agents\":[{\"name\":\"claude\",\"signIn\":\"API key\"", workerList, StringComparison.Ordinal);
 
             // The worker reports its build, which the dashboard shows beside the master's own.
             Assert.Contains($"\"version\":\"{NodeVersion.Current}\"", workerList, StringComparison.Ordinal);

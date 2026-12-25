@@ -4,7 +4,6 @@ using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Nats;
 using AgentSwarm.Messaging.Sqlite;
 using AgentSwarm.Worker.Agents;
-using AgentSwarm.Worker.Agents.Claude;
 using AgentSwarm.Worker.Execution;
 using Dapper;
 using Microsoft.Extensions.Options;
@@ -25,7 +24,7 @@ public sealed class WorkerMessagingService(
     InboxProcessor inboxProcessor,
     WorkerCommandApplier commandApplier,
     IOptions<WorkerOptions> options,
-    IOptions<AgentsOptions> agents,
+    IAgentRuntime runtime,
     TimeProvider timeProvider,
     ILogger<WorkerMessagingService> logger) : BackgroundService
 {
@@ -36,8 +35,8 @@ public sealed class WorkerMessagingService(
     {
         var settings = options.Value;
         await StreamTopology.EnsureStreamsAsync(jetStream, logger, stoppingToken);
-        var auth = DetectAuth();
-        await RegisterAsync(settings, auth, stoppingToken);
+        var agents = CheckAgents();
+        await RegisterAsync(settings, agents, stoppingToken);
 
         // Watched only once the first connection is made, so that opening it is not taken for a reconnection.
         var reconnected = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
@@ -55,7 +54,7 @@ public sealed class WorkerMessagingService(
             await Task.WhenAll(
                 EnvelopeConsumer.RunAsync(consumer, inboxProcessor, commandApplier.HandleAsync, logger, stoppingToken),
                 SendHeartbeatsAsync(settings, stoppingToken),
-                RegisterOnReconnectAsync(settings, auth, reconnected.Reader, stoppingToken));
+                RegisterOnReconnectAsync(settings, agents, reconnected.Reader, stoppingToken));
         }
         finally
         {
@@ -68,7 +67,7 @@ public sealed class WorkerMessagingService(
     /// meanwhile, or have changed its tasks, and the worker may have lost some. A refusal is only logged: the worker
     /// is registered, and the next reconnection tries again.
     /// </summary>
-    internal async Task RegisterOnReconnectAsync(WorkerOptions settings, AgentAuth auth, ChannelReader<bool> reconnected, CancellationToken stoppingToken)
+    internal async Task RegisterOnReconnectAsync(WorkerOptions settings, IReadOnlyList<WorkerAgent> agents, ChannelReader<bool> reconnected, CancellationToken stoppingToken)
     {
         try
         {
@@ -77,7 +76,7 @@ public sealed class WorkerMessagingService(
                 logger.LogInformation("The connection to NATS is restored; registering again.");
                 try
                 {
-                    await RegisterAsync(settings, auth, stoppingToken);
+                    await RegisterAsync(settings, agents, stoppingToken);
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -123,31 +122,20 @@ public sealed class WorkerMessagingService(
         }
     }
 
-    private AgentAuth DetectAuth()
+    private IReadOnlyList<WorkerAgent> CheckAgents()
     {
-        if (!agents.Value.ByName.TryGetValue(ClaudeAgent.AgentName, out var claude))
+        var agents = runtime.CheckAgents();
+        if (agents.Count == 0)
         {
-            logger.LogWarning("No agent is set up: add {Agent} to the section Agents and restart the worker. The master gives it no tasks until then.", ClaudeAgent.AgentName);
-            return AgentAuth.None;
+            logger.LogWarning("No agent is set up: add one to the section Agents and restart the worker. The master gives it no tasks until then.");
         }
 
-        var auth = ClaudeCredentials.Detect(claude, Environment.GetEnvironmentVariable, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-        if (auth == AgentAuth.None)
+        foreach (var agent in agents.Where(a => !a.Ready))
         {
-            logger.LogWarning(
-                "No Claude credentials: set {ApiKey} or {Token} in Agents:claude:Environment and restart the worker. The master gives it no tasks until then.",
-                ClaudeCredentials.ApiKeyVariable,
-                ClaudeCredentials.TokenVariable);
-        }
-        else if (ClaudeCredentials.HasKeyAndToken(claude, Environment.GetEnvironmentVariable))
-        {
-            logger.LogWarning(
-                "Both {ApiKey} and {Token} are set; the agent signs in with the API key. Remove the one not meant.",
-                ClaudeCredentials.ApiKeyVariable,
-                ClaudeCredentials.TokenVariable);
+            logger.LogWarning("The agent {Agent} gets no tasks: {Problem}. Mend it in the section Agents and restart the worker.", agent.Name, agent.Problem);
         }
 
-        return auth;
+        return agents;
     }
 
     /// <summary>The tasks the worker holds a row for, except those whose working copy is already being dropped.</summary>
@@ -160,7 +148,7 @@ public sealed class WorkerMessagingService(
         return rows.Select(r => new HeldAssignment(r.TaskId, r.Assignment)).ToList();
     }
 
-    private async Task RegisterAsync(WorkerOptions settings, AgentAuth auth, CancellationToken stoppingToken)
+    private async Task RegisterAsync(WorkerOptions settings, IReadOnlyList<WorkerAgent> agents, CancellationToken stoppingToken)
     {
         while (true)
         {
@@ -170,7 +158,7 @@ public sealed class WorkerMessagingService(
                     settings.Id,
                     Protocol.Version,
                     settings.Repositories.Keys.ToList(),
-                    auth,
+                    agents,
                     NodeVersion.Current,
                     await HeldTasksAsync(stoppingToken));
                 var reply = await nats.RequestAsync(
@@ -186,7 +174,7 @@ public sealed class WorkerMessagingService(
                     throw new InvalidOperationException($"The master refused worker {settings.Id}: {result.Reason}");
                 }
 
-                logger.LogInformation("Registered with the master as {WorkerId}; Claude sign-in: {Auth}.", settings.Id, auth);
+                logger.LogInformation("Registered with the master as {WorkerId}; agents: {Agents}.", settings.Id, string.Join(", ", agents.Where(a => a.Ready).Select(a => a.Name)));
                 return;
             }
             catch (NatsException ex)

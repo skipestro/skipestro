@@ -77,6 +77,13 @@ internal static class WorkerSchema
             -- The AssignTask (JSON) of a newer assignment that arrived during a run; it starts when the run ends.
             ALTER TABLE local_tasks ADD COLUMN replacement TEXT;
             """),
+        new(
+            16,
+            "the agent of a task",
+            """
+            -- Until now every session was one of Claude Code.
+            ALTER TABLE local_tasks ADD COLUMN agent TEXT NOT NULL DEFAULT 'claude';
+            """),
     ];
 }
 

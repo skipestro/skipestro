@@ -1,4 +1,3 @@
-using AgentSwarm.Contracts;
 using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Agents.Claude;
 
@@ -18,7 +17,7 @@ public sealed class ClaudeCredentialsTests : IDisposable
     {
         var agent = Agent(("ANTHROPIC_API_KEY", "sk-ant-x"), ("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-y"));
 
-        Assert.Equal(AgentAuth.ApiKey, Detect(agent));
+        Assert.Equal(ClaudeCredentials.ApiKey, Detect(agent));
         Assert.True(ClaudeCredentials.HasKeyAndToken(agent, Lookup));
     }
 
@@ -27,7 +26,7 @@ public sealed class ClaudeCredentialsTests : IDisposable
     {
         _environment["CLAUDE_CODE_OAUTH_TOKEN"] = "sk-ant-oat-y";
 
-        Assert.Equal(AgentAuth.SubscriptionToken, Detect(Agent()));
+        Assert.Equal(ClaudeCredentials.SubscriptionToken, Detect(Agent()));
         Assert.False(ClaudeCredentials.HasKeyAndToken(Agent(), Lookup));
     }
 
@@ -36,22 +35,22 @@ public sealed class ClaudeCredentialsTests : IDisposable
     {
         _environment["ANTHROPIC_API_KEY"] = "sk-ant-x";
 
-        Assert.Equal(AgentAuth.None, Detect(Agent(("ANTHROPIC_API_KEY", ""))));
+        Assert.Null(Detect(Agent(("ANTHROPIC_API_KEY", ""))));
     }
 
     [Fact]
     public void Stored_sign_in_is_found_in_the_profile_or_the_configured_folder()
     {
-        Assert.Equal(AgentAuth.None, Detect(Agent()));
+        Assert.Null(Detect(Agent()));
 
         Directory.CreateDirectory(Path.Combine(_profile, ".claude"));
         File.WriteAllText(Path.Combine(_profile, ".claude", ".credentials.json"), "{}");
-        Assert.Equal(AgentAuth.SubscriptionLogin, Detect(Agent()));
+        Assert.Equal(ClaudeCredentials.SubscriptionLogin, Detect(Agent()));
 
-        Assert.Equal(AgentAuth.None, Detect(Agent(("CLAUDE_CONFIG_DIR", Path.Combine(_profile, "elsewhere")))));
+        Assert.Null(Detect(Agent(("CLAUDE_CONFIG_DIR", Path.Combine(_profile, "elsewhere")))));
     }
 
-    private AgentAuth Detect(AgentOptions agent) => ClaudeCredentials.Detect(agent, Lookup, _profile);
+    private string? Detect(AgentOptions agent) => ClaudeCredentials.Detect(agent, Lookup, _profile);
 
     private string? Lookup(string name) => _environment.GetValueOrDefault(name);
 

@@ -16,7 +16,8 @@ public sealed record QueueDraftRequest(
     IReadOnlyList<string>? Members = null,
     IReadOnlyDictionary<string, string>? BaseBranches = null,
     string? Model = null,
-    IReadOnlyDictionary<string, string>? Branches = null);
+    IReadOnlyDictionary<string, string>? Branches = null,
+    string? Agent = null);
 
 /// <summary>What became of a request to queue a draft; a refused one says what is wrong, by field.</summary>
 public sealed record QueueDraftResult(ControlOutcome Outcome, IDictionary<string, string[]> Errors)
@@ -123,7 +124,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
         await using var connection = await database.OpenAsync(cancellationToken);
         var draft = await connection.QuerySingleOrDefaultAsync<DraftRow>(
             """
-            SELECT repository AS Repository, title AS Title, description AS Description, status AS Status, model AS Model,
+            SELECT repository AS Repository, title AS Title, description AS Description, status AS Status, agent AS Agent, model AS Model,
                    draft_members AS Members, issue_number AS IssueNumber, issue_url AS IssueUrl
             FROM tasks WHERE id = @id
             """,
@@ -131,6 +132,11 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
         if (draft?.Status != SwarmTaskStatus.Draft)
         {
             return QueueDraftResult.Of(draft is null ? ControlOutcome.NotFound : ControlOutcome.WrongState);
+        }
+
+        if (AgentName.Error(request.Agent) is { } unusable)
+        {
+            return QueueDraftResult.Refused("agent", unusable);
         }
 
         var members = request.Members ?? (draft.Members is null ? null : JsonSerializer.Deserialize<List<string>>(draft.Members));
@@ -162,7 +168,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
 
         var queued = await connection.ExecuteAsync(
             """
-            UPDATE tasks SET status = @queued, title = @title, description = @description, model = @model, workspace = @workspace,
+            UPDATE tasks SET status = @queued, title = @title, description = @description, agent = @agent, model = @model, workspace = @workspace,
                              draft_members = NULL, updated_at = @now
             WHERE id = @id AND status = @draft
             """,
@@ -172,6 +178,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
                 draft = SwarmTaskStatus.Draft,
                 title,
                 description = Given(request.Description) is { } spec ? DescriptionOf(spec, draft.IssueUrl) : draft.Description,
+                agent = AgentName.Given(request.Agent) ?? draft.Agent,
                 model = Given(request.Model) ?? draft.Model,
                 workspace = target.Workspace,
                 now = at.ToString("O"),
@@ -233,6 +240,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
         public string Title { get; init; } = "";
         public string Description { get; init; } = "";
         public string Status { get; init; } = "";
+        public string? Agent { get; init; }
         public string? Model { get; init; }
         public string? Members { get; init; }
         public long? IssueNumber { get; init; }

@@ -79,7 +79,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
         Assert.Equal(["draft"], early.Errors.Keys);
         var draft = (await creation.CreateAsync(new CreateTaskRequest("app", "Fix", null, Draft: true), Ct)).Task!;
 
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
         await _scheduler.AssignQueuedAsync(Ct);
         Assert.Equal((SwarmTaskStatus.Draft, "", null), ((await _store.GetAsync(draft.Id, Ct))!.Status, draft.Description, draft.WorkerId));
         Assert.Empty(await _tools.ListTasksAsync(cancellationToken: Ct));
@@ -97,9 +97,23 @@ public sealed class SwarmToolsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Agent_is_named_when_a_task_is_created_or_its_draft_queued()
+    {
+        Assert.Equal("qwen", (await _tools.CreateTaskAsync("app", "Fix", "", agent: " Qwen ", cancellationToken: Ct)).Agent);
+        Assert.Null((await _tools.CreateTaskAsync("app", "Fix", "", cancellationToken: Ct)).Agent);
+        var refused = await Assert.ThrowsAsync<McpException>(() => _tools.CreateTaskAsync("app", "Fix", "", agent: "a b", cancellationToken: Ct));
+        Assert.StartsWith("agent: 'a b' cannot be", refused.Message, StringComparison.Ordinal);
+
+        var kept = await _store.CreateDraftAsync("app", "Idea", "", null, null, "qwen", Ct);
+        Assert.Equal("qwen", (await _tools.QueueDraftAsync(kept.Id, "Do it.", cancellationToken: Ct)).Agent);
+        var changed = await _store.CreateDraftAsync("app", "Idea", "", null, null, "qwen", Ct);
+        Assert.Equal("claude", (await _tools.QueueDraftAsync(changed.Id, "Do it.", agent: "claude", cancellationToken: Ct)).Agent);
+    }
+
+    [Fact]
     public async Task Draft_without_an_issue_can_be_deleted()
     {
-        var draft = await _store.CreateDraftAsync("app", "Idea", "", null, null, Ct);
+        var draft = await _store.CreateDraftAsync("app", "Idea", "", null, null, null, Ct);
 
         Assert.Null(await _tools.ControlTaskAsync(draft.Id, "delete", cancellationToken: Ct));
 
@@ -250,7 +264,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
 
     private async Task<TaskView> RunningTaskAsync()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
         var task = await _tools.CreateTaskAsync("app", "Fix", "", cancellationToken: Ct);
         await _scheduler.AssignQueuedAsync(Ct);
         await ApplyAsync(task.Id, 1, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.Started));

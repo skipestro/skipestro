@@ -5,6 +5,8 @@
 @inject TaskReview Review
 @inject TaskDeletion Deletion
 @inject TaskDrafts Drafts
+@inject WorkerRegistry Registry
+@inject Microsoft.Extensions.Options.IOptions<MasterOptions> Options
 @inject IDialogService Dialogs
 @inject NavigationManager Navigation
 @inject TimeProvider Clock
@@ -39,6 +41,10 @@ else
         @switch (_task.Status)
         {
             case SwarmTaskStatus.Draft when !_deciding:
+                @if (_agents.Count > 1)
+                {
+                    <FluentSelect TOption="string" TValue="string" Items="_agents" @bind-Value="_agent" AriaLabel="Agent" Width="10rem" />
+                }
                 <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size20.Play())" OnClick="QueueDraftAsync">Queue as it is</FluentButton>
                 @if (_task.IssueUrl is null)
                 {
@@ -126,6 +132,7 @@ else
                 {
                     <dt>Branch</dt><dd><BranchName Repository="_repositories[0]" /></dd>
                 }
+                <dt>Agent</dt><dd>@(_task.Agent ?? $"{Options.Value.DefaultAgent} (default)")</dd>
                 <dt>Model</dt><dd>@(_task.Model ?? "default")</dd>
                 <dt>Worker</dt><dd>@(_task.WorkerId ?? "–")</dd>
                 <dt>Created</dt><dd>@Format.Time(_task.CreatedAt)</dd>
@@ -178,6 +185,8 @@ else
     private IReadOnlyList<TaskChangeView> _changes = [];
     private IReadOnlyList<TaskEventView> _events = [];
     private IReadOnlyList<ResponseUsageView> _usage = [];
+    private IReadOnlyList<string> _agents = [];
+    private string? _agent;
     private bool _loaded;
     private bool _stopping;
     private string? _tab = "activity";
@@ -206,6 +215,17 @@ else
             _changes = await Store.GetChangesAsync(Id, cancellationToken);
             _events = await Store.GetEventsAsync(Id, cancellationToken);
             _usage = await Store.GetUsageAsync(Id, cancellationToken);
+        }
+
+        if (_task?.Status == SwarmTaskStatus.Draft)
+        {
+            _agent ??= _task.Agent ?? Options.Value.DefaultAgent;
+            _agents = (await Registry.ListAsync(cancellationToken))
+                .SelectMany(w => w.Agents.Select(a => a.Name))
+                .Append(_agent)
+                .Distinct()
+                .Order(StringComparer.Ordinal)
+                .ToList();
         }
 
         _loaded = true;
@@ -270,7 +290,7 @@ else
         {
             await DecideAsync(async () =>
             {
-                var result = await Drafts.QueueAsync(Id, null, CancellationToken.None, nameAnyway: true);
+                var result = await Drafts.QueueAsync(Id, new QueueDraftRequest(Agent: _agent), CancellationToken.None, nameAnyway: true);
                 return result.Outcome == ControlOutcome.Refused ? string.Join(" ", result.Errors.SelectMany(e => e.Value)) : null;
             });
         }

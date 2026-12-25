@@ -45,16 +45,36 @@ public sealed class TaskCreation(TaskStore store, IOptions<MasterOptions> option
             errors["draft"] = ["A draft takes its branches when it is queued."];
         }
 
+        if (AgentName.Error(request.Agent) is { } unusable)
+        {
+            errors["agent"] = [unusable];
+        }
+
         if (errors.Count > 0)
         {
             return new TaskCreationResult(null, errors);
         }
 
         var model = string.IsNullOrWhiteSpace(request.Model) ? null : request.Model.Trim();
+        var agent = AgentName.Given(request.Agent);
         var (repository, title, description) = (request.Repository.Trim(), request.Title.Trim(), request.Description ?? "");
         var task = request.Draft
-            ? await store.CreateDraftAsync(repository, title, description, request.Members, model, cancellationToken)
-            : await store.CreateAsync(repository, title, description, cancellationToken, target, model, id);
+            ? await store.CreateDraftAsync(repository, title, description, request.Members, model, agent, cancellationToken)
+            : await store.CreateAsync(repository, title, description, cancellationToken, target, model, id, agent);
         return new TaskCreationResult(task, errors);
     }
+}
+
+/// <summary>The agent a request names.</summary>
+internal static class AgentName
+{
+    /// <summary>The name as workers register it, or null if none is given.</summary>
+    public static string? Given(string? agent) => string.IsNullOrWhiteSpace(agent) ? null : agent.Trim().ToLowerInvariant();
+
+    /// <summary>
+    /// What is wrong with the name, if anything. A name no worker has is taken: the worker may register later, and
+    /// until then <see cref="TaskAttention"/> says what the task waits for.
+    /// </summary>
+    public static string? Error(string? agent) =>
+        Given(agent) is { } name && !Contracts.Subjects.IsValidToken(name) ? $"'{name}' cannot be an agent's name: letters, digits, '-' and '_' only." : null;
 }

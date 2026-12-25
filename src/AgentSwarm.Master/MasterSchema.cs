@@ -283,5 +283,18 @@ internal static class MasterSchema
             UPDATE task_events SET kind = 'Continued' WHERE kind = 'Answered';
             DROP TABLE task_questions;
             """),
+        new(
+            32,
+            "agents by name",
+            """
+            -- The agents a worker registered with, as JSON; it sends them again when it connects.
+            ALTER TABLE workers ADD COLUMN agents TEXT NOT NULL DEFAULT '[]';
+            ALTER TABLE workers DROP COLUMN agent_auth;
+
+            -- The agent a task asks for, or the default one from its first assignment on: only it can resume its
+            -- sessions. Until now that was Claude Code.
+            ALTER TABLE tasks ADD COLUMN agent TEXT;
+            UPDATE tasks SET agent = 'claude' WHERE status NOT IN ('Draft', 'Queued');
+            """),
     ];
 }

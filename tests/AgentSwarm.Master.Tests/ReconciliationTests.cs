@@ -36,7 +36,7 @@ public sealed class ReconciliationTests : IAsyncLifetime
         _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(outbox, new UsagePricing(options), TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
     }
 
     public async ValueTask DisposeAsync() => await _db.DisposeAsync();
@@ -112,7 +112,7 @@ public sealed class ReconciliationTests : IAsyncLifetime
     [Fact]
     public async Task Task_of_another_worker_is_not_touched_by_a_registration()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
         var task = await TaskAsync(SwarmTaskStatus.Running, workerId: "w2");
 
         await _reconciler.ReconcileAsync("w1", [], Ct);
@@ -149,7 +149,7 @@ public sealed class ReconciliationTests : IAsyncLifetime
     [Fact]
     public async Task Task_assigned_to_another_worker_is_stopped_and_dropped_on_this_one()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
         var task = await TaskAsync(SwarmTaskStatus.Running, workerId: "w2", assignment: 2);
 
         await _reconciler.ReconcileAsync("w1", [new HeldAssignment(task, 1)], Ct);
@@ -197,7 +197,7 @@ public sealed class ReconciliationTests : IAsyncLifetime
     {
         var task = await TaskAsync(SwarmTaskStatus.Running, assignment: 1);
         Assert.True(await _registry.RemoveAsync("w1", Ct));
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], AgentAuth.ApiKey), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
 
         await _reconciler.ReconcileAsync("w1", [new HeldAssignment(task, 1)], Ct);
 

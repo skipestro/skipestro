@@ -26,7 +26,7 @@ public sealed class TaskBoardTests : IAsyncLifetime
     [Fact]
     public async Task Cards_say_which_tasks_wait_for_a_person_and_why()
     {
-        await _tasks.CreateDraftAsync("app", "Draft", "", null, null, Ct);
+        await _tasks.CreateDraftAsync("app", "Draft", "", null, null, null, Ct);
         await TaskAsync("Queued", SwarmTaskStatus.Queued);
         await TaskAsync("Working", SwarmTaskStatus.Running, TerminalWait.Question, "Bash");
         await TaskAsync("Asks", SwarmTaskStatus.Running, "Bash", TerminalWait.Question);

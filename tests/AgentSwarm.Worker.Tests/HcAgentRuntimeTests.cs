@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using AgentSwarm.Contracts;
 using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Agents.Claude;
 using AgentSwarm.Worker.Agents.Hc;
@@ -36,7 +37,7 @@ public sealed class HcAgentRuntimeTests : IDisposable
     [Fact]
     public async Task Hooks_of_the_session_become_events_until_its_turn_ends()
     {
-        var events = await RunAsync("success", new AgentRunRequest("Fix the bug", _workDir));
+        var events = await RunAsync("success", new AgentRunRequest("claude", "Fix the bug", _workDir));
 
         Assert.Equal(
             [AgentEvent.SessionStarted, AgentEvent.ToolUse, AgentEvent.AgentMessage, AgentEvent.ToolUse, AgentEvent.AgentMessage, AgentEvent.AgentMessage, AgentEvent.Usage, AgentEvent.Result],
@@ -53,7 +54,7 @@ public sealed class HcAgentRuntimeTests : IDisposable
     [Fact]
     public async Task Session_is_started_as_the_settings_and_the_request_say()
     {
-        await RunAsync("success", new AgentRunRequest("Fix the bug", _workDir, ResumeSessionId: "s-0", Model: "haiku", Title: "A bug"));
+        await RunAsync("success", new AgentRunRequest("claude", "Fix the bug", _workDir, ResumeSessionId: "s-0", Model: "haiku", Title: "A bug"));
 
         var run = Requests().Single(r => Method(r) == "terminal.run")["params"]!;
         var argv = run["argv"]!.AsArray().Select(a => (string)a!).ToList();
@@ -73,7 +74,7 @@ public sealed class HcAgentRuntimeTests : IDisposable
     [Fact]
     public async Task Prompt_too_long_for_a_command_line_is_read_from_a_file()
     {
-        await RunAsync("success", new AgentRunRequest(new string('x', 40_000), _workDir));
+        await RunAsync("success", new AgentRunRequest("claude", new string('x', 40_000), _workDir));
 
         var argv = Requests().Single(r => Method(r) == "terminal.run")["params"]!["argv"]!.AsArray().Select(a => (string)a!).ToList();
         Assert.True(argv.Sum(a => a.Length) < 32_000);
@@ -86,7 +87,7 @@ public sealed class HcAgentRuntimeTests : IDisposable
     [InlineData("stuck", "Do you trust this folder?\nNo, exit")]
     public async Task Terminal_without_a_result_is_an_error(string mode, string message)
     {
-        var events = await RunAsync(mode, new AgentRunRequest("Fix the bug", _workDir));
+        var events = await RunAsync(mode, new AgentRunRequest("claude", "Fix the bug", _workDir));
 
         Assert.Equal(AgentEvent.Error, events[^1].Type);
         Assert.Contains(message, events[^1].Message, StringComparison.Ordinal);
@@ -95,7 +96,7 @@ public sealed class HcAgentRuntimeTests : IDisposable
     [Fact]
     public async Task Failed_turn_is_a_result_with_an_error()
     {
-        var events = await RunAsync("failure", new AgentRunRequest("Fix the bug", _workDir));
+        var events = await RunAsync("failure", new AgentRunRequest("claude", "Fix the bug", _workDir));
 
         Assert.Equal((AgentEvent.Result, true, "Not logged in"), (events[^1].Type, events[^1].IsError, events[^1].Text));
     }
@@ -107,7 +108,7 @@ public sealed class HcAgentRuntimeTests : IDisposable
         await using var hc = Client();
         var events = new List<AgentEvent>();
 
-        await foreach (var agentEvent in Runtime(hc, "hang").RunAsync(new AgentRunRequest("Fix the bug", _workDir), cancel.Token))
+        await foreach (var agentEvent in Runtime(hc, "hang").RunAsync(new AgentRunRequest("claude", "Fix the bug", _workDir), cancel.Token))
         {
             events.Add(agentEvent);
             await cancel.CancelAsync();
@@ -153,6 +154,30 @@ public sealed class HcAgentRuntimeTests : IDisposable
         Assert.True((bool?)settings["projects"]![_workDir.Replace('\\', '/')]!["hasTrustDialogAccepted"]);
     }
 
+    [Fact]
+    public async Task Task_for_an_agent_that_is_not_set_up_fails()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => RunAsync("success", new AgentRunRequest("qwen", "Fix the bug", _workDir)));
+
+        Assert.Contains("'qwen' is not set up", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Agent_without_its_program_or_credentials_is_not_ready()
+    {
+        var claude = new AgentOptions { Command = Path.Combine(_root, "claude.exe"), Environment = new() { ["ANTHROPIC_API_KEY"] = "", ["CLAUDE_CODE_OAUTH_TOKEN"] = "", [ClaudeFolder.Variable] = _root } };
+        var agents = new AgentsOptions { ByName = { [ClaudeAgent.AgentName] = claude } };
+        var agent = new ClaudeAgent(Options.Create(agents), NullLogger<ClaudeAgent>.Instance);
+
+        Assert.Contains("claude.exe does not exist", agent.Check().Problem, StringComparison.Ordinal);
+
+        File.WriteAllText(claude.Command, "");
+        Assert.Contains("no credentials", agent.Check().Problem, StringComparison.Ordinal);
+
+        claude.Environment["CLAUDE_CODE_OAUTH_TOKEN"] = "t";
+        Assert.Equal(new WorkerAgent("claude", "subscription token"), agent.Check());
+    }
+
     private async Task<List<AgentEvent>> RunAsync(string mode, AgentRunRequest request)
     {
         await using var hc = Client();
@@ -178,7 +203,7 @@ public sealed class HcAgentRuntimeTests : IDisposable
     private HcAgentRuntime Runtime(HcClient hc, string mode) => new(
         hc,
         Options.Create(HcSettings()),
-        Claude(mode),
+        [Claude(mode)],
         Options.Create(new WorkerOptions { Id = "w1" }),
         NullLogger<HcAgentRuntime>.Instance);
 

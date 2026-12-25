@@ -46,7 +46,10 @@
 
     <footer class="worker-facts muted">
         <span>@string.Join(", ", Worker.Repositories)</span>
-        <span>Claude: @Format.AgentAuth(Worker.AgentAuth)</span>
+        @foreach (var agent in Worker.Agents)
+        {
+            <span class="@(agent.Ready ? null : "agent-problem")">@agent.Name: @(agent.Problem ?? agent.SignIn ?? "ready")</span>
+        }
         @if (Worker.TasksInReview + Worker.TasksStopped > 0)
         {
             <span>Holds @Holds()</span>
