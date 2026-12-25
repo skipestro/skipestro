@@ -3,6 +3,12 @@ import { h_flex } from "gpui-base";
 import { openOverlay, theme } from "herdr";
 import { readComments } from "./comments.js";
 
+/** Orange, which themes have no color for, in the shade that reads well on the theme's background. */
+export function orange() {
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(theme().background.slice(at, at + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 128 ? "#bd5200" : "#ff9b4a";
+}
+
 /** A small button; a click on it is not one on the card it is on. Without anything to do it is disabled. */
 export function action(id, text, act) {
   const t = theme();

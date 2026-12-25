@@ -6,7 +6,7 @@ import { parseProjects } from "./catalog.js";
 import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, reasonOf, repositoriesOf, reviewsOf, spent, stateOf, stepsOf, tabOf, timeOf, versionLine, versionOf, waitOf, workspaceFor } from "./board.js";
 import { dropComments } from "./comments.js";
 import { cards, post, update } from "./master.js";
-import { action, ask } from "./ui.js";
+import { action, ask, orange } from "./ui.js";
 
 /** A card has room for the beginning of a note; the task's log has the rest. */
 const short = (note) => note?.length > 140 ? `${note.slice(0, 139)}…` : note ?? "";
@@ -212,7 +212,7 @@ export class Overview {
     return v_flex().flex_none().max_h("50%").gap(8)
       // Each count has its own title, since reviews may be out of sight below the rest.
       .child(h_flex().h(24).gap(14).items_center().text_size(11.5).font_semibold()
-        .when(urgent.length > 0, (el) => el.child(count("Needs your attention", urgent, t.blocked)))
+        .when(urgent.length > 0, (el) => el.child(count("Needs your attention", urgent, orange())))
         .when(reviews.length > 0, (el) => el.child(count("In review", reviews, t.muted))))
       // The frame is around what scrolls, not on it, or its lower edge would scroll out of sight.
       .child(v_flex().min_h(0).rounded(8).overflow_hidden().bg(t.surface).border_1().border_color(t.border)
