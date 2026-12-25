@@ -304,19 +304,23 @@ with `AGENTSWARM_REPOSITORY` and `AGENTSWARM_TASK_ID` set.
   starts, with the end of the hook's output as the reason. The full output of the last run is in
   `<WorkspaceRoot>/hooks/<repository>/provision-worker.log`.
 
-What needs administrator rights (programs for the whole machine, a group for the worker's account) is outside the
-worker's reach, and outside its installer too, which knows nothing of repositories. A repository describes it in a
-script that an administrator runs once on each worker, and again when it changes. This repository's is
-`.agentswarm/setup-worker.ps1` (the .NET SDK, PowerShell 7, Docker Desktop and uv for the machine, and the worker
-service in `docker-users`):
+What needs administrator rights, such as programs for the whole machine, is outside the worker's reach, and outside its
+installer too, which knows nothing of repositories. A repository describes it in a script that an administrator runs
+once on each worker, and again when it changes. This repository's installs the .NET SDK and uv:
 
 ```powershell
 pwsh .agentswarm/setup-worker.ps1
-Restart-Service AgentSwarm-Worker
 ```
 
-Docker Desktop runs only while its user is signed in to Windows; until then the tests that start containers fail for
-the agent too.
+The tests that start containers also need Docker, reachable by the worker's user. Docker Desktop's pipe only the user who
+started it may open, so either run Docker Desktop as the worker's user, who then has to stay signed in to Windows, or
+point that user to a daemon listening on this machine only, such as Docker Engine in WSL:
+
+```powershell
+setx DOCKER_HOST tcp://127.0.0.1:2375   # as the worker's user; then restart herdr-core and the worker
+```
+
+Such a port asks for no password: any program on the machine can use it, and with it the files its daemon can reach.
 
 ## Preparing a machine
 
