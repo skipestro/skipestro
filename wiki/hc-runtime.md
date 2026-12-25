@@ -38,5 +38,4 @@ other way round.
 
 - `ask_person`: the agent asks in the terminal, the task stays `Running` and the worker takes no other task meanwhile.
 - `propose_branch_name`: a task whose branch has no name fails before its session starts.
-- Tokens and cost: the usage page misses these sessions.
 - `Sidecar:MaxTurns` and `Sidecar:MaxBudgetUsd`: Claude Code has no such limits in a terminal.

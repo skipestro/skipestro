@@ -10,6 +10,13 @@ their output tokens fall short: the session streams partial messages (`include_p
 `ResponseStreams` sends the final counts from each response's `message_delta`, the main agent's and each
 subagent's apart by `parent_tool_use_id`.
 
+## Read from the transcript in herdr
+
+A session in a terminal streams nothing, so `SessionUsage` reads the tokens from the transcript Claude Code writes (its
+hooks name the file) and from the subagents' in `<session id>/subagents/`. Its lines carry a response's final counts,
+unlike the messages above. The format is not documented: a transcript that cannot be read costs the task its token
+counts, never the run. A worker started anew sends a resumed session's responses again, which the master counts once.
+
 ## Sent by the worker
 
 The worker streams each model response's tokens as `TaskUsage` at once.

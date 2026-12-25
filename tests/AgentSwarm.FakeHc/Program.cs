@@ -78,7 +78,9 @@ void RunSession(JsonNode run)
 
     var argv = run["argv"]!.AsArray().Select(a => (string)a!).ToList();
     var settings = JsonNode.Parse(File.ReadAllText(argv[argv.IndexOf("--settings") + 1]))!;
-    Hook(settings, new JsonObject { ["hook_event_name"] = "SessionStart", ["session_id"] = "s-1" });
+    var transcript = Path.Combine((string)run["env"]!["CLAUDE_CONFIG_DIR"]!, "projects", "s-1.jsonl");
+    Directory.CreateDirectory(Path.GetDirectoryName(transcript)!);
+    Hook(settings, new JsonObject { ["hook_event_name"] = "SessionStart", ["session_id"] = "s-1", ["transcript_path"] = transcript });
     switch (mode)
     {
         case "success":
@@ -87,6 +89,9 @@ void RunSession(JsonNode run)
             Hook(settings, new JsonObject { ["hook_event_name"] = "PreToolUse", ["session_id"] = "s-1", ["tool_name"] = "AskUserQuestion" });
             Hook(settings, Permission());
             Hook(settings, new JsonObject { ["hook_event_name"] = "Stop", ["session_id"] = "s-1", ["last_assistant_message"] = "Готово." });
+
+            // Written after the hook, as Claude Code may do.
+            File.AppendAllText(transcript, """{"type":"assistant","message":{"id":"msg_1","model":"claude-fake","usage":{"input_tokens":10,"output_tokens":20}}}""" + "\n");
             break;
 
         case "failure":

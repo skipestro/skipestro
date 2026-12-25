@@ -28,8 +28,16 @@ internal sealed class HcAgentRuntime(
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan TerminalCheckInterval = TimeSpan.FromSeconds(2);
 
+    // Given to Claude Code to write a turn's last response to the transcript, which may come after the turn's last hook.
+    private static readonly TimeSpan TranscriptDelay = TimeSpan.FromMilliseconds(500);
+
     // Windows takes command lines of up to 32767 characters.
     private const int LongestPromptArgument = 20_000;
+
+    private readonly SessionUsage _usage = new(logger);
+
+    // Of the one session that runs, as its hooks name it.
+    private string? _transcript;
 
     public bool ProposesBranchNames => false;
 
@@ -51,6 +59,7 @@ internal sealed class HcAgentRuntime(
         // The worker runs one session at a time, so any terminal of its own still open is a leftover.
         await CloseLeftoversAsync(cancellationToken);
 
+        _transcript = null;
         var folder = Directory.CreateTempSubdirectory("agentswarm-session-").FullName;
         string? terminal = null;
         try
@@ -59,6 +68,15 @@ internal sealed class HcAgentRuntime(
             logger.LogInformation("Session of {Directory} runs in terminal {Terminal}.", request.WorkingDirectory, terminal);
             await foreach (var agentEvent in FollowAsync(terminal, folder, cancellationToken))
             {
+                if (agentEvent.IsFinal && _transcript is not null)
+                {
+                    await Task.Delay(TranscriptDelay, CancellationToken.None);
+                    foreach (var usage in _usage.Read(_transcript))
+                    {
+                        yield return usage;
+                    }
+                }
+
                 yield return agentEvent;
             }
         }
@@ -146,12 +164,18 @@ internal sealed class HcAgentRuntime(
             string? ended = null;
             if (TimeProvider.System.GetElapsedTime(checkedAt) >= TerminalCheckInterval)
             {
+                foreach (var usage in _transcript is null ? [] : _usage.Read(_transcript))
+                {
+                    yield return usage;
+                }
+
                 ended = await EndOfAsync(terminal, cancellationToken);
                 checkedAt = TimeProvider.System.GetTimestamp();
             }
 
             foreach (var input in HookEvents.Collect(events))
             {
+                _transcript = (string?)input["transcript_path"] ?? _transcript;
                 foreach (var agentEvent in Translate(input, sessionId, lastTool))
                 {
                     sessionId = agentEvent.SessionId ?? sessionId;

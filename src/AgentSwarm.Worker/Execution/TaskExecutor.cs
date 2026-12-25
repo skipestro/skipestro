@@ -384,7 +384,8 @@ public sealed class TaskExecutor(
             }
             else if (ToUsage(task, agentEvent) is { } usage)
             {
-                await InTransactionAsync(tx => outbox.EnqueueAsync(tx, Subject(task), MessageTypes.TaskUsage, task.TaskId, usage), cancellationToken);
+                // Tokens spent count also when the run is being stopped.
+                await InTransactionAsync(tx => outbox.EnqueueAsync(tx, Subject(task), MessageTypes.TaskUsage, task.TaskId, usage), CancellationToken.None);
             }
         }
 
