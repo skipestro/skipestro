@@ -7,7 +7,8 @@ title: Token Usage and Cost
 A session in a terminal streams nothing, so `ClaudeUsage` reads the tokens from the transcript Claude Code writes (its
 hooks name the file) and from the subagents' in `<session id>/subagents/`. Its lines carry a response's final counts.
 The format is not documented: a transcript that cannot be read costs the task its token
-counts, never the run. A worker started anew sends a resumed session's responses again, which the master counts once.
+counts, never the run. `QwenUsage` does the same with Qwen Code's record of a session, whose lines have no
+id of the response, so the line's own stands for it. A worker started anew sends a resumed session's responses again, which the master counts once.
 
 ## Sent by the worker
 

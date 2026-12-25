@@ -3,6 +3,7 @@ using AgentSwarm.Messaging;
 using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Agents.Claude;
 using AgentSwarm.Worker.Agents.Hc;
+using AgentSwarm.Worker.Agents.Qwen;
 using AgentSwarm.Worker.Execution;
 using AgentSwarm.Worker.Hooks;
 using AgentSwarm.Worker.Workspaces;
@@ -50,16 +51,24 @@ public static class WorkerApp
     {
         var agents = new AgentsOptions();
         agents.Bind(builder.Configuration);
-        if (agents.ByName.Keys.FirstOrDefault(name => name != ClaudeAgent.AgentName) is { } unknown)
+        string[] known = [ClaudeAgent.AgentName, QwenAgent.AgentName];
+        if (agents.ByName.Keys.Except(known).FirstOrDefault() is { } unknown)
         {
-            throw new InvalidOperationException($"This worker does not know the agent '{unknown}' of its settings; it knows {ClaudeAgent.AgentName}.");
+            throw new InvalidOperationException($"This worker does not know the agent '{unknown}' of its settings; it knows {string.Join(", ", known)}.");
         }
 
+        // Folders of the worker's own: what the sessions need written there is no business of the account's own agents.
+        var data = Path.GetDirectoryName(Path.GetFullPath(options.DatabasePath))!;
         if (agents.ByName.TryGetValue(ClaudeAgent.AgentName, out var claude))
         {
-            // A folder of the worker's own: what the sessions need written there is no business of the account's own Claude Code.
-            claude.Environment.TryAdd(ClaudeFolder.Variable, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.DatabasePath))!, "claude"));
+            claude.Environment.TryAdd(ClaudeFolder.Variable, Path.Combine(data, "claude"));
             builder.Services.AddSingleton<ITerminalAgent, ClaudeAgent>();
+        }
+
+        if (agents.ByName.TryGetValue(QwenAgent.AgentName, out var qwen))
+        {
+            qwen.Environment.TryAdd(QwenAgent.FolderVariable, Path.Combine(data, "qwen"));
+            builder.Services.AddSingleton<ITerminalAgent, QwenAgent>();
         }
 
         builder.Services.AddSingleton(Options.Create(agents));

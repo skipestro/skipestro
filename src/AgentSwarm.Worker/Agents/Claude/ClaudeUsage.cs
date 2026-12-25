@@ -4,13 +4,11 @@ namespace AgentSwarm.Worker.Agents.Claude;
 
 /// <summary>
 /// Reads the tokens of a session's model responses from the transcript Claude Code keeps of it, and from those of
-/// its subagents in the folder next to it. Each call goes on where the last one ended, also in a later turn of the
-/// session; a worker started anew reads a session from its beginning, which does no harm, since the master counts a
-/// response once. The transcript's format is not documented: what cannot be read is left out, never an error.
+/// its subagents in the folder next to it.
 /// </summary>
 internal sealed class ClaudeUsage(ILogger logger)
 {
-    private readonly Dictionary<string, long> _read = new(StringComparer.OrdinalIgnoreCase);
+    private readonly TranscriptReader _reader = new();
 
     /// <summary>The usage of the responses written since the last call, one event per response.</summary>
     public IReadOnlyList<AgentEvent> Read(string transcript)
@@ -38,69 +36,25 @@ internal sealed class ClaudeUsage(ILogger logger)
 
     private void ReadFile(string path, Dictionary<string, AgentEvent> usage)
     {
-        var file = new FileInfo(path);
-        var from = _read.GetValueOrDefault(path);
-        if (!file.Exists || file.Length <= from)
+        // The lines of one response repeat its id; the last one has the final counts.
+        foreach (var response in _reader.Read(path, UsageOf))
         {
-            return;
+            usage[response.MessageId!] = response;
         }
-
-        // Claude Code goes on writing to it.
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        stream.Seek(from, SeekOrigin.Begin);
-        using var content = new MemoryStream();
-        stream.CopyTo(content);
-        var written = content.GetBuffer().AsMemory(0, (int)content.Length);
-
-        // A line still being written is left for the next call.
-        for (int end; (end = written.Span.IndexOf((byte)'\n')) >= 0; written = written[(end + 1)..])
-        {
-            // The lines of one response repeat its id; the last one has the final counts.
-            if (UsageOf(written[..end]) is { } response)
-            {
-                usage[response.MessageId!] = response;
-            }
-
-            from += end + 1;
-        }
-
-        _read[path] = from;
     }
 
-    private static AgentEvent? UsageOf(ReadOnlyMemory<byte> line)
-    {
-        try
-        {
-            using var json = JsonDocument.Parse(line);
-            if (Property(json.RootElement, "type") is not { ValueKind: JsonValueKind.String } type || !type.ValueEquals("assistant") ||
-                Property(json.RootElement, "message") is not { } message ||
-                Property(message, "id") is not { ValueKind: JsonValueKind.String } id ||
-                Property(message, "usage") is not { } usage)
-            {
-                return null;
-            }
-
-            var response = new AgentEvent(
+    private static AgentEvent? UsageOf(JsonElement line) =>
+        TranscriptReader.Text(line, "type") == "assistant" &&
+        TranscriptReader.Property(line, "message") is { } message &&
+        TranscriptReader.Text(message, "id") is { } id &&
+        TranscriptReader.Property(message, "usage") is { } usage
+            ? new AgentEvent(
                 AgentEvent.Usage,
-                MessageId: id.GetString(),
-                Model: Property(message, "model") is { ValueKind: JsonValueKind.String } model ? model.GetString() : null,
-                InputTokens: Count(usage, "input_tokens"),
-                CacheCreationTokens: Count(usage, "cache_creation_input_tokens"),
-                CacheReadTokens: Count(usage, "cache_read_input_tokens"),
-                OutputTokens: Count(usage, "output_tokens"));
-
-            // Messages Claude Code writes itself, such as an API error, have no tokens.
-            return response is { InputTokens: 0, CacheCreationTokens: 0, CacheReadTokens: 0, OutputTokens: 0 } ? null : response;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static long Count(JsonElement usage, string name) =>
-        Property(usage, name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt64(out var count) ? count : 0;
-
-    private static JsonElement? Property(JsonElement element, string name) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) ? value : null;
+                MessageId: id,
+                Model: TranscriptReader.Text(message, "model"),
+                InputTokens: TranscriptReader.Count(usage, "input_tokens"),
+                CacheCreationTokens: TranscriptReader.Count(usage, "cache_creation_input_tokens"),
+                CacheReadTokens: TranscriptReader.Count(usage, "cache_read_input_tokens"),
+                OutputTokens: TranscriptReader.Count(usage, "output_tokens"))
+            : null;
 }

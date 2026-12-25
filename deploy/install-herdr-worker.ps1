@@ -7,14 +7,15 @@
 .DESCRIPTION
     The worker is no service: it belongs to the user whose herdr shows its terminals, and is started and closed by
     hand, best in a herdr terminal of its own (README.md, "Installing a worker on Windows"). The user needs Git for Windows, PowerShell 7,
-    herdr-core (hc) and the agents the worker is to run, such as Claude Code as claude.exe.
+    herdr-core (hc) and the agents the worker is to run: Claude Code as claude.exe, Qwen Code installed with npm.
 
     With -Target it copies the build and itself to that machine and runs there as the user of the SSH connection,
     which has to work with a key. deploy/connect-worker.ps1 then gives that machine the way to NATS and the forge.
 
     -Agents adds agents to the worker's settings and -RemoveAgents takes them out, with all of their settings; the
     first install adds claude if none is named. For claude it asks for the subscription token (made by
-    `claude setup-token`) while the settings hold none; to enter another one, remove the agent and add it again.
+    `claude setup-token`) while the settings hold none; for qwen for the address of the model's server and the
+    model's name. To enter others, remove the agent and add it again.
 
     -Docker gives the worker's sessions and hooks a Docker of the user's own: Docker Engine in the WSL distribution
     Ubuntu, both installed if missing. start.ps1 keeps the distribution running while the worker runs. It needs
@@ -27,7 +28,7 @@
       start.ps1          starts it; Ctrl+C closes it
       appsettings.json   its settings: the repositories it serves, its agents with their credentials
       ssh\               its SSH key, whose public half goes to the forge account it pushes as
-      data\              its database, and the Claude Code configuration of its sessions
+      data\              its database, and the agents' configuration for its sessions
       workspaces\        cached clones and the tasks' working copies
 
 .EXAMPLE
@@ -36,6 +37,9 @@
 
 .EXAMPLE
     pwsh deploy/install-herdr-worker.ps1 -Target agent@laptop -Repositories agent-swarm -Docker
+
+.EXAMPLE
+    pwsh deploy/install-herdr-worker.ps1 -Target agent@laptop -Agents qwen
 
 .EXAMPLE
     pwsh deploy/install-herdr-worker.ps1 -Target agent@laptop -RemoveAgents claude
@@ -60,7 +64,7 @@ param(
     # Repositories of the master's catalog the worker serves, added to those in the settings.
     [string[]]$Repositories = @(),
 
-    # Agents to add to those in the settings: claude.
+    # Agents to add to those in the settings: claude, qwen.
     [string[]]$Agents = @(),
 
     # Agents to take out of the settings, their credentials with them.
@@ -83,7 +87,7 @@ $program = 'AgentSwarm.Worker.exe'
 $Repositories = @($Repositories -split ',' | Where-Object { $_ })
 $Agents = @($Agents -split ',' | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() })
 $RemoveAgents = @($RemoveAgents -split ',' | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() })
-$knownAgents = @('claude')
+$knownAgents = @('claude', 'qwen')
 foreach ($agent in $Agents) {
     if ($agent -notin $knownAgents) { throw "The worker does not know the agent '$agent'; it knows $($knownAgents -join ', ')." }
 }
@@ -392,6 +396,29 @@ if ($claude) {
     }
 }
 
+$qwen = $values.Agents.qwen
+if ($qwen) {
+    # npm installs a batch file, which would take a prompt apart, so the worker runs the script behind it with node.
+    Find-Program 'node.exe' 'Install Node.js 22 or later.' | Out-Null
+    $hint = 'Install Qwen Code with npm: npm install -g @qwen-code/qwen-code'
+    $package = Join-Path (Split-Path (Find-Program 'qwen.cmd' $hint @((Join-Path $env:APPDATA 'npm')))) 'node_modules' '@qwen-code' 'qwen-code'
+    if (-not (Test-Path (Join-Path $package 'package.json'))) { throw "Qwen Code is not in '$package'. $hint" }
+    $about = Get-Content (Join-Path $package 'package.json') -Raw | ConvertFrom-Json
+    if ([version]($about.version -replace '-.*') -lt [version]'0.31.0') {
+        throw "Qwen Code $($about.version) lacks settings the worker needs. Update it to 0.31 or later: npm install -g @qwen-code/qwen-code"
+    }
+
+    $qwen.Command = Join-Path $package $about.bin.qwen
+    if (-not $qwen.Environment) { $qwen.Environment = [ordered]@{} }
+    if (-not [Console]::IsInputRedirected) {
+        if (-not $qwen.Environment.OPENAI_BASE_URL) {
+            $qwen.Environment.OPENAI_BASE_URL = (Read-Host 'Address of the OpenAI-compatible server with the model for Qwen Code, such as http://localhost:8080/v1 (Enter to skip)').Trim()
+        }
+
+        if (-not $qwen.Model) { $qwen.Model = (Read-Host 'Name of the model there (Enter to skip)').Trim() }
+    }
+}
+
 $values | ConvertTo-Json -Depth 10 | Set-Content -Path $settings -Encoding utf8NoBOM
 
 $version = (Get-Item (Join-Path $app $program)).VersionInfo.ProductVersion
@@ -408,6 +435,11 @@ if ($values.Agents.Count -eq 0) {
 if ($claude -and -not $claude.Environment.CLAUDE_CODE_OAUTH_TOKEN -and -not $claude.Environment.ANTHROPIC_API_KEY) {
     Write-Host 'Claude Code cannot sign in yet, so the master gives it no tasks: run again in a terminal to enter a'
     Write-Host 'token, or put it into CLAUDE_CODE_OAUTH_TOKEN there.'
+}
+
+if ($qwen -and (-not $qwen.Environment.OPENAI_BASE_URL -or -not $qwen.Model)) {
+    Write-Host 'Qwen Code has no model yet, so the master gives it no tasks: run again in a terminal to enter one, or put its'
+    Write-Host 'server into OPENAI_BASE_URL and its name into Model there.'
 }
 
 Write-Host 'Its public SSH key, for the forge account it pushes as:'

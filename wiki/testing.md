@@ -4,7 +4,7 @@ title: Testing
 
 ## What the tests start
 
-No test calls the Claude API. Messaging and the full-cycle tests start a `nats:2.11` container via
+No test calls a model. Messaging and the full-cycle tests start a `nats:2.11` container via
 Testcontainers; the Forgejo tests start `codeberg.org/forgejo/forgejo:<version>-rootless` (pinned in
 `ForgejoServer`), whose pull requests update asynchronously after a push — wait for them rather than asserting at
 once.

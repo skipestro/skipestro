@@ -1,0 +1,125 @@
+using System.Text.Json.Nodes;
+using AgentSwarm.Contracts;
+using AgentSwarm.Worker.Agents;
+using AgentSwarm.Worker.Agents.Hc;
+using AgentSwarm.Worker.Agents.Qwen;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace AgentSwarm.Worker.Tests;
+
+public sealed class QwenAgentTests : IDisposable
+{
+    private readonly string _root = Directory.CreateTempSubdirectory("agentswarm-qwen-").FullName;
+    private readonly string _script;
+    private readonly AgentOptions _options;
+
+    public QwenAgentTests()
+    {
+        _script = Path.Combine(_root, "cli-entry.js");
+        File.WriteAllText(_script, "");
+        _options = new AgentOptions
+        {
+            Command = _script,
+            Model = "qwen-local",
+            Environment = new() { ["OPENAI_BASE_URL"] = "http://user:secret@localhost:8080/v1", [QwenAgent.FolderVariable] = Path.Combine(_root, "home") },
+        };
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Leftover temp folder.
+        }
+    }
+
+    [Fact]
+    public async Task Session_is_started_with_the_model_of_the_settings_and_settings_of_its_own()
+    {
+        var command = await PrepareAsync(new AgentRunRequest("qwen", "- Fix \"it\"", _root));
+
+        Assert.Equal(["node", _script], command.Arguments.Take(2));
+        Assert.Contains("--model=qwen-local", command.Arguments);
+        Assert.Contains("--approval-mode=auto-edit", command.Arguments);
+        Assert.Equal("--prompt-interactive=- Fix \"it\"", command.Arguments[^1]);
+        Assert.DoesNotContain(command.Arguments, a => a.StartsWith("--resume", StringComparison.Ordinal));
+        Assert.Equal("none", command.Environment["OPENAI_API_KEY"]);
+
+        var settings = JsonNode.Parse(await File.ReadAllTextAsync(command.Environment["QWEN_CODE_SYSTEM_SETTINGS_PATH"], Ct))!;
+        Assert.Contains("CLAUDE.md", settings["context"]!["fileName"]!.AsArray().Select(f => (string)f!));
+        Assert.False((bool)settings["agents"]!["defaultBackground"]!);
+        Assert.Equal(["hook", Path.Combine(_root, "events")], settings["hooks"]!["Stop"]![0]!["hooks"]![0]!["args"]!.AsArray().Select(a => (string)a!));
+    }
+
+    [Fact]
+    public async Task Task_may_name_another_model_and_resume_a_session()
+    {
+        var command = await PrepareAsync(new AgentRunRequest("qwen", "Go on", _root, ResumeSessionId: "s-0", Model: "other"));
+
+        Assert.Contains("--model=other", command.Arguments);
+        Assert.Contains("--resume=s-0", command.Arguments);
+    }
+
+    [Fact]
+    public void Agent_needs_its_program_a_server_and_a_model()
+    {
+        // The address goes to the master, what it signs in with does not.
+        Assert.Equal(new WorkerAgent("qwen", "qwen-local at localhost:8080"), Agent().Check());
+
+        _options.Model = null;
+        Assert.Contains("no model:", Agent().Check().Problem, StringComparison.Ordinal);
+        _options.Environment["OPENAI_BASE_URL"] = "localhost";
+        Assert.Contains("OPENAI_BASE_URL", Agent().Check().Problem, StringComparison.Ordinal);
+        _options.Command = Path.Combine(_root, "missing.js");
+        Assert.Contains("missing.js does not exist", Agent().Check().Problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Hooks_of_the_session_become_events_until_its_turn_ends()
+    {
+        _options.Environment["FAKE_HC_MODE"] = "success";
+        var hcOptions = Options.Create(new HcOptions { Command = "dotnet", Arguments = [Path.Combine(AppContext.BaseDirectory, "AgentSwarm.FakeHc.dll"), Path.Combine(_root, "requests.log")] });
+        await using var hc = new HcClient(hcOptions, NullLogger<HcClient>.Instance);
+        var runtime = new HcAgentRuntime(hc, hcOptions, [Agent()], Options.Create(new WorkerOptions { Id = "w1" }), NullLogger<HcAgentRuntime>.Instance);
+
+        var events = new List<AgentEvent>();
+        await foreach (var agentEvent in runtime.RunAsync(new AgentRunRequest("qwen", "Fix it", _root), Ct))
+        {
+            events.Add(agentEvent);
+        }
+
+        var shown = events.Where(e => e.Type is AgentEvent.ToolUse or AgentEvent.AgentMessage).Select(e => e.Name ?? e.Text);
+        Assert.Equal(
+            ["run_shell_command", TerminalWait.Permission + "Qwen Code needs your permission to use run_shell_command", "ask_user_question", TerminalWait.Question, "Done."],
+            shown);
+        Assert.Equal(("u-1", "qwen-fake", 20L, 10L, 20L), events.Where(e => e.Type == AgentEvent.Usage).Select(u => (u.MessageId, u.Model, u.InputTokens, u.CacheReadTokens, u.OutputTokens)).Single());
+        Assert.False(events[^1].IsError);
+    }
+
+    [Fact]
+    public void Responses_of_subagents_count_for_the_model_of_the_session()
+    {
+        var chats = Directory.CreateDirectory(Path.Combine(_root, "chats")).FullName;
+        var subagents = Directory.CreateDirectory(Path.Combine(_root, "subagents", "s-1")).FullName;
+        var transcript = Path.Combine(chats, "s-1.jsonl");
+        File.WriteAllText(transcript, """{"uuid":"u-1","type":"assistant","model":"m","usageMetadata":{"promptTokenCount":3}}""" + "\n" + """{"uuid":"u-2","type":"user"}""" + "\n");
+        File.WriteAllText(Path.Combine(subagents, "agent-a.jsonl"), """{"uuid":"u-3","type":"assistant","usageMetadata":{"promptTokenCount":4}}""" + "\n" + """{"uuid":"u-4","type":"assistant"}""" + "\n");
+        var agent = Agent();
+
+        Assert.Equal([("u-1", "m", 3L), ("u-3", "m", 4L)], agent.ReadUsage(transcript).Select(u => (u.MessageId!, u.Model!, u.InputTokens!.Value)));
+        Assert.Empty(agent.ReadUsage(transcript));
+    }
+
+    private QwenAgent Agent() =>
+        new(Options.Create(new AgentsOptions { ByName = { [QwenAgent.AgentName] = _options } }), NullLogger<QwenAgent>.Instance);
+
+    private Task<AgentCommand> PrepareAsync(AgentRunRequest request) =>
+        Agent().PrepareAsync(request, new TurnFolders(_root, Path.Combine(_root, "events")), Ct);
+}

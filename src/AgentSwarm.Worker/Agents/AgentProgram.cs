@@ -11,8 +11,14 @@ internal static class AgentProgram
             return File.Exists(command) ? null : $"its program {command} does not exist";
         }
 
+        return Find(command) is null ? $"its program {command} is not on the PATH" : null;
+    }
+
+    /// <summary>The file a program's name stands for on the PATH; null if there is none.</summary>
+    public static string? Find(string name)
+    {
         var folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        string[] names = OperatingSystem.IsWindows() ? [command, command + ".exe"] : [command];
-        return folders.Any(folder => names.Any(name => File.Exists(Path.Combine(folder, name)))) ? null : $"its program {command} is not on the PATH";
+        string[] names = OperatingSystem.IsWindows() ? [name, name + ".exe"] : [name];
+        return folders.SelectMany(folder => names.Select(n => Path.Combine(folder, n))).FirstOrDefault(File.Exists);
     }
 }

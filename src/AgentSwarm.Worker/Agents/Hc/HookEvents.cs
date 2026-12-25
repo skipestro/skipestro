@@ -13,15 +13,20 @@ internal static class HookEvents
 
     private static readonly string[] Events = ["SessionStart", "PreToolUse", "Notification", "Stop", "StopFailure"];
 
+    private static string Program => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "AgentSwarm.Worker.exe" : "AgentSwarm.Worker");
+
     /// <summary>The "hooks" of a session's settings, which make it write to <paramref name="folder"/>.</summary>
     public static object For(string folder)
     {
-        var program = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "AgentSwarm.Worker.exe" : "AgentSwarm.Worker");
-
         // Hooks run in Git Bash on Windows, where a backslash would escape.
-        var command = $"\"{Slashed(program)}\" {Command} \"{Slashed(folder)}\"";
-        return Events.ToDictionary(e => e, _ => new[] { new { hooks = new[] { new { type = "command", command } } } });
+        var command = $"\"{Slashed(Program)}\" {Command} \"{Slashed(folder)}\"";
+        return ForEach(new { type = "command", command });
     }
+
+    /// <summary>The same for an agent that starts a hook's program itself, without a shell, when its arguments are given apart.</summary>
+    public static object WithArguments(string folder) => ForEach(new { type = "command", command = Program, args = new[] { Command, folder } });
+
+    private static Dictionary<string, object[]> ForEach(object hook) => Events.ToDictionary(e => e, _ => new object[] { new { hooks = new[] { hook } } });
 
     /// <summary>Stores one hook's input. Written under another name first, so that no half of it is collected.</summary>
     public static void Store(string folder, Stream input)

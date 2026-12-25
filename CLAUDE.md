@@ -2,9 +2,9 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-AgentSwarm: a master node schedules coding tasks onto worker nodes; each worker runs a Claude Code session in a
-herdr terminal, in a git worktree, and reports back over NATS JetStream. What the code does and why is in the wiki
-below; work still to do is in the Forgejo issues.
+AgentSwarm: a master node schedules coding tasks onto worker nodes; each worker runs a session of a coding agent
+(Claude Code or Qwen Code) in a herdr terminal, in a git worktree, and reports back over NATS JetStream. What the code
+does and why is in the wiki below; work still to do is in the Forgejo issues.
 
 ## Wiki
 

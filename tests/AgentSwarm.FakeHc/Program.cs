@@ -1,5 +1,6 @@
 // Stands in for herdr-core's `hc connect` in tests: the same JSON-RPC over stdin and stdout, with one terminal
-// whose "Claude Code" only runs the hooks of the settings it was started with, as the real one would.
+// whose "Claude Code", or "Qwen Code" if QWEN_HOME is set, only runs the hooks of the settings it was started with, as
+// the real one would.
 // Started as `AgentSwarm.FakeHc <log file> connect`; every request is appended to the log file.
 // A file named like the log with `.leftover` added makes it start with a live terminal t0 of the worker it names.
 // What the session does comes from FAKE_HC_MODE in the terminal's environment:
@@ -79,6 +80,12 @@ void RunSession(JsonNode run)
     }
 
     var argv = run["argv"]!.AsArray().Select(a => (string)a!).ToList();
+    if ((string?)run["env"]!["QWEN_HOME"] is { } qwenHome)
+    {
+        RunQwen(JsonNode.Parse(File.ReadAllText((string)run["env"]!["QWEN_CODE_SYSTEM_SETTINGS_PATH"]!))!, qwenHome);
+        return;
+    }
+
     var settings = JsonNode.Parse(File.ReadAllText(argv[argv.IndexOf("--settings") + 1]))!;
     var transcript = Path.Combine((string)run["env"]!["CLAUDE_CONFIG_DIR"]!, "projects", "s-1.jsonl");
     Directory.CreateDirectory(Path.GetDirectoryName(transcript)!);
@@ -129,6 +136,22 @@ void RunSession(JsonNode run)
     }
 }
 
+// Uses a tool that needs permission, asks a question, and ends its turn.
+static void RunQwen(JsonNode settings, string home)
+{
+    var transcript = Path.Combine(home, "projects", "p", "chats", "s-1.jsonl");
+    Directory.CreateDirectory(Path.GetDirectoryName(transcript)!);
+    File.AppendAllText(transcript, """{"uuid":"u-1","type":"assistant","model":"qwen-fake","usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":20,"cachedContentTokenCount":10}}""" + "\n");
+    Hook(settings, new JsonObject { ["hook_event_name"] = "SessionStart", ["session_id"] = "s-1", ["transcript_path"] = transcript });
+    foreach (var tool in new[] { "run_shell_command", "ask_user_question" })
+    {
+        Hook(settings, new JsonObject { ["hook_event_name"] = "PreToolUse", ["session_id"] = "s-1", ["tool_name"] = tool });
+        Hook(settings, new JsonObject { ["hook_event_name"] = "Notification", ["session_id"] = "s-1", ["notification_type"] = "permission_prompt", ["message"] = $"Qwen Code needs your permission to use {tool}" });
+    }
+
+    Hook(settings, new JsonObject { ["hook_event_name"] = "Stop", ["session_id"] = "s-1", ["last_assistant_message"] = "Done." });
+}
+
 static JsonObject Permission() => new()
 {
     ["hook_event_name"] = "Notification",
@@ -139,16 +162,17 @@ static JsonObject Permission() => new()
 
 static void Hook(JsonNode settings, JsonObject input)
 {
-    // The command is a quoted program and its arguments.
-    var command = (string)settings["hooks"]![(string)input["hook_event_name"]!]![0]!["hooks"]![0]!["command"]!;
+    // The command is a program with its arguments apart, or a quoted one followed by them.
+    var hook = settings["hooks"]![(string)input["hook_event_name"]!]![0]!["hooks"]![0]!;
+    var command = (string)hook["command"]!;
     var end = command.IndexOf('"', 1);
-    var start = new ProcessStartInfo(command[1..end], command[(end + 1)..])
-    {
-        RedirectStandardInput = true,
-        RedirectStandardOutput = true,
-        UseShellExecute = false,
-        StandardInputEncoding = new UTF8Encoding(false),
-    };
+    var start = hook["args"] is JsonArray arguments
+        ? new ProcessStartInfo(command, arguments.Select(a => (string)a!))
+        : new ProcessStartInfo(command[1..end], command[(end + 1)..]);
+    start.RedirectStandardInput = true;
+    start.RedirectStandardOutput = true;
+    start.UseShellExecute = false;
+    start.StandardInputEncoding = new UTF8Encoding(false);
     using var process = Process.Start(start)!;
     process.StandardInput.Write(input.ToJsonString());
     process.StandardInput.Close();

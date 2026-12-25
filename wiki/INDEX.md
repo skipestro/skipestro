@@ -35,7 +35,7 @@
   usage page
 - [worker.md](worker.md) — running a task on a worker: working copies, provisioning hooks, the session's
   turns, pushing, releasing
-- [hc-runtime.md](hc-runtime.md) — sessions as Claude Code in herdr terminals (`hc`): hooks, startup dialogs, the
+- [hc-runtime.md](hc-runtime.md) — sessions of Claude Code and Qwen Code in herdr terminals (`hc`): hooks, startup dialogs, the
   agent's system prompt and settings, questions to a person
 - [herdr-panel.md](herdr-panel.md) — the panel of projects, workspaces and sessions in the Herdr app, and the
   overview with the task board

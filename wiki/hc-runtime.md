@@ -27,15 +27,18 @@ The turn ends with the session's `Stop` hook.
 
 ## Questions to a person
 
-The agent asks in the terminal, as Claude Code always does, and its turn goes on once answered. Until then the task stays
+The agent asks in the terminal, as it always does, and its turn goes on once answered. Until then the task stays
 `Running` and the worker takes no other. The master learns of it only from the messages in `TerminalWait`, by which the
 [overview](herdr-panel.md) puts the task under "Needs you". A question asked in the final message instead of through
-`AskUserQuestion` counts as finished work.
+the agent's question tool counts as finished work.
 
 ## Hooks, not status
 
 The session's hooks run the worker's own program (`AgentSwarm.Worker hook <folder>`), which leaves their input as files
 the worker collects. herdr-core's own status is not used: Claude Code does not report it in every configuration.
+
+Qwen Code runs its subagents in the background unless `agents.defaultBackground` is off: the turn's `Stop` would come before
+they end.
 
 ## Starting without anyone at the terminal
 
@@ -50,3 +53,7 @@ API key. `ClaudeFolder` writes the answers beforehand into a configuration folde
 A session of Claude Code runs on its own system prompt with `AgentRules` appended (stay in the working copy, commit but never
 push, no fetch: `origin/*` is as fresh as the run's start) and loads project settings only (`--setting-sources project`),
 so the repository's CLAUDE.md counts and the settings of the account the worker runs as do not.
+
+Qwen Code gets a folder of the worker's own too (`QWEN_HOME`, by default `qwen/` next to the database), where a person may
+keep further settings. What the worker decides comes in a file per session, read as the machine's settings, which win over
+all others. It reads `QWEN.md`, `AGENTS.md` and `CLAUDE.md` of the repository.

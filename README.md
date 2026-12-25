@@ -31,6 +31,10 @@ still to do is in the issues, ideas not yet decided on the
   token from `claude setup-token` in `CLAUDE_CODE_OAUTH_TOKEN`, or `claude` signed in to a subscription as the user
   the worker runs as. The worker tells the master its agents when it registers; one whose program or credentials
   are missing is flagged on the dashboard and given no tasks. An API key wins over a token, which wins over a stored sign-in.
+- For runs on a model of your own, Qwen Code 0.31 or later (`npm install -g @qwen-code/qwen-code`) as the agent `qwen`:
+  `Agents__qwen__Command` with the path of its `cli-entry.js`, `Agents__qwen__Model` with the model's name and
+  `Agents__qwen__Environment__OPENAI_BASE_URL` with the address of an OpenAI-compatible server, such as
+  `http://localhost:8080/v1`; `OPENAI_API_KEY` beside it if the server asks for a key.
 
 ## Running locally
 
@@ -349,7 +353,7 @@ Both services listen on localhost only; a worker on another machine reaches them
 A worker that runs its sessions in herdr terminals belongs to the user whose herdr shows them. It installs without
 administrator rights, on this machine or over SSH on another one, and is started and closed by hand. On the worker's
 machine that user needs Git for Windows, PowerShell 7, herdr-core and the agents to run: Claude Code as `claude.exe` (its
-own installer, not npm's); [Preparing a machine](#preparing-a-machine) installs the first two. For another Windows machine, reachable
+own installer, not npm's), Qwen Code from npm with Node.js 22 or later; [Preparing a machine](#preparing-a-machine) installs the first two. For another Windows machine, reachable
 by SSH with a key and added with `hc machine add`:
 
 ```powershell
@@ -360,7 +364,9 @@ pwsh deploy/install-herdr-worker.ps1 -Target agent@laptop -Repositories test-rep
 The worker's settings are in `%LOCALAPPDATA%\AgentSwarm\Worker\appsettings.json` on its machine, its agents under `Agents`,
 each with its program, model and credentials. The first install sets up `claude`; `-Agents` adds agents later and
 `-RemoveAgents` takes them out with their credentials. For `claude` the installer asks for a subscription token
-(`claude setup-token`) while the settings hold none. Add the public key it prints to the forge account the worker pushes as.
+(`claude setup-token`) while the settings hold none, for `qwen` for the server and the name of its model. A further
+setting of Qwen Code, such as the context size of a model it does not know, goes into `data\qwen\settings.json` beside
+the worker's settings. Add the public key it prints to the forge account the worker pushes as.
 
 With `-Docker` the installer also sets up Docker Engine for that user, in the WSL distribution Ubuntu, which it installs
 if missing; later installs keep it. `start.ps1` keeps Ubuntu running while the worker runs, since WSL would stop it and
@@ -388,5 +394,5 @@ and Ubuntu with its Docker stays.
 dotnet test --solution AgentSwarm.slnx
 ```
 
-The messaging and full-cycle tests start a NATS container, so Docker must be running. None of the tests call the
-Claude API: the worker tests and the full-cycle tests use a fake herdr-core.
+The messaging and full-cycle tests start a NATS container, so Docker must be running. None of the tests call a
+model: the worker tests and the full-cycle tests use a fake herdr-core.
