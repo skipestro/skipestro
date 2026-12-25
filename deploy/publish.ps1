@@ -24,7 +24,11 @@ if ($LASTEXITCODE -ne 0) {
     throw "dotnet tool restore failed with exit code $LASTEXITCODE."
 }
 
-$gitVersion = dotnet tool run dotnet-gitversion $root /output json
+# dotnet looks for the tool's manifest from the current folder up, wherever this script lies.
+Push-Location $root
+try { $gitVersion = dotnet tool run dotnet-gitversion $root /output json }
+finally { Pop-Location }
+
 if ($LASTEXITCODE -ne 0) {
     throw "GitVersion failed with exit code $LASTEXITCODE."
 }
