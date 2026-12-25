@@ -318,6 +318,20 @@ Restart-Service AgentSwarm-Worker
 Docker Desktop runs only while its user is signed in to Windows; until then the tests that start containers fail for
 the agent too.
 
+## Preparing a machine
+
+The installers below get programs through winget, which some editions of Windows, such as LTSC, come without. This
+installs winget, Git for Windows and PowerShell 7 for all users of a machine, whichever of them it lacks. Run it as
+administrator, in the Windows PowerShell that every machine has:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy/install-prerequisites.ps1   # on that machine
+pwsh deploy/install-prerequisites.ps1 -Target admin@laptop                  # or from here, over SSH
+```
+
+It restarts the machine's SSH server after installing Git or PowerShell; programs already running there find them only
+once restarted. A user who already has a profile may have to sign in again to get winget, but not the other two.
+
 ## Installing the master on Windows
 
 The master node installs as two Windows services, NATS and the master, from a build of this repository. In
@@ -403,7 +417,8 @@ Restart-Service AgentSwarm-Worker
 A worker that runs its sessions in herdr terminals belongs to the user whose herdr shows them. It installs without
 administrator rights or a service, on this machine or over SSH on another one, and is started and closed by hand. On
 the worker's machine that user needs Git for Windows, PowerShell 7, herdr-core and Claude Code as `claude.exe` (its own
-installer, not npm's). For another Windows machine, reachable by SSH with a key and added with `hc machine add`:
+installer, not npm's); [Preparing a machine](#preparing-a-machine) installs the first two. For another Windows machine,
+reachable by SSH with a key and added with `hc machine add`:
 
 ```powershell
 pwsh deploy/publish.ps1                                                                       # if not built yet
