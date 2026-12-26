@@ -30,6 +30,17 @@ public sealed class WorkerOptions
     public TimeSpan HookTimeout { get; set; } = TimeSpan.FromMinutes(5);
 
     /// <summary>
+    /// Folder with this worker's components, one folder each; unset, <c>components/</c> next to the database.
+    /// </summary>
+    public string? ComponentsPath { get; set; }
+
+    /// <summary>How often the agents and components are checked; the master is told if anything changed.</summary>
+    public TimeSpan ComponentCheckInterval { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long the check of a component may run before it counts as not ready.</summary>
+    public TimeSpan ComponentCheckTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// Repositories this worker serves, by the name the master's catalog gives them, with the
     /// credentials to reach them. Where to clone them from comes with each task.
     /// </summary>

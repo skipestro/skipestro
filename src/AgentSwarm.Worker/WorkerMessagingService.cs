@@ -16,7 +16,7 @@ namespace AgentSwarm.Worker;
 /// <summary>
 /// Registers the worker with the master, then consumes its commands and sends its heartbeats. It registers again
 /// each time its NATS connection is restored, listing the tasks it holds, so that the master can settle any
-/// difference between its records and the worker's.
+/// difference between its records and the worker's, and each time what its agents and components can do has changed.
 /// </summary>
 public sealed class WorkerMessagingService(
     INatsConnection nats,
@@ -26,11 +26,22 @@ public sealed class WorkerMessagingService(
     WorkerCommandApplier commandApplier,
     IOptions<WorkerOptions> options,
     IAgentRuntime runtime,
+    ComponentChecker checker,
     TimeProvider timeProvider,
     ILogger<WorkerMessagingService> logger,
     WorkerGate? gate = null) : BackgroundService
 {
     private readonly WorkerGate _gate = gate ?? new WorkerGate();
+
+    // One at a time, so that the master hears of a change last.
+    private readonly SemaphoreSlim _registering = new(1, 1);
+    private volatile IReadOnlyList<WorkerComponent> _components = [];
+
+    public override void Dispose()
+    {
+        _registering.Dispose();
+        base.Dispose();
+    }
 
     private static readonly TimeSpan RegisterTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan RegisterRetryDelay = TimeSpan.FromSeconds(2);
@@ -40,8 +51,13 @@ public sealed class WorkerMessagingService(
     {
         var settings = options.Value;
         await StreamTopology.EnsureStreamsAsync(jetStream, logger, stoppingToken);
-        var agents = CheckAgents();
-        await RegisterAsync(settings, agents, stoppingToken);
+        await CheckComponentsAsync(stoppingToken);
+        if (!_components.Any(c => c.Kind == WorkerComponent.AgentKind))
+        {
+            logger.LogWarning("No agent is set up: add one to the section Agents and restart the worker. The master gives it no tasks until then.");
+        }
+
+        await RegisterAsync(settings, stoppingToken);
 
         // Watched only once the first connection is made, so that opening it is not taken for a reconnection.
         var reconnected = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
@@ -57,9 +73,10 @@ public sealed class WorkerMessagingService(
             var consumer = await StreamTopology.EnsureWorkerConsumerAsync(jetStream, settings.Id, logger, stoppingToken);
             logger.LogInformation("Worker {WorkerId} is waiting for tasks.", settings.Id);
             await Task.WhenAll(
-                ConsumeCommandsAsync(consumer, settings, agents, stoppingToken),
+                ConsumeCommandsAsync(consumer, settings, stoppingToken),
                 SendHeartbeatsAsync(settings, stoppingToken),
-                RegisterOnReconnectAsync(settings, agents, reconnected.Reader, stoppingToken));
+                RegisterOnReconnectAsync(settings, reconnected.Reader, stoppingToken),
+                RegisterOnChangeAsync(settings, stoppingToken));
         }
         finally
         {
@@ -71,13 +88,13 @@ public sealed class WorkerMessagingService(
     /// Applies the master's commands. One of another protocol version means that the master changed its version while the
     /// connection held: the worker registers anew, which goes on until the master takes it, and only then reads on.
     /// </summary>
-    private async Task ConsumeCommandsAsync(INatsJSConsumer consumer, WorkerOptions settings, IReadOnlyList<WorkerComponent> agents, CancellationToken stoppingToken)
+    private async Task ConsumeCommandsAsync(INatsJSConsumer consumer, WorkerOptions settings, CancellationToken stoppingToken)
     {
         while (true)
         {
             await EnvelopeConsumer.RunAsync(consumer, inboxProcessor, commandApplier.HandleAsync, logger, stoppingToken, ownProtocolOnly: true);
             stoppingToken.ThrowIfCancellationRequested();
-            await RegisterAsync(settings, agents, stoppingToken);
+            await RegisterAsync(settings, stoppingToken);
             await Task.Delay(RefusedRetryDelay, timeProvider, stoppingToken);
         }
     }
@@ -86,14 +103,45 @@ public sealed class WorkerMessagingService(
     /// Registers again every time the connection to NATS is restored: the master may have lost track of the worker
     /// meanwhile, or have changed its tasks, and the worker may have lost some.
     /// </summary>
-    internal async Task RegisterOnReconnectAsync(WorkerOptions settings, IReadOnlyList<WorkerComponent> agents, ChannelReader<bool> reconnected, CancellationToken stoppingToken)
+    internal async Task RegisterOnReconnectAsync(WorkerOptions settings, ChannelReader<bool> reconnected, CancellationToken stoppingToken)
     {
         try
         {
             await foreach (var _ in reconnected.ReadAllAsync(stoppingToken))
             {
                 logger.LogInformation("The connection to NATS is restored; registering again.");
-                await RegisterAsync(settings, agents, stoppingToken);
+                await RegisterAsync(settings, stoppingToken);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // The worker stops.
+        }
+    }
+
+    /// <summary>
+    /// Checks the agents and components every <see cref="WorkerOptions.ComponentCheckInterval"/> and registers again if
+    /// anything changed, so that the master gives the worker what it can do now.
+    /// </summary>
+    private async Task RegisterOnChangeAsync(WorkerOptions settings, CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(settings.ComponentCheckInterval, timeProvider);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stoppingToken))
+            {
+                try
+                {
+                    if (await CheckComponentsAsync(stoppingToken))
+                    {
+                        await RegisterAsync(settings, stoppingToken);
+                    }
+                }
+                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                {
+                    // Thrown on, it would stop the worker with the task it runs.
+                    logger.LogError(ex, "The components could not be checked; trying again.");
+                }
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -134,20 +182,23 @@ public sealed class WorkerMessagingService(
         }
     }
 
-    private IReadOnlyList<WorkerComponent> CheckAgents()
+    /// <summary>Checks the agents and components, and says whether anything changed since the last time.</summary>
+    private async Task<bool> CheckComponentsAsync(CancellationToken cancellationToken)
     {
-        var agents = runtime.CheckAgents();
-        if (agents.Count == 0)
+        var known = _components;
+        var found = ComponentChecker.Join(runtime.CheckAgents(), await checker.CheckAsync(cancellationToken));
+        if (found.SequenceEqual(known))
         {
-            logger.LogWarning("No agent is set up: add one to the section Agents and restart the worker. The master gives it no tasks until then.");
+            return false;
         }
 
-        foreach (var agent in agents.Where(a => !a.Ready))
+        foreach (var component in found.Where(c => !c.Ready && !known.Contains(c)))
         {
-            logger.LogWarning("The agent {Agent} gets no tasks: {Problem}. Mend it in the section Agents and restart the worker.", agent.Name, agent.Problem);
+            logger.LogWarning("{Component} gets no tasks: {Problem}. It is checked again every {Interval}.", component.Name, component.Problem, options.Value.ComponentCheckInterval);
         }
 
-        return agents;
+        _components = found;
+        return true;
     }
 
     /// <summary>The tasks the worker holds a row for, except those whose working copy is already being dropped.</summary>
@@ -164,7 +215,20 @@ public sealed class WorkerMessagingService(
     /// Registers, however long it takes. A worker that is refused stays up without taking tasks until the master
     /// takes it in or changes its version.
     /// </summary>
-    private async Task RegisterAsync(WorkerOptions settings, IReadOnlyList<WorkerComponent> agents, CancellationToken stoppingToken)
+    private async Task RegisterAsync(WorkerOptions settings, CancellationToken stoppingToken)
+    {
+        await _registering.WaitAsync(stoppingToken);
+        try
+        {
+            await RegisterUntilAcceptedAsync(settings, stoppingToken);
+        }
+        finally
+        {
+            _registering.Release();
+        }
+    }
+
+    private async Task RegisterUntilAcceptedAsync(WorkerOptions settings, CancellationToken stoppingToken)
     {
         string? refusal = null;
         while (true)
@@ -175,7 +239,7 @@ public sealed class WorkerMessagingService(
                     settings.Id,
                     Protocol.Version,
                     settings.Repositories.Keys.ToList(),
-                    [.. agents, .. WorkerPlatform.Components],
+                    _components,
                     NodeVersion.Current,
                     await HeldTasksAsync(stoppingToken));
                 var reply = await nats.RequestAsync(
@@ -200,7 +264,7 @@ public sealed class WorkerMessagingService(
                 }
 
                 _gate.Accept();
-                logger.LogInformation("Registered with the master as {WorkerId}; agents: {Agents}.", settings.Id, string.Join(", ", agents.Where(a => a.Ready).Select(a => a.Name)));
+                logger.LogInformation("Registered with the master as {WorkerId} with {Components}.", settings.Id, string.Join(", ", _components.Where(c => c.Ready).Select(c => c.Name)));
                 return;
             }
             catch (NatsException ex)

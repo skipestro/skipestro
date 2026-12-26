@@ -1,4 +1,5 @@
 using AgentSwarm.Contracts;
+using AgentSwarm.Worker.Components;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Options;
@@ -15,6 +16,7 @@ internal sealed class HcAgentRuntime(
     HcClient hc,
     IOptions<HcOptions> options,
     IEnumerable<ITerminalAgent> agents,
+    ComponentChecker components,
     IOptions<WorkerOptions> workerOptions,
     ILogger<HcAgentRuntime> logger) : IAgentRuntime
 {
@@ -110,8 +112,8 @@ internal sealed class HcAgentRuntime(
             labels[TaskLabel] = request.Title;
         }
 
-        var environment = new Dictionary<string, string>(options.Value.Environment);
-        foreach (var (name, value) in command.Environment)
+        var environment = new Dictionary<string, string>(await components.GetEnvironmentAsync(cancellationToken));
+        foreach (var (name, value) in options.Value.Environment.Concat(command.Environment))
         {
             environment[name] = value;
         }

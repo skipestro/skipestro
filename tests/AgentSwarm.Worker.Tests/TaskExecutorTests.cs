@@ -16,6 +16,7 @@ namespace AgentSwarm.Worker.Tests;
 public sealed class TaskExecutorTests : IDisposable
 {
     private readonly TempGitRepository _remote = new();
+    private readonly TestComponents _components = new();
     private TimeSpan _hookTimeout = TimeSpan.FromMinutes(1);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -247,6 +248,19 @@ public sealed class TaskExecutorTests : IDisposable
         CommitHook(_remote.DefaultBranch, "exit 0");
         await executor.RunAsync(Task("t1"), Ct);
         Assert.Equal(TaskOutcome.Succeeded, (await OutboxAsync(db))[^1].PayloadAs<TaskResult>().Outcome);
+    }
+
+    [Fact]
+    public async Task Provisioning_hook_gets_the_variables_of_the_components()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        _components.Add("docker", "@{ environment = @{ DOCKER_HOST = 'tcp://component' } } | ConvertTo-Json");
+        CommitHook(_remote.DefaultBranch, "Write-Output $env:DOCKER_HOST; exit 3");
+        await InsertTaskAsync(db, "t1");
+
+        await Executor(db, new ScriptedRuntime()).RunAsync(Task("t1"), Ct);
+
+        Assert.EndsWith("\ntcp://component", (await OutboxAsync(db))[^1].PayloadAs<TaskResult>().Error, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -491,7 +505,11 @@ public sealed class TaskExecutorTests : IDisposable
         }
     }
 
-    public void Dispose() => _remote.Dispose();
+    public void Dispose()
+    {
+        _remote.Dispose();
+        _components.Dispose();
+    }
 
     /// <summary>A session that commits if asked to and then works until it is cancelled.</summary>
     private sealed class HangingRuntime(bool committed) : IAgentRuntime
@@ -544,7 +562,7 @@ public sealed class TaskExecutorTests : IDisposable
             db.Database,
             new Outbox("worker-1", TimeProvider.System),
             workspaces,
-            new RepositoryHooks(db.Database, workspaces, options, TimeProvider.System, NullLogger<RepositoryHooks>.Instance),
+            new RepositoryHooks(db.Database, workspaces, _components.Checker(), options, TimeProvider.System, NullLogger<RepositoryHooks>.Instance),
             runtime,
             options,
             clock,

@@ -11,6 +11,7 @@ namespace AgentSwarm.Worker.Tests;
 public sealed class HcAgentRuntimeTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("agentswarm-hc-").FullName;
+    private readonly TestComponents _components = new();
     private readonly string _workDir;
     private readonly string _log;
 
@@ -24,6 +25,7 @@ public sealed class HcAgentRuntimeTests : IDisposable
 
     public void Dispose()
     {
+        _components.Dispose();
         try
         {
             Directory.Delete(_root, recursive: true);
@@ -54,6 +56,8 @@ public sealed class HcAgentRuntimeTests : IDisposable
     [Fact]
     public async Task Session_is_started_as_the_settings_and_the_request_say()
     {
+        _components.Add("postgres", "@{ environment = @{ PGPORT = '5433'; DOCKER_HOST = 'x'; FAKE_HC_MODE = 'x' } } | ConvertTo-Json");
+
         await RunAsync("success", new AgentRunRequest("claude", "Fix the bug", _workDir, ResumeSessionId: "s-0", Model: "haiku", Title: "A bug"));
 
         var run = Requests().Single(r => Method(r) == "terminal.run")["params"]!;
@@ -65,6 +69,7 @@ public sealed class HcAgentRuntimeTests : IDisposable
         Assert.Equal(["--", "Fix the bug"], argv[^2..]);
         Assert.Equal(_workDir, (string?)run["cwd"]);
         Assert.Equal(("tcp://docker", "success"), ((string?)run["env"]!["DOCKER_HOST"], (string?)run["env"]!["FAKE_HC_MODE"]));
+        Assert.Equal("5433", (string?)run["env"]!["PGPORT"]);
         Assert.Equal("task-1", (string?)run["labels"]!["herdr.tab"]);
         Assert.Equal("agentswarm", (string?)run["labels"]!["herdr.space"]);
         Assert.Equal("w1", (string?)run["labels"]!["agentswarm.worker"]);
@@ -204,6 +209,7 @@ public sealed class HcAgentRuntimeTests : IDisposable
         hc,
         Options.Create(HcSettings()),
         [Claude(mode)],
+        _components.Checker(HcSettings()),
         Options.Create(new WorkerOptions { Id = "w1" }),
         NullLogger<HcAgentRuntime>.Instance);
 

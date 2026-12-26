@@ -16,6 +16,9 @@ internal sealed class ClaudeAgent(IOptions<AgentsOptions> agents, ILogger<Claude
 
     private readonly ClaudeUsage _usage = new(logger);
 
+    // Checked again and again.
+    private bool _warned;
+
     public string Name => AgentName;
 
     public string QuestionTool => "AskUserQuestion";
@@ -24,8 +27,9 @@ internal sealed class ClaudeAgent(IOptions<AgentsOptions> agents, ILogger<Claude
     {
         var options = agents.Value.ByName[Name];
         var signIn = ClaudeCredentials.Detect(options, Environment.GetEnvironmentVariable, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-        if (ClaudeCredentials.HasKeyAndToken(options, Environment.GetEnvironmentVariable))
+        if (!_warned && ClaudeCredentials.HasKeyAndToken(options, Environment.GetEnvironmentVariable))
         {
+            _warned = true;
             logger.LogWarning(
                 "Both {ApiKey} and {Token} are set; Claude Code signs in with the API key. Remove the one not meant.",
                 ClaudeCredentials.ApiKeyVariable,

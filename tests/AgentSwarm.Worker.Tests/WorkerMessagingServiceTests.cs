@@ -14,12 +14,17 @@ namespace AgentSwarm.Worker.Tests;
 public sealed class WorkerMessagingServiceTests : IAsyncLifetime
 {
     private readonly NatsServer _nats = new();
+    private readonly TestComponents _components = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public ValueTask InitializeAsync() => _nats.InitializeAsync();
 
-    public ValueTask DisposeAsync() => _nats.DisposeAsync();
+    public ValueTask DisposeAsync()
+    {
+        _components.Dispose();
+        return _nats.DisposeAsync();
+    }
 
     [Fact]
     public async Task Worker_registers_again_when_its_connection_is_restored_and_lists_the_tasks_it_holds()
@@ -49,6 +54,35 @@ public sealed class WorkerMessagingServiceTests : IAsyncLifetime
 
             var second = await NextRegistrationAsync(registrations, 2);
             Assert.Equal([new HeldAssignment("t1", 3), new HeldAssignment("t3", 5)], second.Tasks);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+            worker.Dispose();
+        }
+
+        Assert.False(answering.IsFaulted);
+    }
+
+    [Fact]
+    public async Task Worker_registers_again_when_a_component_changes_and_only_then()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var registrations = new ConcurrentQueue<RegisterRequest>();
+        await using var masterConnection = Connect();
+        var answering = AnswerRegistrationsAsync(masterConnection, registrations, Ct);
+        await using var workerConnection = Connect();
+        var worker = Service(workerConnection, db);
+        await worker.StartAsync(Ct);
+        try
+        {
+            Assert.DoesNotContain((await NextRegistrationAsync(registrations, 1)).Components, c => c.Name == "gpu");
+            await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+            Assert.Single(registrations);
+
+            _components.Add("gpu");
+
+            Assert.Contains((await NextRegistrationAsync(registrations, 2)).Components, c => c is { Name: "gpu", Ready: true });
         }
         finally
         {
@@ -108,9 +142,9 @@ public sealed class WorkerMessagingServiceTests : IAsyncLifetime
         return registrations.ElementAt(count - 1);
     }
 
-    private static WorkerMessagingService Service(NatsConnection connection, TestDatabase db)
+    private WorkerMessagingService Service(NatsConnection connection, TestDatabase db)
     {
-        var options = Options.Create(new WorkerOptions { Id = "worker-1", HeartbeatInterval = TimeSpan.FromSeconds(1) });
+        var options = Options.Create(new WorkerOptions { Id = "worker-1", HeartbeatInterval = TimeSpan.FromSeconds(1), ComponentCheckInterval = TimeSpan.FromMilliseconds(200) });
         var outbox = new Outbox("worker-1", TimeProvider.System);
         var applier = new WorkerCommandApplier(outbox, options, TimeProvider.System, NullLogger<WorkerCommandApplier>.Instance);
         return new WorkerMessagingService(
@@ -121,6 +155,7 @@ public sealed class WorkerMessagingServiceTests : IAsyncLifetime
             applier,
             options,
             new NoAgents(),
+            _components.Checker(),
             TimeProvider.System,
             NullLogger<WorkerMessagingService>.Instance);
     }

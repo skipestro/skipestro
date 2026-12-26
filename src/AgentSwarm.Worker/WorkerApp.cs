@@ -4,6 +4,7 @@ using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Agents.Claude;
 using AgentSwarm.Worker.Agents.Hc;
 using AgentSwarm.Worker.Agents.Qwen;
+using AgentSwarm.Worker.Components;
 using AgentSwarm.Worker.Execution;
 using AgentSwarm.Worker.Hooks;
 using AgentSwarm.Worker.Workspaces;
@@ -39,6 +40,7 @@ public static class WorkerApp
 
         builder.Services.AddSwarmMessaging(options.Id, options.DatabasePath, options.NatsUrl, WorkerSchema.Migrations);
         builder.Services.AddSingleton<GitWorkspaceManager>();
+        builder.Services.AddSingleton<ComponentChecker>();
         builder.Services.AddSingleton<RepositoryHooks>();
         AddAgents(builder, options);
         builder.Services.AddSingleton<WorkerCommandApplier>();

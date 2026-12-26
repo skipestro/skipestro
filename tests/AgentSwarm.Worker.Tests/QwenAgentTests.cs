@@ -87,7 +87,8 @@ public sealed class QwenAgentTests : IDisposable
         _options.Environment["FAKE_HC_MODE"] = "success";
         var hcOptions = Options.Create(new HcOptions { Command = "dotnet", Arguments = [Path.Combine(AppContext.BaseDirectory, "AgentSwarm.FakeHc.dll"), Path.Combine(_root, "requests.log")] });
         await using var hc = new HcClient(hcOptions, NullLogger<HcClient>.Instance);
-        var runtime = new HcAgentRuntime(hc, hcOptions, [Agent()], Options.Create(new WorkerOptions { Id = "w1" }), NullLogger<HcAgentRuntime>.Instance);
+        using var components = new TestComponents();
+        var runtime = new HcAgentRuntime(hc, hcOptions, [Agent()], components.Checker(), Options.Create(new WorkerOptions { Id = "w1" }), NullLogger<HcAgentRuntime>.Instance);
 
         var events = new List<AgentEvent>();
         await foreach (var agentEvent in runtime.RunAsync(new AgentRunRequest("qwen", "Fix it", _root), Ct))

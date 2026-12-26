@@ -253,6 +253,24 @@ $env:Master__Workspaces__shop__Requires__0 = "docker"             # any task in 
 
 A task no worker is equipped for stays queued and is listed under "Needs your attention" with what each worker lacks.
 
+A tool is a folder in `components\` next to the worker's database (`%LOCALAPPDATA%\AgentSwarm\Worker\data\components` for an
+installed worker; `Worker:ComponentsPath` names another place), called as repositories ask for it, in lower case:
+
+- `component.json`, an object with an optional `description`. With nothing else in the folder the component is always ready, which makes it
+  a mere label, such as `net-internal`.
+- `check.ps1`, optional, which says whether the component can be used now. PowerShell 7 runs it as the worker's user, and it writes a
+  JSON object, all of whose fields may be left out: `version`, `problem` with the reason if it cannot be used, and
+  `environment` with variables for the sessions and the repository hooks. `Hc:Environment` in the worker's settings wins over these.
+
+```powershell
+$version = docker version --format '{{.Server.Version}}'
+if ($LASTEXITCODE -ne 0) { @{ problem = 'Docker does not answer' } | ConvertTo-Json; return }
+@{ version = $version } | ConvertTo-Json
+```
+
+A check that fails, answers anything else or takes longer than `Worker:ComponentCheckTimeout` (30 seconds) leaves the component not
+ready. The worker checks its agents and components when it starts and every `Worker:ComponentCheckInterval` (5 minutes).
+
 ### Sessions in herdr terminals
 
 Sessions run in terminals of [herdr](https://herdr.dev), in the space "Agent tasks" with a tab per task

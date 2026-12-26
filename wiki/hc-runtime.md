@@ -13,7 +13,7 @@ The agents a worker can run are set up in its settings (`Agents`), which only a 
 reported to the master at registration among the worker's components, each with what keeps it from running. The names are the same on every worker, as
 tasks ask for them. What is the same for all, the terminal and the course of a turn, is in `HcAgentRuntime`; what an
 agent needs of its own, its command line, folder, credentials and transcript, is behind `ITerminalAgent`. This rests on the agent having Claude Code's
-hooks, by event names and fields. `Hc:Environment` goes to every agent's sessions, since these inherit herdr-core's environment and
+hooks, by event names and fields. `Hc:Environment`, laid over the variables of the worker's components, goes to every agent's sessions, since these inherit herdr-core's environment and
 not the worker's.
 
 ## A turn is a terminal

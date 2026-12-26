@@ -20,6 +20,15 @@ Before every task the worker adds the machine's and user's PATH, re-read from th
 worker id added to its name, set in the cache's config. Members go inside the root's worktree and are listed in the
 root cache's `info/exclude`.
 
+## Components
+
+`ComponentChecker` looks at the folders of components, `WorkerMessagingService` at regular intervals has it do so and registers again
+if anything changed, since a tool such as Docker can stop at any time. Checks run beside a running task and more than once, so a check must
+change nothing.
+
+A component with the name of an agent in the settings is that agent's program and is reported as one with it. A component is what
+the master schedules by and several repositories may share; what one repository alone needs belongs into its hook.
+
 ## Provisioning hooks
 
 Each repository's `provision-worker` hook (`RepositoryHooks`) is read from the base branch in the cache and run by

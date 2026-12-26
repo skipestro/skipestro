@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using AgentSwarm.Messaging.Sqlite;
+using AgentSwarm.Worker.Components;
 using AgentSwarm.Worker.Workspaces;
 using Dapper;
 using Microsoft.Extensions.Options;
@@ -23,6 +24,7 @@ namespace AgentSwarm.Worker.Hooks;
 public sealed partial class RepositoryHooks(
     SqliteDatabase database,
     GitWorkspaceManager workspaces,
+    ComponentChecker components,
     IOptions<WorkerOptions> options,
     TimeProvider timeProvider,
     ILogger<RepositoryHooks> logger) : IDisposable
@@ -91,6 +93,11 @@ public sealed partial class RepositoryHooks(
             start.ArgumentList.Add(argument);
         }
 
+        foreach (var (name, value) in await components.GetEnvironmentAsync(cancellationToken))
+        {
+            start.Environment[name] = value;
+        }
+
         start.Environment["AGENTSWARM_REPOSITORY"] = workspace.Repository;
         start.Environment["AGENTSWARM_TASK_ID"] = taskId;
 
@@ -105,9 +112,7 @@ public sealed partial class RepositoryHooks(
                 return;
             }
 
-            // PowerShell colours its error records even when its output is redirected; the log and the task's
-            // error want plain text.
-            line = AnsiEscape().Replace(line, "");
+            line = WithoutColours(line);
             lock (output)
             {
                 output.Add(line);
@@ -190,6 +195,9 @@ public sealed partial class RepositoryHooks(
         timeout.TotalMinutes >= 1
             ? string.Create(CultureInfo.InvariantCulture, $"{timeout.TotalMinutes:0.#} minute{(timeout.TotalMinutes == 1 ? "" : "s")}")
             : string.Create(CultureInfo.InvariantCulture, $"{timeout.TotalSeconds:0.#} second{(timeout.TotalSeconds == 1 ? "" : "s")}");
+
+    /// <summary>Plain text for logs and errors: PowerShell colours its error records even when its output is redirected.</summary>
+    internal static string WithoutColours(string text) => AnsiEscape().Replace(text, "");
 
     // Escape sequences of terminal colours and cursor movement.
     [GeneratedRegex(@"\x1B\[[0-9;?]*[A-Za-z]")]

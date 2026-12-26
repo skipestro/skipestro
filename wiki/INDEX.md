@@ -32,7 +32,7 @@
 - [branch-names.md](branch-names.md) — task branches: named from a template once for every run, refused or given a
   fallback name when it cannot name one
 - [usage.md](usage.md) — tokens and cost: final counts per model response, `message_usage`, pricing
-- [worker.md](worker.md) — running a task on a worker: working copies, provisioning hooks, the session's
+- [worker.md](worker.md) — running a task on a worker: working copies, components, provisioning hooks, the session's
   turns, pushing, releasing
 - [hc-runtime.md](hc-runtime.md) — sessions of Claude Code and Qwen Code in herdr terminals (`hc`): hooks, startup dialogs, the
   agent's system prompt and settings, questions to a person
