@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using AgentSwarm.Cli.Components;
 
 namespace AgentSwarm.Cli;
 
@@ -10,7 +11,8 @@ internal sealed record AddWorker(
     IReadOnlyList<string>? Agents = null,
     IReadOnlyList<int>? Ports = null,
     bool Docker = false,
-    bool Yes = false);
+    bool Yes = false,
+    IReadOnlyList<string>? Components = null);
 
 /// <summary>The build of the worker that comes with this program, and the script that installs it.</summary>
 internal sealed record WorkerPackage(string Script, string Source, string? Version)
@@ -31,7 +33,7 @@ internal sealed record WorkerPackage(string Script, string Source, string? Versi
 /// the command can be run again after a failure.
 /// </summary>
 internal sealed partial class WorkerCommands(
-    ITerminal terminal, IPrograms programs, IMaster master, Herdr herdr, WorkerPackage package, TimeSpan? patience = null)
+    ITerminal terminal, IPrograms programs, IMaster master, Herdr herdr, WorkerPackage package, WorkerSetup setup, TimeSpan? patience = null)
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
 
@@ -76,6 +78,12 @@ internal sealed partial class WorkerCommands(
         {
             terminal.Write("The worker pushes with this key; the forge account it pushes as has to have it:");
             terminal.Write($"  {workerKey}");
+        }
+
+        await setup.DescribeAddedAsync(id, target, request.Components ?? [], cancellationToken);
+        if (request.Components is { Count: > 0 })
+        {
+            await setup.ApplyAsync(id, new ApplyOptions(request.Yes), cancellationToken);
         }
 
         await StartAsync(request, id, machine, herdrMachine, cancellationToken);
@@ -303,6 +311,10 @@ internal sealed partial class WorkerCommands(
         if (agents.Count > 0)
         {
             arguments.AddRange(["-Agents", string.Join(',', agents)]);
+        }
+        else if (request.Components is { Count: > 0 })
+        {
+            arguments.Add("-NoAgents");
         }
 
         if (request.Docker)

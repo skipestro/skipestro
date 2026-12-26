@@ -1,3 +1,5 @@
+using AgentSwarm.Cli.Components;
+
 namespace AgentSwarm.Cli.Tests;
 
 public sealed class WorkerCommandsTests : IDisposable
@@ -8,6 +10,7 @@ public sealed class WorkerCommandsTests : IDisposable
     private readonly FakeTerminal _terminal = new();
     private readonly FakeMaster _master;
     private readonly WorkerCommands _commands;
+    private readonly WorkerDescriptions _descriptions;
     private readonly string _folder = Directory.CreateTempSubdirectory("cli-tests").FullName;
 
     public WorkerCommandsTests()
@@ -15,8 +18,10 @@ public sealed class WorkerCommandsTests : IDisposable
         _master = new FakeMaster(_machine);
         var script = Path.Combine(_folder, "install-herdr-worker.ps1");
         File.WriteAllText(script, "");
+        var library = new ComponentLibrary(new MemoryStore(), new ComponentKeys(_folder));
+        var setup = new WorkerSetup(_terminal, new WorkerMachine(_machine, _terminal), _master, library, _descriptions = new WorkerDescriptions(_folder));
         _commands = new WorkerCommands(
-            _terminal, _machine, _master, new Herdr(_machine, "hc"), new WorkerPackage(script, _folder, "1.2.0+abc"), TimeSpan.FromMilliseconds(20));
+            _terminal, _machine, _master, new Herdr(_machine, "hc"), new WorkerPackage(script, _folder, "1.2.0+abc"), setup, TimeSpan.FromMilliseconds(20));
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -38,6 +43,8 @@ public sealed class WorkerCommandsTests : IDisposable
             ],
             _machine.Steps);
         Assert.Equal("The worker 'laptop-7' is online.", _terminal.Lines[^1]);
+        var description = _descriptions.Read("laptop-7");
+        Assert.Equal(("agent@laptop", "app"), (description.Target, Assert.Single(description.Repositories)));
     }
 
     [Fact]

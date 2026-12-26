@@ -40,6 +40,27 @@ public sealed class StartScriptTests : IDisposable
         Assert.Equal(6, (await StartAsync("-Version", "2.0.0")).ExitCode);
     }
 
+    [Fact]
+    public async Task Component_runs_from_before_the_worker_starts_until_it_has_ended()
+    {
+        Component("holder", "'holder is up'; [Console]::In.ReadToEnd() | Out-Null; Set-Content ended.txt x");
+        Component("broken", "throw 'no engine'");
+        File.WriteAllText(
+            Path.Combine(_root, "appsettings.json"),
+            JsonSerializer.Serialize(new { Worker = new { DatabasePath = Path.Combine(_root, "data", "worker.db") }, Hc = new { } }));
+
+        var (exitCode, output) = await StartAsync();
+
+        Assert.Equal(5, exitCode);
+        Assert.InRange(output.IndexOf("holder is up", StringComparison.Ordinal), 0, output.IndexOf("1.0.0 ", StringComparison.Ordinal));
+        Assert.Contains("broken did not come up", output, StringComparison.Ordinal);
+        Assert.Contains("no engine", output, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(_root, "data", "components", "holder", "ended.txt")));
+    }
+
+    private void Component(string name, string script) =>
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(_root, "data", "components", name)).FullName, "run.ps1"), script);
+
     private async Task<(int ExitCode, string Output)> StartAsync(params string[] further)
     {
         var info = new ProcessStartInfo("pwsh") { RedirectStandardOutput = true, RedirectStandardError = true };

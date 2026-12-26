@@ -11,6 +11,9 @@ internal interface ITerminal
     /// <summary>The answer to a question; empty when nobody is there or nothing was typed.</summary>
     string Ask(string question);
 
+    /// <summary>As <see cref="Ask"/>, without showing what is typed.</summary>
+    string AskSecret(string question);
+
     /// <summary>A yes or no, yes by default; no when nobody is there to say.</summary>
     bool Confirm(string question);
 }
@@ -32,9 +35,34 @@ internal sealed class SystemTerminal : ITerminal
         return Console.ReadLine()?.Trim() ?? "";
     }
 
+    public string AskSecret(string question)
+    {
+        if (!Interactive)
+        {
+            return "";
+        }
+
+        Console.Write($"{question} ");
+        var typed = new System.Text.StringBuilder();
+        while (Console.ReadKey(intercept: true) is { Key: not ConsoleKey.Enter } key)
+        {
+            if (key.Key == ConsoleKey.Backspace)
+            {
+                typed.Length = Math.Max(0, typed.Length - 1);
+            }
+            else if (!char.IsControl(key.KeyChar))
+            {
+                typed.Append(key.KeyChar);
+            }
+        }
+
+        Console.WriteLine();
+        return typed.ToString().Trim();
+    }
+
     public bool Confirm(string question) =>
         Interactive && Ask($"{question} [Y/n]") is "" or "y" or "Y" or "yes";
 }
 
 /// <summary>Something the person has to know or do before the command can go on; shown without a stack trace.</summary>
-internal sealed class CliException(string message) : Exception(message);
+internal class CliException(string message) : Exception(message);

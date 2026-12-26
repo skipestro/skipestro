@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using AgentSwarm.Contracts;
 
 namespace AgentSwarm.Cli.Tests;
 
@@ -14,6 +15,14 @@ internal sealed class FakeTerminal : ITerminal
 
     public void Write(string text) => Lines.Add(text);
 
+    public string AskSecret(string question)
+    {
+        Lines.Add(question);
+        return Interactive ? Secret : "";
+    }
+
+    public string Secret { get; set; } = "";
+
     public string Ask(string question) => Interactive ? Answer : "";
 
     public bool Confirm(string question) => Interactive;
@@ -27,6 +36,8 @@ internal sealed class FakeMaster(FakeMachine machine) : IMaster
     public Dictionary<string, TunnelInfo> Tunnels { get; } = [];
 
     public string? TunnelError { get; set; }
+
+    public string State { get; set; } = "Idle";
 
     public Task<string> GetKeyAsync(CancellationToken cancellationToken) => Task.FromResult(Key);
 
@@ -50,12 +61,13 @@ internal sealed class FakeMaster(FakeMachine machine) : IMaster
 
     public Task<IReadOnlyList<WorkerInfo>> GetWorkersAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<WorkerInfo>>(
-            machine.Installed ? [new WorkerInfo("laptop-7", machine.Running, "Idle", "1.2.0+abc", ["app"])] : []);
+            machine.Installed ? [new WorkerInfo("laptop-7", machine.Running, State, "1.2.0+abc", ["app"], machine.LastSeenAt, machine.Reported)] : []);
 
     public Task ControlWorkerAsync(string name, bool run, CancellationToken cancellationToken)
     {
         machine.Steps.Add($"{(run ? "start" : "stop")} {name}");
         machine.Running = run;
+        machine.LastSeenAt = run ? DateTimeOffset.UtcNow : machine.LastSeenAt;
         return Task.CompletedTask;
     }
 }
@@ -95,6 +107,34 @@ internal sealed class FakeMachine : IPrograms
             ("hc", "machine") => Ok(InHerdr ? """{"machines":[{"name":"lap","target":"agent@laptop"}]}""" : """{"machines":[]}"""),
             _ => throw new InvalidOperationException($"{program} {string.Join(' ', arguments)}"),
         });
+
+    public DateTimeOffset? LastSeenAt { get; set; }
+
+    /// <summary>The worker's folder there; its components' script runs here for real, on this one.</summary>
+    public string? LocalAppData { get; set; }
+
+    public IReadOnlyList<WorkerComponent> Reported { get; set; } = [];
+
+    public Task<ProgramResult> RunWithInputAsync(
+        string program, IReadOnlyList<string> arguments, string input, Action<string> onLine, CancellationToken cancellationToken)
+    {
+        if (LocalAppData is null)
+        {
+            // A worker with nothing but its repositories.
+            onLine("""##agentswarm {"workerId":"laptop-7","running":false,"repositories":["app"],"components":[],"values":{},"present":[]}""");
+            return Task.FromResult(Ok(""));
+        }
+
+        var bootstrap = Encoding.Unicode.GetString(Convert.FromBase64String(arguments[^1].Split(' ')[^1]));
+        var script = $"$env:LOCALAPPDATA = {RemoteScripts.Quote(LocalAppData)}\n{bootstrap}";
+        return new SystemPrograms().RunWithInputAsync(
+            "pwsh",
+            ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(script))],
+            input,
+            // No worker's process is there for the script to find.
+            line => onLine(Running ? line.Replace("\"running\":false", "\"running\":true", StringComparison.Ordinal) : line),
+            cancellationToken);
+    }
 
     public Task<int> RunHereAsync(string program, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {

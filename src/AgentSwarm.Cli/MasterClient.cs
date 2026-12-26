@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using AgentSwarm.Contracts;
 
 namespace AgentSwarm.Cli;
 
@@ -17,7 +18,14 @@ internal sealed record TunnelInfo(
     string? WorkerProblem = null);
 
 /// <summary>A registered worker, as far as the commands show it.</summary>
-internal sealed record WorkerInfo(string Id, bool Online, string State, string? Version, IReadOnlyList<string> Repositories);
+internal sealed record WorkerInfo(
+    string Id,
+    bool Online,
+    string State,
+    string? Version,
+    IReadOnlyList<string> Repositories,
+    DateTimeOffset? LastSeenAt = null,
+    IReadOnlyList<WorkerComponent>? Components = null);
 
 /// <summary>The master's API, as far as setting up workers needs it.</summary>
 internal interface IMaster

@@ -14,15 +14,23 @@ internal sealed class Ssh(IPrograms programs)
 {
     /// <summary>Runs PowerShell on the machine and returns what it wrote.</summary>
     /// <param name="target">As ssh takes it, or <c>user@host:port</c>.</param>
-    public async Task<ProgramResult> TryRunAsync(string target, string script, CancellationToken cancellationToken)
+    public Task<ProgramResult> TryRunAsync(string target, string script, CancellationToken cancellationToken) =>
+        programs.RunAsync(
+            "ssh",
+            PowerShellArguments(target, $"$ProgressPreference = 'SilentlyContinue'; $ErrorActionPreference = 'Stop'\n{script}"),
+            cancellationToken);
+
+    /// <summary>The arguments that have ssh run PowerShell on a machine.</summary>
+    /// <param name="batch">Whether ssh is to fail rather than ask for a password.</param>
+    public static IReadOnlyList<string> PowerShellArguments(string target, string script, bool batch = true)
     {
         // Encoded, so that neither shell on the way takes the quotes apart.
-        var text = $"$ProgressPreference = 'SilentlyContinue'; $ErrorActionPreference = 'Stop'\n{script}";
-        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(text));
-        return await programs.RunAsync(
-            "ssh",
-            ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", .. TargetArguments(target), $"pwsh -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand {encoded}"],
-            cancellationToken);
+        var encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+        return
+        [
+            "-T", "-o", $"BatchMode={(batch ? "yes" : "no")}", "-o", "ConnectTimeout=10", .. TargetArguments(target),
+            $"pwsh -NoProfile -NonInteractive -OutputFormat Text -EncodedCommand {encoded}",
+        ];
     }
 
     public async Task<string> RunAsync(string target, string script, CancellationToken cancellationToken)

@@ -47,8 +47,43 @@ if ($settings.Docker.WslDistribution) {
     else { Write-Warning 'Docker in WSL does not answer: the worker starts without it.' }
 }
 
+# A component may have a run.ps1, for what has to run as long as the worker does. It writes a line once that is up, and
+# ends when its input is closed, which happens however this terminal ends.
+$components = $settings.Worker.ComponentsPath
+if (-not $components -and $settings.Worker.DatabasePath) { $components = Join-Path (Split-Path $settings.Worker.DatabasePath) 'components' }
+$scripts = @(if ($components) { Get-ChildItem (Join-Path $components '*' 'run.ps1') -ErrorAction SilentlyContinue })
+$held = [Collections.Generic.List[object]]::new()
+
 $worker = $null
 try {
+    foreach ($script in $scripts) {
+        $info = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)
+        foreach ($argument in '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $script.FullName) { $info.ArgumentList.Add($argument) }
+        $info.WorkingDirectory = $script.DirectoryName
+        $info.RedirectStandardInput = $info.RedirectStandardOutput = $info.RedirectStandardError = $true
+        $info.CreateNoWindow = $true
+        $process = [Diagnostics.Process]::Start($info)
+        $held.Add([pscustomobject]@{
+            Name = $script.Directory.Name
+            Process = $process
+            Ready = $process.StandardOutput.ReadLineAsync()
+            Error = $process.StandardError.ReadToEndAsync()
+        })
+    }
+
+    $deadline = (Get-Date).AddSeconds(60)
+    foreach ($one in $held) {
+        Write-Host "Waiting for $($one.Name)..."
+        while (-not $one.Ready.Wait(200) -and (Get-Date) -lt $deadline) { }
+        if (-not $one.Ready.IsCompleted) { Write-Warning "$($one.Name) is not up yet: the worker starts without it." }
+        elseif ($null -eq $one.Ready.Result) { Write-Warning "$($one.Name) did not come up: $($one.Error.Result.Trim())" }
+        else {
+            Write-Host $one.Ready.Result
+            # Read on, or it would wait for its reader.
+            $one.Process.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null) | Out-Null
+        }
+    }
+
     $folder = Join-Path $versions $Version
     $info = [Diagnostics.ProcessStartInfo]::new((Join-Path $folder $Program))
     $info.UseShellExecute = $false
@@ -62,6 +97,12 @@ finally {
     # Ctrl+C reaches the worker as well, which puts its task aside before it ends.
     if ($worker -and -not $worker.HasExited) { $worker.WaitForExit() }
     if ($wsl -and -not $wsl.HasExited) { $wsl.StandardInput.Close() }
+    foreach ($one in $held) { $one.Process.StandardInput.Close() }
+    $deadline = (Get-Date).AddSeconds(10)
+    foreach ($one in $held) {
+        $left = [int][Math]::Max(0, ($deadline - (Get-Date)).TotalMilliseconds)
+        if (-not $one.Process.WaitForExit($left)) { $one.Process.Kill($true) }
+    }
 }
 
 exit $worker.ExitCode

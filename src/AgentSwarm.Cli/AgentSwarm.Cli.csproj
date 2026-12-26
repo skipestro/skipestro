@@ -12,6 +12,10 @@
     <PackageReference Include="System.CommandLine" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Sent to workers' machines. -->
+    <EmbeddedResource Include="Components\worker-components.ps1" LogicalName="worker-components.ps1" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="AgentSwarm.Cli.Tests" />
   </ItemGroup>
   <ItemGroup>

@@ -71,6 +71,9 @@ param(
     # Agents to add to those in the settings: claude, qwen.
     [string[]]$Agents = @(),
 
+    # On the first install, add no agent: `agentswarm worker apply` brings them as components.
+    [switch]$NoAgents,
+
     # Agents to take out of the settings, their credentials with them.
     [string[]]$RemoveAgents = @(),
 
@@ -127,6 +130,7 @@ if ($Target) {
             Compress-Archive -Path (Join-Path $Source '*') -DestinationPath (Join-Path $package 'worker.zip')
             $arguments = "-Source `"`$folder\worker`" -NatsUrl $(& $quote $NatsUrl)"
             if ($Docker) { $arguments += ' -Docker' }
+            if ($NoAgents) { $arguments += ' -NoAgents' }
             if ($WorkerId) { $arguments += " -WorkerId $(& $quote $WorkerId)" }
             foreach ($list in @{ Repositories = $Repositories; Agents = $Agents; RemoveAgents = $RemoveAgents }.GetEnumerator()) {
                 if ($list.Value) { $arguments += " -$($list.Key) $(($list.Value | ForEach-Object { & $quote $_ }) -join ',')" }
@@ -325,7 +329,7 @@ else {
         Hc = [ordered]@{ Command = $hc }
     }
 
-    if (-not $Agents) { $Agents = @('claude') }
+    if (-not $Agents -and -not $NoAgents) { $Agents = @('claude') }
 }
 
 # Settings from when Claude Code was the only agent.

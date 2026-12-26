@@ -4,7 +4,16 @@ namespace AgentSwarm.Cli.Components;
 
 /// <summary>A component that is published, by the hash of its package.</summary>
 /// <param name="Prepares">Whether an administrator has something to run before it can be installed.</param>
-internal sealed record PublishedComponent(string Name, string Sha256, ComponentDefinition Definition, bool Prepares = false);
+internal sealed record PublishedComponent(string Name, string Sha256, ComponentDefinition Definition, bool Prepares = false)
+{
+    /// <summary>What its scripts get: the values given, defaults for the others, and no secrets.</summary>
+    public IReadOnlyDictionary<string, string> ParametersWith(IReadOnlyDictionary<string, string> given) =>
+        Definition.AllParameters
+            .Where(p => !p.Value.Secret)
+            .Select(p => (p.Key, Value: given.GetValueOrDefault(p.Key) is { Length: > 0 } value ? value : p.Value.Default))
+            .Where(p => p.Value is not null)
+            .ToDictionary(p => p.Key, p => p.Value!);
+}
 
 /// <summary>Everything that is published at a time.</summary>
 internal sealed record ComponentIndex(DateTimeOffset PublishedAt, IReadOnlyList<PublishedComponent> Components)

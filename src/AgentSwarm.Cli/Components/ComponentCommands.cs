@@ -1,7 +1,7 @@
 namespace AgentSwarm.Cli.Components;
 
 /// <summary>Publishes the components workers can be given, and shows what is published.</summary>
-internal sealed class ComponentCommands(ITerminal terminal, ComponentLibrary library, ComponentKeys keys, TimeProvider timeProvider)
+internal sealed class ComponentCommands(ITerminal terminal, ComponentLibrary library, ComponentKeys keys, WorkerDescriptions descriptions, WorkerMachine machine, TimeProvider timeProvider)
 {
     public async Task PublishAsync(string folder, bool yes, CancellationToken cancellationToken)
     {
@@ -63,6 +63,23 @@ internal sealed class ComponentCommands(ITerminal terminal, ComponentLibrary lib
                 terminal.Write($"  {new string(' ', width)}    {name} ({kind}) {parameter.Description}".TrimEnd());
             }
         }
+    }
+
+    /// <summary>Has an administrator's part of a component done on a machine.</summary>
+    /// <param name="worker">The worker whose description has the component's parameters; null for their defaults.</param>
+    public async Task PrepareAsync(string name, string target, string? worker, CancellationToken cancellationToken)
+    {
+        var component = (await library.ReadAsync(cancellationToken))?.Find(name) ?? throw new CliException($"No component '{name}' is published.");
+        if (!component.Prepares)
+        {
+            throw new CliException($"'{name}' needs nothing done by an administrator.");
+        }
+
+        var given = worker is null ? null : descriptions.Read(worker).Components.GetValueOrDefault(name)
+            ?? throw new CliException($"The description of '{worker}' has no component '{name}'.");
+        var parameters = component.ParametersWith(given ?? new Dictionary<string, string>());
+        await machine.PrepareAsync(target, await library.DownloadAsync(component, cancellationToken), parameters, cancellationToken);
+        terminal.Write($"{target} is prepared for '{name}'.");
     }
 
     public void Trust(string file) => terminal.Write($"Components signed with this key are trusted from now on: {keys.Trust(file)}");

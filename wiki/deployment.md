@@ -83,6 +83,22 @@ What workers can be equipped with is not part of AgentSwarm: whoever provides co
 - An old index has a valid signature too. Nothing refuses one that was put back, but the list tells when it was published.
 - Packages are not compressed and carry no times, since their hash is what tells a worker's component from a newer one.
 
+## Equipping a worker
+
+`agentswarm worker apply` compares a person's description of the worker with what its machine has (`WorkerSetup`, `WorkerPlan`) and has
+`worker-components.ps1` change it there over SSH, as the worker's user. The master is asked only to close and start the worker, and
+knows no descriptions: what it schedules by is what the worker reports.
+
+- What is installed is recorded on the worker's machine (`installed.json` in the component's folder), so any person's description can
+  take over from another's.
+- A component whose own check passes before its first installation was there before AgentSwarm. It is never uninstalled.
+- The record is written before `install.ps1` runs, as pending: after a failure the next `apply` repeats the installation, and does not
+  take the half of it for something that was there.
+- A secret is only in the worker's settings. It travels in ssh's input, since a command line can be read by others, and neither the description,
+  nor the component's scripts, nor `parameters.json` get it. Whether one is missing is told by the settings.
+- The settings are changed only while the worker is closed and under `control.lock`, which keeps the master from starting it meanwhile.
+- `run.ps1` needs a `start.ps1` that knows it, which comes with the worker's version, so an older worker is refused such a component.
+
 ## Configuration
 
 `NodeConfiguration` (in Messaging) adds the JSON file named by `AGENTSWARM_CONFIG` (the installer's settings outside

@@ -18,7 +18,7 @@ public sealed class ComponentCommandsTests : IDisposable
     {
         _keys = new ComponentKeys(Path.Combine(_root, "home"));
         _library = new ComponentLibrary(_store, _keys);
-        _commands = new ComponentCommands(_terminal, _library, _keys, TimeProvider.System);
+        _commands = new ComponentCommands(_terminal, _library, _keys, new WorkerDescriptions(_root), new WorkerMachine(new FakeMachine(), _terminal), TimeProvider.System);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

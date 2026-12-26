@@ -296,6 +296,39 @@ programs on your workers. Components signed by somebody else are refused until y
 A parameter may have a `default`; `setting` is where its value goes in the worker's settings, which a `secret` needs. `detect` names
 settings that show that a worker has the component already.
 
+What a worker is to have stands in its description, `~\.agentswarm\workers\<id>.json` of whoever sets it up. `agentswarm worker add`
+writes it, `agentswarm worker export <id>` does so for a worker from before:
+
+```json
+{
+  "target": "agent@laptop",
+  "repositories": ["app"],
+  "components": { "docker": {}, "qwen": { "model": "qwen3-coder" } }
+}
+```
+
+```powershell
+agentswarm worker plan laptop      # what differs between the worker and its description
+agentswarm worker apply laptop     # installs, changes and removes what differs; asks for secrets and keeps them on the worker alone
+```
+
+`apply` closes the worker meanwhile and starts it again. A worker with a task is left alone unless you add `--now`; the task then goes
+on afterwards. A component goes from the worker with its line in the description: its data stays unless you add `--purge`, and one
+that was there before AgentSwarm installed it only loses its settings. `--renew-secrets <component>` asks for new secrets. A new
+version that was published reaches a worker with the next `apply`.
+
+For this a component's folder may hold further scripts for PowerShell 7. They run in the component's folder on the worker, as its user;
+`parameters.json` there has the parameters but for the secrets. The folder is replaced with each version, so keep nothing in it.
+
+- `install.ps1` installs the component or brings it up to date, and has to bear being run again. It may write `settings.json` with settings
+  for the worker, such as `{ "Agents": { "qwen": { "Command": "..." } } }`; they go with the component, and `null` takes a setting out. Exit
+  code 10 says that an administrator has to run `install-admin.ps1` first.
+- `install-admin.ps1` is what needs an administrator. `apply` then tells the command to have it run:
+  `agentswarm components prepare <component> --worker <id> --target <administrator>@<machine>`.
+- `uninstall.ps1` takes the component off again; `AGENTSWARM_PURGE` is `1` if its data is to go too.
+- `run.ps1` runs as long as the worker does. It writes one line once it is up, for which the worker waits up to a minute, and has to end when
+  its input is closed.
+
 ### Sessions in herdr terminals
 
 Sessions run in terminals of [herdr](https://herdr.dev), in the space "Agent tasks" with a tab per task
@@ -461,13 +494,14 @@ by SSH with a key, `agentswarm worker add` does all of it; the master's installe
 
 ```powershell
 agentswarm worker add agent@laptop --repository test-repo   # as the user whose Herdr shows the worker, no administrator
+agentswarm worker apply <id>                                # brings it to its description, see Components
 agentswarm worker list                                      # the workers, and the master's tunnels to their machines
 agentswarm worker stop <id>                                 # closes it until `agentswarm worker start <id>`
 agentswarm worker remove <id>                               # closes the tunnel; the worker stays installed there
 ```
 
 It adds the machine to Herdr, lets the master's key in there for port forwarding and for starting and stopping the worker,
-has the master open its tunnel to NATS and the forge (`--port` adds ports), installs the worker and has the master start it.
+has the master open its tunnel to NATS and the forge (`--port` adds ports), installs the worker and has the master start it. `--component` equips it with a published [component](#components).
 Every step is skipped where it is done already, so run it again after a failure, or, with the worker stopped, to change its
 settings. The worker's user must not be an administrator there.
 

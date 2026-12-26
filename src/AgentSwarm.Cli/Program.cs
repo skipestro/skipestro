@@ -21,10 +21,11 @@ var id = new Option<string?>("--id") { Description = "The worker's id on its fir
 var repositories = new Option<string[]>("--repository", "-r") { Description = "A repository of the master's catalog it is to serve; may be repeated." };
 var agents = new Option<string[]>("--agent") { Description = "An agent to set up on it: claude or qwen; may be repeated." };
 var ports = new Option<int[]>("--port") { Description = "A further port of this machine's localhost its machine is to reach; may be repeated." };
+var components = new Option<string[]>("--component") { Description = "A published component to equip it with, such as an agent or a tool; may be repeated." };
 var docker = new Option<bool>("--docker") { Description = "Set up Docker for its sessions, in WSL." };
 var add = new Command("add", "Set up a worker on a machine: Herdr, the master's way there and the worker itself. Safe to run again.")
 {
-    target, id, repositories, agents, ports, docker, yesOption,
+    target, id, repositories, components, agents, ports, docker, yesOption,
 };
 add.SetAction((parsed, ct) => RunAsync(
     parsed,
@@ -36,7 +37,8 @@ add.SetAction((parsed, ct) => RunAsync(
             parsed.GetValue(agents),
             parsed.GetValue(ports),
             parsed.GetValue(docker),
-            parsed.GetValue(yesOption)),
+            parsed.GetValue(yesOption),
+            parsed.GetValue(components)),
         ct)));
 
 var list = new Command("list", "List the workers and the master's tunnels to their machines.");
@@ -56,6 +58,18 @@ start.SetAction((parsed, ct) => RunAsync(parsed, commands => commands.StartAsync
 var stop = new Command("stop", "Have the master close a worker and leave it so. A task it was running goes on when it starts again.") { name };
 stop.SetAction((parsed, ct) => RunAsync(parsed, commands => commands.StopAsync(parsed.GetValue(name)!, ct)));
 
+var plan = new Command("plan", "Show what differs between a worker and its description, ~/.agentswarm/workers/<id>.json.") { name };
+plan.SetAction((parsed, ct) => RunSetupAsync(parsed, setup => setup.PlanAsync(parsed.GetValue(name)!, ct)));
+var now = new Option<bool>("--now") { Description = "Do not wait for the worker's task to end: it goes on afterwards." };
+var purge = new Option<bool>("--purge") { Description = "Have components that are removed take their data with them." };
+var renew = new Option<string[]>("--renew-secrets") { Description = "A component whose secrets are to be asked for again; may be repeated." };
+var apply = new Command("apply", "Bring a worker to its description: install, change and remove components and repositories.") { name, now, purge, renew, yesOption };
+apply.SetAction((parsed, ct) => RunSetupAsync(parsed, setup => setup.ApplyAsync(
+    parsed.GetValue(name)!, new ApplyOptions(parsed.GetValue(yesOption), parsed.GetValue(now), parsed.GetValue(purge), parsed.GetValue(renew)), ct)));
+var replace = new Option<bool>("--force") { Description = "Replace the description there is." };
+var export = new Command("export", "Write the description of a worker from what it is now.") { name, replace };
+export.SetAction((parsed, ct) => RunSetupAsync(parsed, setup => setup.ExportAsync(parsed.GetValue(name)!, parsed.GetValue(replace), ct)));
+
 var folder = new Argument<string>("folder") { Description = "The folder with the components, each a folder with a component.json." };
 var publish = new Command("publish", "Sign the components in a folder and put them in place of all that are published.") { folder, yesOption };
 publish.SetAction((parsed, ct) => RunComponentsAsync(
@@ -70,28 +84,56 @@ trust.SetAction((parsed, ct) => RunComponentsAsync(parsed, commands =>
     return Task.CompletedTask;
 }));
 
+var component = new Argument<string>("component") { Description = "The component's name." };
+var administrator = new Option<string>("--target") { Description = "The machine, with a user who is an administrator there: admin@host.", Required = true };
+var forWorker = new Option<string?>("--worker") { Description = "The worker whose description has the component's parameters." };
+var prepare = new Command("prepare", "Do an administrator's part of installing a component on a machine.") { component, administrator, forWorker };
+prepare.SetAction((parsed, ct) => RunComponentsAsync(parsed, commands => commands.PrepareAsync(
+    parsed.GetValue(component)!, parsed.GetValue(administrator)!, parsed.GetValue(forWorker), ct)));
+
 var root = new RootCommand("Sets up AgentSwarm's workers. Run it as the user whose Herdr shows them.")
 {
-    new Command("worker", "Workers and their machines.") { add, list, start, stop, remove },
-    new Command("components", "What workers can be equipped with, such as agents and Docker.") { publish, published, trust },
+    new Command("worker", "Workers and their machines.") { add, list, plan, apply, export, start, stop, remove },
+    new Command("components", "What workers can be equipped with, such as agents and Docker.") { publish, published, prepare, trust },
 };
 root.Options.Add(masterOption);
 root.Options.Add(natsOption);
 return await root.Parse(args).InvokeAsync();
 
-async Task<int> RunAsync(ParseResult parsed, Func<WorkerCommands, Task> run)
+Task<int> RunAsync(ParseResult parsed, Func<WorkerCommands, Task> run) => ConnectAsync(parsed, (master, setup) =>
 {
     var programs = new SystemPrograms();
+    return run(new WorkerCommands(
+        new SystemTerminal(), programs, master, new Herdr(programs, Herdr.DefaultCommand()), WorkerPackage.Beside(AppContext.BaseDirectory), setup));
+});
+
+Task<int> RunSetupAsync(ParseResult parsed, Func<WorkerSetup, Task> run) => ConnectAsync(parsed, (_, setup) => run(setup));
+
+async Task<int> ConnectAsync(ParseResult parsed, Func<MasterClient, WorkerSetup, Task> run)
+{
     using var master = new MasterClient(parsed.GetValue(masterOption)!);
-    return await GuardAsync(() => run(new WorkerCommands(
-        new SystemTerminal(), programs, master, new Herdr(programs, Herdr.DefaultCommand()), WorkerPackage.Beside(AppContext.BaseDirectory))));
+    await using var store = new NatsComponentStore(parsed.GetValue(natsOption)!);
+    var terminal = new SystemTerminal();
+    return await GuardAsync(() => run(master, new WorkerSetup(
+        terminal,
+        new WorkerMachine(new SystemPrograms(), terminal),
+        master,
+        new ComponentLibrary(store, new ComponentKeys(UserFolder())),
+        new WorkerDescriptions(UserFolder()))));
 }
 
 async Task<int> RunComponentsAsync(ParseResult parsed, Func<ComponentCommands, Task> run)
 {
     await using var store = new NatsComponentStore(parsed.GetValue(natsOption)!);
     var keys = new ComponentKeys(UserFolder());
-    return await GuardAsync(() => run(new ComponentCommands(new SystemTerminal(), new ComponentLibrary(store, keys), keys, TimeProvider.System)));
+    var terminal = new SystemTerminal();
+    return await GuardAsync(() => run(new ComponentCommands(
+        terminal,
+        new ComponentLibrary(store, keys),
+        keys,
+        new WorkerDescriptions(UserFolder()),
+        new WorkerMachine(new SystemPrograms(), terminal),
+        TimeProvider.System)));
 }
 
 static string UserFolder() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agentswarm");
