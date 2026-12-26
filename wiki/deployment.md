@@ -94,7 +94,8 @@ knows no descriptions: what it schedules by is what the worker reports.
 
 - What is installed is recorded on the worker's machine (`installed.json` in the component's folder), so any person's description can
   take over from another's.
-- A component whose own check passes before its first installation was there before AgentSwarm. It is never uninstalled.
+- A component whose own check passes before its first installation was there before AgentSwarm. It is never uninstalled. The check runs before
+  the worker is closed, as what it looks at may go down with the worker, such as Docker in WSL.
 - The record is written before `install.ps1` runs, as pending: after a failure the next `apply` repeats the installation, and does not
   take the half of it for something that was there.
 - A secret is only in the worker's settings. It travels in ssh's input, since a command line can be read by others, and neither the description,

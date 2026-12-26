@@ -106,6 +106,24 @@ public sealed class WorkerSetupTests : IDisposable
     }
 
     [Fact]
+    public async Task Component_that_goes_down_with_the_worker_still_counts_as_there_before()
+    {
+        var engine = Path.Combine(_root, "engine");
+        await File.WriteAllTextAsync(engine, "", Ct);
+        _master.Stopped = () => File.Delete(engine);
+        await PublishAsync("tool", "{}", check: $"@{{ problem = (Test-Path {RemoteScripts.Quote(engine)}) ? $null : 'down' }} | ConvertTo-Json");
+        await PublishAsync("other", "{}", check: "@{ problem = 'missing' } | ConvertTo-Json");
+        Describe("""{ "tool": {}, "other": {} }""", "app");
+        await ApplyAsync();
+
+        Describe("{}", "app");
+        await _setup.PlanAsync(Id, Ct);
+
+        Assert.Equal(["  - other", "  - tool (was there before, so only its settings go)"], _terminal.Lines[^2..]);
+        Assert.False(Directory.Exists(Path.Combine(Installed, "component.check")));
+    }
+
+    [Fact]
     public async Task Failed_installation_starts_the_worker_again_and_is_repeated()
     {
         await PublishAsync("tool", "{}", install: "throw 'no space'");

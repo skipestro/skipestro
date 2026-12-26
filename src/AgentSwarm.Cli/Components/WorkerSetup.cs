@@ -49,6 +49,13 @@ internal sealed class WorkerSetup(
             install.Add(ToInstall(planned, await library.DownloadAsync(planned.Component, cancellationToken)));
         }
 
+        var first = plan.Install.Where(p => p.Change is null).Select(p => p.Component.Name).ToHashSet();
+        if (first.Count > 0)
+        {
+            var found = await machine.FindAsync(description.Target, install.Where(c => first.Contains(c.Name)), cancellationToken);
+            install = [.. install.Select(c => c with { Found = found.Contains(c.Name) })];
+        }
+
         if (!worker.Running)
         {
             await ChangeAsync(id, description, plan, install, options, cancellationToken);

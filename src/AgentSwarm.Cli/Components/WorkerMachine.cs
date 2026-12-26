@@ -21,13 +21,15 @@ internal sealed record InstalledWorker(
 
 /// <summary>A component to be installed. Settings hold what goes into the worker's settings, secrets that were just entered among it.</summary>
 /// <param name="Secrets">The settings of all its secrets: one that is there already stays.</param>
+/// <param name="Found">Whether it was there before its first installation.</param>
 internal sealed record ComponentToInstall(
     string Name,
     string Hash,
     byte[] Package,
     IReadOnlyDictionary<string, string> Parameters,
     IReadOnlyDictionary<string, string> Settings,
-    IReadOnlyList<string> Secrets);
+    IReadOnlyList<string> Secrets,
+    bool Found = false);
 
 /// <summary>Runs <c>worker-components.ps1</c> on machines, handing it everything through ssh's input: no secret gets onto a command line or a disk on the way.</summary>
 internal sealed class WorkerMachine(IPrograms programs, ITerminal terminal)
@@ -50,6 +52,14 @@ internal sealed class WorkerMachine(IPrograms programs, ITerminal terminal)
     public async Task<InstalledWorker> InspectAsync(string target, IEnumerable<string> values, IEnumerable<string> present, CancellationToken cancellationToken) =>
         (await AskAsync(target, new { action = "inspect", values, present }, batch: true, cancellationToken))
             .Deserialize<InstalledWorker>(Json) ?? throw new CliException($"{target} did not tell what it has.");
+
+    /// <summary>The names of those components that the machine has already, by their own checks. Changes nothing.</summary>
+    public async Task<IReadOnlyList<string>> FindAsync(string target, IEnumerable<ComponentToInstall> components, CancellationToken cancellationToken) =>
+        (await AskAsync(
+            target,
+            new { action = "find", components = components.Select(c => new { c.Name, c.Package, c.Parameters }) },
+            batch: true,
+            cancellationToken)).GetProperty("found").Deserialize<List<string>>(Json)!;
 
     public Task ApplyAsync(
         string target,

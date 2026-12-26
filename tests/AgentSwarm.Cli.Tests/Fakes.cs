@@ -39,6 +39,9 @@ internal sealed class FakeMaster(FakeMachine machine) : IMaster
 
     public string State { get; set; } = "Idle";
 
+    /// <summary>What goes down with the worker.</summary>
+    public Action? Stopped { get; set; }
+
     public Task<string> GetKeyAsync(CancellationToken cancellationToken) => Task.FromResult(Key);
 
     public Task<IReadOnlyList<TunnelInfo>> GetTunnelsAsync(CancellationToken cancellationToken) =>
@@ -67,6 +70,11 @@ internal sealed class FakeMaster(FakeMachine machine) : IMaster
     {
         machine.Steps.Add($"{(run ? "start" : "stop")} {name}");
         machine.Running = run;
+        if (!run)
+        {
+            Stopped?.Invoke();
+        }
+
         machine.LastSeenAt = run ? DateTimeOffset.UtcNow : machine.LastSeenAt;
         return Task.CompletedTask;
     }

@@ -160,7 +160,7 @@ function Install-Component($Component) {
     }
 
     # One that did not get to its end is not taken for one that was there before.
-    $adopted = $record ? [bool]$record.adopted : (Test-Ready $staging)
+    $adopted = [bool]($record ? $record.adopted : $Component.found)
     foreach ($path in @($Component.settings.Keys)) { Set-Setting $path $Component.settings[$path] }
     $brought = @($Component.settings.Keys) + @($Component.secrets | Where-Object { $_ -and (Test-Setting $_) })
     $record = [ordered]@{ hash = $Component.hash; adopted = $adopted; pending = $true; settings = @($before + $brought | Select-Object -Unique) }
@@ -241,6 +241,21 @@ try {
             values = $values
             present = @($Request.present | Where-Object { $_ -and (Test-Setting $_) })
         }
+        return
+    }
+
+    # Asked while the worker still runs: what a component needs, such as a WSL distribution, may go down with it.
+    if ($Request.action -eq 'find') {
+        $trial = Join-Path $root 'component.check'
+        try {
+            $found = @(foreach ($component in $Request.components) {
+                Expand-Package $component.package $trial
+                Write-Json (Join-Path $trial 'parameters.json') $component.parameters
+                if (Test-Ready $trial) { $component.name }
+            })
+        }
+        finally { if (Test-Path -LiteralPath $trial) { Remove-Item -LiteralPath $trial -Recurse -Force } }
+        Write-Answer @{ found = $found }
         return
     }
 
