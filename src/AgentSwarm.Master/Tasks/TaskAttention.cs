@@ -24,7 +24,7 @@ public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOption
         var since = (timeProvider.GetUtcNow() - RecentFailures).ToString("O");
         var tasks = await connection.QueryAsync<TaskRow>(
             """
-            SELECT id AS Id, title AS Title, status AS Status, error AS Error, agent AS Agent, workspace AS Workspace, stop_pending AS StopPending,
+            SELECT id AS Id, title AS Title, status AS Status, error AS Error, agent AS Agent, workspace AS Workspace, requires AS Requires, stop_pending AS StopPending,
                    updated_at AS UpdatedAt
             FROM tasks
             WHERE status IN @waiting OR (status = @failed AND updated_at >= @since)
@@ -60,7 +60,7 @@ public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOption
                 SwarmTaskStatus.Stopped when task.StopPending => "Stopping: waits for its worker to end the run.",
                 SwarmTaskStatus.Stopped => "Stopped: continue it, queue it again or cancel it.",
                 SwarmTaskStatus.Failed => string.IsNullOrWhiteSpace(task.Error) ? "Failed." : task.Error,
-                _ => NoWorkerFor(task.Agent ?? options.Value.DefaultAgent, repositories[task.Id].ToList(), options.Value.RequiredComponents(task.Workspace, repositories[task.Id]), workers),
+                _ => NoWorkerFor(task.Agent ?? options.Value.DefaultAgent, repositories[task.Id].ToList(), options.Value.RequiredComponents(task.Workspace, repositories[task.Id], TaskRequirements.FromJson(task.Requires)), workers),
             };
             if (reason is not null)
             {
@@ -121,6 +121,7 @@ public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOption
         public string? Error { get; init; }
         public string? Agent { get; init; }
         public string? Workspace { get; init; }
+        public string? Requires { get; init; }
         public bool StopPending { get; init; }
         public string UpdatedAt { get; init; } = "";
     }

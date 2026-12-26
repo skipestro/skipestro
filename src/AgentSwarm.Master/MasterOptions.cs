@@ -38,10 +38,11 @@ public sealed class MasterOptions
     /// <summary>Repositories worked on together, by name: a root repository with members inside it.</summary>
     public Dictionary<string, CatalogWorkspace> Workspaces { get; set; } = [];
 
-    /// <summary>The components a task needs: what its workspace, if any, and each of its repositories require, each once.</summary>
-    internal IReadOnlyList<string> RequiredComponents(string? workspace, IEnumerable<string> repositories) =>
+    /// <summary>The components a task needs: what its workspace, if any, each of its repositories and the task itself require, each once.</summary>
+    internal IReadOnlyList<string> RequiredComponents(string? workspace, IEnumerable<string> repositories, IEnumerable<string>? own = null) =>
         (workspace is null ? [] : Workspaces.GetValueOrDefault(workspace)?.Requires ?? [])
             .Concat(repositories.SelectMany(name => Repositories.GetValueOrDefault(name)?.Requires ?? []))
+            .Concat(own ?? [])
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .ToList();
@@ -60,6 +61,12 @@ public sealed class MasterOptions
     /// runs its task on Haiku.
     /// </summary>
     public string ModelLabelPrefix { get; set; } = "model:";
+
+    /// <summary>
+    /// Prefix of the issue labels that name components a task needs beyond what the catalog requires: <c>requires:gpu</c>
+    /// on an issue has its task wait for a worker with the component <c>gpu</c>.
+    /// </summary>
+    public string RequirementLabelPrefix { get; set; } = "requires:";
 
     /// <summary>The agent of a task that names none, by its name in the workers' settings.</summary>
     public string DefaultAgent { get; set; } = "claude";

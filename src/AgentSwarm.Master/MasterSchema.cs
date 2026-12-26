@@ -366,5 +366,12 @@ internal static class MasterSchema
                 svg  TEXT NOT NULL
             );
             """),
+        new(
+            39,
+            "tasks require components of their own",
+            """
+            -- Beyond what the catalog requires for the repositories, as a JSON array; null for nothing.
+            ALTER TABLE tasks ADD COLUMN requires TEXT;
+            """),
     ];
 }

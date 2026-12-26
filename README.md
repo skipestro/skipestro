@@ -251,6 +251,9 @@ $env:Master__Repositories__app__Requires__0 = "windows"           # any task wit
 $env:Master__Workspaces__shop__Requires__0 = "docker"             # any task in the workspace, beyond what its repositories need
 ```
 
+A single task can need more: labels such as `requires:gpu` on its issue (`Master:RequirementLabelPrefix`), or `requires` in `POST /tasks` and
+in the MCP tools `create_task` and `queue_draft`. They add to what the catalog requires and are read from the issue until its task is queued.
+
 A task no worker is equipped for stays queued and is listed under "Needs your attention" with what each worker lacks.
 
 A tool is a folder in `components\` next to the worker's database (`%LOCALAPPDATA%\AgentSwarm\Worker\data\components` for an

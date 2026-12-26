@@ -29,8 +29,8 @@ the agent that ran a session can resume it. The scheduler never falls back to an
 the task waits for. The master takes any agent name, since a worker that has it may register later. Its default models
 are names the default agent knows, so other agents do not get them.
 
-What a task needs is the union of `Requires` of its workspace and of every repository in its working copy. It is read from
-the catalog in each round and never kept with the task, so a changed catalog holds for tasks that wait already. Components match by name alone:
+What a task needs is the union of `Requires` of its workspace, of every repository in its working copy and of its own (`tasks.requires`). The catalog's part is
+read in each round and never kept with the task, so a changed catalog holds for tasks that wait already. Components match by name alone:
 a version that matters belongs into the name. A task that has started stays with its worker whatever becomes of the components there.
 
 An assignment never expires: a task stays with its worker until it ends or a person takes it away, so a worker that

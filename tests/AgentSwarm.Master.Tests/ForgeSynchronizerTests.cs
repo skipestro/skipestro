@@ -583,6 +583,29 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Requirement_labels_follow_a_draft_and_stay_with_the_queued_task()
+    {
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "", ["requires:gpu", "bug"], IssueAssignee.Nobody));
+        await _sync.ImportIssuesAsync(Ct);
+        Assert.Equal(["gpu"], Assert.Single(await _tasks.ListAsync(Ct)).Requires);
+
+        // A label no component can be called holds the task up rather than being passed over.
+        _forge.Issues[0].Labels = ["requires:gpu", "requires:my tool"];
+        await _sync.ImportIssuesAsync(Ct);
+        _forge.Issues[0].Assignee = IssueAssignee.Master;
+        await _sync.ImportIssuesAsync(Ct);
+
+        var task = Assert.Single(await _tasks.ListAsync(Ct));
+        Assert.Equal(SwarmTaskStatus.Queued, task.Status);
+        Assert.Equal(["gpu", "my tool"], task.Requires);
+        Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
+
+        _forge.Issues.Add(new FakeIssue(8, "Add another", "", ["requires:docker"]));
+        await _sync.ImportIssuesAsync(Ct);
+        Assert.Equal(["docker"], (await _tasks.ListAsync(Ct)).Single(t => t.Title == "Add another").Requires);
+    }
+
+    [Fact]
     public async Task Accepting_merges_the_reported_commit_and_ends_the_task()
     {
         var task = await InReviewWithPullRequestAsync();
@@ -746,7 +769,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         public long Number { get; } = number;
         public string Title { get; set; } = title;
         public string Body { get; } = body;
-        public List<string> Labels { get; } = labels;
+        public List<string> Labels { get; set; } = labels;
         public IssueAssignee Assignee { get; set; } = assignee;
         public List<string> Comments { get; } = [];
         public bool Closed { get; set; }

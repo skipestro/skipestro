@@ -50,6 +50,11 @@ public sealed class TaskCreation(TaskStore store, IOptions<MasterOptions> option
             errors["agent"] = [unusable];
         }
 
+        if (TaskRequirements.Error(request.Requires) is { } misnamed)
+        {
+            errors["requires"] = [misnamed];
+        }
+
         if (errors.Count > 0)
         {
             return new TaskCreationResult(null, errors);
@@ -59,8 +64,8 @@ public sealed class TaskCreation(TaskStore store, IOptions<MasterOptions> option
         var agent = AgentName.Given(request.Agent);
         var (repository, title, description) = (request.Repository.Trim(), request.Title.Trim(), request.Description ?? "");
         var task = request.Draft
-            ? await store.CreateDraftAsync(repository, title, description, request.Members, model, agent, cancellationToken)
-            : await store.CreateAsync(repository, title, description, cancellationToken, target, model, id, agent);
+            ? await store.CreateDraftAsync(repository, title, description, request.Members, model, agent, cancellationToken, request.Requires)
+            : await store.CreateAsync(repository, title, description, cancellationToken, target, model, id, agent, request.Requires);
         return new TaskCreationResult(task, errors);
     }
 }

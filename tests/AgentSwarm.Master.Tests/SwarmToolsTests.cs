@@ -111,6 +111,20 @@ public sealed class SwarmToolsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Requirements_of_a_draft_stay_unless_others_are_given()
+    {
+        var refused = await Assert.ThrowsAsync<McpException>(() => _tools.CreateTaskAsync("app", "Fix", "Do it.", requires: ["my tool"], cancellationToken: Ct));
+        Assert.Contains("requires: 'my tool' cannot be the name of a component", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(["docker"], (await _tools.CreateTaskAsync("app", "Fix", "Do it.", requires: ["docker"], cancellationToken: Ct)).Requires);
+
+        foreach (var (given, kept) in new (string[]?, string[])[] { (null, ["gpu"]), ([], []), (["docker"], ["docker"]) })
+        {
+            var draft = await _store.CreateDraftAsync("app", "Idea", "", null, null, null, Ct, ["gpu"]);
+            Assert.Equal(kept, (await _tools.QueueDraftAsync(draft.Id, "Do it.", requires: given, cancellationToken: Ct)).Requires);
+        }
+    }
+
+    [Fact]
     public async Task Draft_without_an_issue_can_be_deleted()
     {
         var draft = await _store.CreateDraftAsync("app", "Idea", "", null, null, null, Ct);

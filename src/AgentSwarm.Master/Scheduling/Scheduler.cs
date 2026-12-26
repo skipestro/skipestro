@@ -58,7 +58,7 @@ public sealed class Scheduler(
         var queued = await connection.QueryAsync<QueuedRow>(
             """
             SELECT id AS Id, repository AS Repository, workspace AS Workspace, title AS Title,
-                   description AS Description, pending_message AS PendingMessage, agent AS Agent, model AS Model, assignment + 1 AS Assignment
+                   description AS Description, pending_message AS PendingMessage, agent AS Agent, model AS Model, requires AS Requires, assignment + 1 AS Assignment
             FROM tasks WHERE status = @queued ORDER BY created_at
             """,
             new { queued = SwarmTaskStatus.Queued },
@@ -99,7 +99,7 @@ public sealed class Scheduler(
 
             var agent = task.Agent ?? options.Value.DefaultAgent;
             var names = repositories.Select(r => r.Name).ToList();
-            var needed = options.Value.RequiredComponents(task.Workspace, names);
+            var needed = options.Value.RequiredComponents(task.Workspace, names, TaskRequirements.FromJson(task.Requires));
             var worker = repositories.Count == 0
                 ? null
                 : workers.FirstOrDefault(w => w.Idle && w.Offer.Runs(agent) && w.Offer.Serves(names) && w.Offer.Lacks(needed).Count == 0);
@@ -255,6 +255,8 @@ public sealed class Scheduler(
         public string? Agent { get; init; }
 
         public string? Model { get; init; }
+
+        public string? Requires { get; init; }
 
         /// <summary>The number of the assignment about to be made: one more than the task's last.</summary>
         public int Assignment { get; init; }

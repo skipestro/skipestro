@@ -10,6 +10,8 @@ Code in `Forges/`. `ForgeSyncService` runs `ForgeSynchronizer` in rounds. `Forge
 Open issues assigned to the master's forge user (the owner of its token) are imported as tasks, once per issue.
 `repo:<member>` labels pick a workspace task's members, a `model:<name>` label the model it runs on, else
 `Master:WorkspaceModel` for a root task with members or `Master:DefaultModel`, carried by `AssignTask`.
+`requires:<component>` labels add to what the task's worker must have; one that names no possible component is not
+passed over like a stray `repo:` label, since the task would then run where it does not belong.
 
 An open issue nobody is assigned to is kept as a draft ([tasks.md](tasks.md)) and rewritten as the issue changes, without
 comments on the issue. The assignee says who works on it: the master's user makes the draft a queued task, a person

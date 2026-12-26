@@ -77,7 +77,7 @@ public sealed class ForgeSynchronizer(
         issues.Where(i => i.Assignee == assignee).Select(i => i.Number).ToHashSet();
 
     private Task TrackAsync(string repository, SourceIssue issue, CancellationToken cancellationToken) =>
-        drafts.TrackIssueAsync(repository, issue, ModelOf(issue), MembersOf(repository, issue), cancellationToken);
+        drafts.TrackIssueAsync(repository, issue, ModelOf(issue), MembersOf(repository, issue), RequirementsOf(issue), cancellationToken);
 
     /// <summary>
     /// Drops the drafts of issues that are missing from <paramref name="free"/>, each asked for on its own as in
@@ -438,8 +438,8 @@ public sealed class ForgeSynchronizer(
         {
             created = await connection.ExecuteAsync(
                 """
-                INSERT INTO tasks (id, repository, workspace, title, description, status, model, issue_number, issue_url, created_at, updated_at)
-                VALUES (@id, @repository, @workspace, @Title, @description, @queued, @model, @Number, @Url, @now, @now)
+                INSERT INTO tasks (id, repository, workspace, title, description, status, model, requires, issue_number, issue_url, created_at, updated_at)
+                VALUES (@id, @repository, @workspace, @Title, @description, @queued, @model, @requires, @Number, @Url, @now, @now)
                 ON CONFLICT (repository, issue_number) WHERE issue_number IS NOT NULL DO NOTHING
                 """,
                 new
@@ -451,6 +451,7 @@ public sealed class ForgeSynchronizer(
                     description = TaskDrafts.DescriptionOf(issue.Body, issue.Url),
                     queued = SwarmTaskStatus.Queued,
                     model = ModelOf(issue),
+                    requires = TaskRequirements.ToJson(RequirementsOf(issue)),
                     issue.Number,
                     issue.Url,
                     now,
@@ -489,6 +490,18 @@ public sealed class ForgeSynchronizer(
         }
 
         return models.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// The components an issue asks for through its requirement labels. One that no component can be called is kept: its task waits and
+    /// says for what, where without it the task would run on a worker that does not suit it.
+    /// </summary>
+    private IReadOnlyList<string> RequirementsOf(SourceIssue issue)
+    {
+        var prefix = options.Value.RequirementLabelPrefix;
+        return TaskRequirements.Of((issue.Labels ?? [])
+            .Where(l => prefix.Length > 0 && l.StartsWith(prefix, StringComparison.Ordinal))
+            .Select(l => l[prefix.Length..]));
     }
 
     /// <summary>

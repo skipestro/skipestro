@@ -219,6 +219,24 @@ public sealed class MasterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Task_waits_for_the_components_it_requires_itself_too()
+    {
+        _options.Repositories["app"].Requires.Add("docker");
+        var task = await _tasks.CreateAsync("app", "Fix", "", Ct, requires: [" GPU ", "docker", "gpu"]);
+        var docker = new WorkerComponent("docker", WorkerComponent.ToolKind);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude"), docker]), Ct);
+
+        Assert.Equal(["docker", "gpu"], task.Requires);
+        Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
+        Assert.Contains("(w1: no gpu)", Assert.Single(await _attention.ListAsync(Ct)).Reason, StringComparison.Ordinal);
+
+        await _registry.RegisterAsync(
+            new RegisterRequest("w2", Protocol.Version, ["app"], [WorkerComponent.Agent("claude"), docker, new WorkerComponent("gpu", WorkerComponent.ToolKind)]), Ct);
+        Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
+        Assert.Equal("w2", (await _tasks.GetAsync(task.Id, Ct))!.WorkerId);
+    }
+
+    [Fact]
     public async Task Task_that_only_an_offline_worker_is_equipped_for_says_so()
     {
         _options.Repositories["app"].Requires.Add("docker");

@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master.Tasks;
 
-/// <summary>A task as the API shows it.</summary>
+/// <summary>A task as the API shows it; it requires components beyond what the catalog does for its repositories.</summary>
 public sealed record TaskView(
     string Id,
     string Repository,
@@ -22,7 +22,8 @@ public sealed record TaskView(
     string? Agent,
     string? Model,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    IReadOnlyList<string> Requires);
 
 /// <summary>A task branch a worker pushed, per repository, with its pull request once there is one.</summary>
 public sealed record TaskChangeView(string Repository, string Branch, string CommitSha, string? PullRequestUrl = null);
@@ -63,7 +64,8 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         TaskTarget? target = null,
         string? model = null,
         string? id = null,
-        string? agent = null)
+        string? agent = null,
+        IReadOnlyList<string>? requires = null)
     {
         target ??= TaskTarget.Alone(repository);
         var at = timeProvider.GetUtcNow();
@@ -73,10 +75,22 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
-            INSERT INTO tasks (id, repository, workspace, title, description, status, agent, model, created_at, updated_at)
-            VALUES (@id, @repository, @workspace, @title, @description, @status, @agent, @model, @now, @now)
+            INSERT INTO tasks (id, repository, workspace, title, description, status, agent, model, requires, created_at, updated_at)
+            VALUES (@id, @repository, @workspace, @title, @description, @status, @agent, @model, @requires, @now, @now)
             """,
-            new { id, repository, workspace = target.Workspace, title, description, status = SwarmTaskStatus.Queued, agent, model, now },
+            new
+            {
+                id,
+                repository,
+                workspace = target.Workspace,
+                title,
+                description,
+                status = SwarmTaskStatus.Queued,
+                agent,
+                model,
+                requires = TaskRequirements.ToJson(requires),
+                now,
+            },
             transaction);
         var (named, errors) = await NameBranchesAsync(connection, transaction, id, target, _options, title, issue: null, nameAnyway: false);
         if (errors.Count > 0)
@@ -97,14 +111,15 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         IReadOnlyList<string>? members,
         string? model,
         string? agent,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<string>? requires = null)
     {
         var id = Guid.NewGuid().ToString("N");
         await using var connection = await database.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
-            INSERT INTO tasks (id, repository, title, description, status, agent, model, draft_members, created_at, updated_at)
-            VALUES (@id, @repository, @title, @description, @status, @agent, @model, @members, @now, @now)
+            INSERT INTO tasks (id, repository, title, description, status, agent, model, draft_members, requires, created_at, updated_at)
+            VALUES (@id, @repository, @title, @description, @status, @agent, @model, @members, @requires, @now, @now)
             """,
             new
             {
@@ -116,6 +131,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
                 agent,
                 model,
                 members = TaskDrafts.MembersJson(members),
+                requires = TaskRequirements.ToJson(requires),
                 now = timeProvider.GetUtcNow().ToString("O"),
             });
         return (await GetAsync(id, cancellationToken))!;
@@ -325,7 +341,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
                (SELECT SUM(cost_micro_usd) FROM message_usage u WHERE u.task_id = tasks.id) AS CostMicroUsd,
                (SELECT SUM(input_tokens + cache_creation_tokens + cache_read_tokens) FROM message_usage u WHERE u.task_id = tasks.id) AS InputTokens,
                (SELECT SUM(output_tokens) FROM message_usage u WHERE u.task_id = tasks.id) AS OutputTokens,
-               error AS Error, issue_url AS IssueUrl, workspace AS Workspace, agent AS Agent, model AS Model, created_at AS CreatedAt, updated_at AS UpdatedAt
+               error AS Error, issue_url AS IssueUrl, workspace AS Workspace, agent AS Agent, model AS Model, requires AS Requires, created_at AS CreatedAt, updated_at AS UpdatedAt
         FROM tasks
         """;
 
@@ -346,6 +362,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         public string? Workspace { get; init; }
         public string? Agent { get; init; }
         public string? Model { get; init; }
+        public string? Requires { get; init; }
         public string CreatedAt { get; init; } = "";
         public string UpdatedAt { get; init; } = "";
 
@@ -366,7 +383,8 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
             Agent,
             Model,
             DateTimeOffset.Parse(CreatedAt, System.Globalization.CultureInfo.InvariantCulture),
-            DateTimeOffset.Parse(UpdatedAt, System.Globalization.CultureInfo.InvariantCulture));
+            DateTimeOffset.Parse(UpdatedAt, System.Globalization.CultureInfo.InvariantCulture),
+            TaskRequirements.FromJson(Requires));
     }
 
     private sealed class EventRow

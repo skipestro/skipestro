@@ -17,7 +17,8 @@ public sealed record QueueDraftRequest(
     IReadOnlyDictionary<string, string>? BaseBranches = null,
     string? Model = null,
     IReadOnlyDictionary<string, string>? Branches = null,
-    string? Agent = null);
+    string? Agent = null,
+    IReadOnlyList<string>? Requires = null);
 
 /// <summary>What became of a request to queue a draft; a refused one says what is wrong, by field.</summary>
 public sealed record QueueDraftResult(ControlOutcome Outcome, IDictionary<string, string[]> Errors)
@@ -42,18 +43,19 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>Keeps a draft for an issue nobody is assigned to, as the issue reads now; an issue that has another task is left to it.</summary>
-    internal async Task TrackIssueAsync(string repository, SourceIssue issue, string? model, IReadOnlyList<string> members, CancellationToken cancellationToken)
+    internal async Task TrackIssueAsync(string repository, SourceIssue issue, string? model, IReadOnlyList<string> members, IReadOnlyList<string> requires, CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
-            INSERT INTO tasks (id, repository, title, description, status, model, draft_members, issue_number, issue_url, created_at, updated_at)
-            VALUES (@id, @repository, @Title, @description, @draft, @model, @members, @Number, @Url, @now, @now)
+            INSERT INTO tasks (id, repository, title, description, status, model, draft_members, requires, issue_number, issue_url, created_at, updated_at)
+            VALUES (@id, @repository, @Title, @description, @draft, @model, @members, @requires, @Number, @Url, @now, @now)
             ON CONFLICT (repository, issue_number) WHERE issue_number IS NOT NULL DO UPDATE SET
                 title = excluded.title, description = excluded.description, model = excluded.model,
-                draft_members = excluded.draft_members, updated_at = excluded.updated_at
+                draft_members = excluded.draft_members, requires = excluded.requires, updated_at = excluded.updated_at
             WHERE status = @draft AND (title <> excluded.title OR description <> excluded.description
-                OR model IS NOT excluded.model OR draft_members IS NOT excluded.draft_members)
+                OR model IS NOT excluded.model OR draft_members IS NOT excluded.draft_members
+                OR requires IS NOT excluded.requires)
             """,
             new
             {
@@ -64,6 +66,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
                 draft = SwarmTaskStatus.Draft,
                 model,
                 members = MembersJson(members),
+                requires = TaskRequirements.ToJson(requires),
                 issue.Number,
                 issue.Url,
                 now = Now(),
@@ -125,7 +128,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
         var draft = await connection.QuerySingleOrDefaultAsync<DraftRow>(
             """
             SELECT repository AS Repository, title AS Title, description AS Description, status AS Status, agent AS Agent, model AS Model,
-                   draft_members AS Members, issue_number AS IssueNumber, issue_url AS IssueUrl
+                   draft_members AS Members, requires AS Requires, issue_number AS IssueNumber, issue_url AS IssueUrl
             FROM tasks WHERE id = @id
             """,
             new { id });
@@ -137,6 +140,11 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
         if (AgentName.Error(request.Agent) is { } unusable)
         {
             return QueueDraftResult.Refused("agent", unusable);
+        }
+
+        if (TaskRequirements.Error(request.Requires) is { } misnamed)
+        {
+            return QueueDraftResult.Refused("requires", misnamed);
         }
 
         var members = request.Members ?? (draft.Members is null ? null : JsonSerializer.Deserialize<List<string>>(draft.Members));
@@ -169,7 +177,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
         var queued = await connection.ExecuteAsync(
             """
             UPDATE tasks SET status = @queued, title = @title, description = @description, agent = @agent, model = @model, workspace = @workspace,
-                             draft_members = NULL, updated_at = @now
+                             requires = @requires, draft_members = NULL, updated_at = @now
             WHERE id = @id AND status = @draft
             """,
             new
@@ -181,6 +189,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
                 agent = AgentName.Given(request.Agent) ?? draft.Agent,
                 model = Given(request.Model) ?? draft.Model,
                 workspace = target.Workspace,
+                requires = request.Requires is null ? draft.Requires : TaskRequirements.ToJson(request.Requires),
                 now = at.ToString("O"),
                 id,
             },
@@ -243,6 +252,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
         public string? Agent { get; init; }
         public string? Model { get; init; }
         public string? Members { get; init; }
+        public string? Requires { get; init; }
         public long? IssueNumber { get; init; }
         public string? IssueUrl { get; init; }
     }
