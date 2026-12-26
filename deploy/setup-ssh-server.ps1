@@ -7,8 +7,8 @@
 .DESCRIPTION
     - Asks for the local account to sign in as and for the client's public key, and checks both before changing
       anything.
-    - Installs OpenSSH Server unless the sshd service already exists. When the Windows feature cannot be
-      installed, e.g. because of WSUS or disabled Windows Update, offers Microsoft's winget package instead.
+    - Installs OpenSSH Server unless the sshd service already exists. Offers Microsoft's winget package where the Windows
+      feature cannot be installed, e.g. because of WSUS or disabled Windows Update, or is too old, as on Windows 10.
     - Starts sshd and makes it start with Windows.
     - Limits the OpenSSH inbound firewall rules to the local subnet on Private networks.
     - Creates the account when it does not exist: a standard user whose password, asked for here, never expires.
@@ -43,6 +43,12 @@ $ErrorActionPreference = 'Stop'
 
 $AdministratorsSid = 'S-1-5-32-544'
 $UsersSid = 'S-1-5-32-545'
+
+# The first with permitlisten, by which `agentswarm worker add` restricts the master's key; sshd ignores a key with an
+# option it does not know.
+$OldestSshd = [version] '7.8'
+# The feature of Windows builds before this one is OpenSSH 7.7.
+$FirstBuildWithNewerFeature = 20348
 
 # Returns the local account, or $null when there is none; throws when the name cannot be used to sign in.
 function Resolve-Account([string] $Name) {
@@ -156,7 +162,7 @@ function Limit-SshAccess([string] $File, [string] $Name) {
     $After = Add-AllowedUser $Before $Name
     if ($After -ceq $Before) { return }
 
-    $Sshd = (Get-CimInstance Win32_Service -Filter "Name='sshd'").PathName -replace '^"([^"]+)".*$', '$1'
+    $Sshd = Get-SshdPath
     Set-Content -LiteralPath $File -Value $After -NoNewline -Encoding utf8NoBOM
     & $Sshd -t -f $File
     if ($LASTEXITCODE -ne 0) {
@@ -202,6 +208,28 @@ function ConvertFrom-PublicKey([string] $Line) {
     }
 }
 
+# The version in what sshd.exe says of itself, such as OpenSSH_7.7p1 for Windows, or $null.
+function ConvertTo-SshVersion([string] $Text) {
+    if ($Text -match 'OpenSSH_(?:for_Windows_)?(\d+\.\d+)') { [version] $Matches[1] }
+}
+
+function Get-SshdPath {
+    (Get-CimInstance Win32_Service -Filter "Name='sshd'").PathName -replace '^"([^"]+)".*$', '$1'
+}
+
+function Test-SshdVersion {
+    $Text = (Get-Item -LiteralPath (Get-SshdPath)).VersionInfo.ProductVersion
+    $Version = ConvertTo-SshVersion $Text
+    if ($Version -and $Version -lt $OldestSshd) {
+        Write-Warning @"
+The SSH server is $Text. An AgentSwarm worker on this machine needs $OldestSshd or later. To replace it, run these, then this
+script again; restart Windows after the first if it says so:
+  Remove-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+  winget install --id Microsoft.OpenSSH.Preview --exact --source winget
+"@
+    }
+}
+
 # Returns $false when winget is missing or the user declines; throws when the installation fails.
 function Install-WithWinget {
     if (-not (Get-Command winget.exe -ErrorAction Ignore)) {
@@ -229,14 +257,19 @@ function Install-SshServer {
         $Process = Start-Process msiexec.exe -ArgumentList '/i', "`"$Msi`"", '/qn', '/norestart' -Wait -PassThru
         $Code = $Process.ExitCode
     } else {
-        Write-Host 'Installing the OpenSSH Server Windows feature (can take several minutes)...'
-        dism.exe /Online /Add-Capability /CapabilityName:OpenSSH.Server~~~~0.0.1.0 /NoRestart | Out-Host
-        $Code = $LASTEXITCODE
+        $TooOld = [Environment]::OSVersion.Version.Build -lt $FirstBuildWithNewerFeature
+        if ($TooOld) {
+            Write-Warning "The OpenSSH Server feature of this Windows is older than $OldestSshd."
+        } else {
+            Write-Host 'Installing the OpenSSH Server Windows feature (can take several minutes)...'
+            dism.exe /Online /Add-Capability /CapabilityName:OpenSSH.Server~~~~0.0.1.0 /NoRestart | Out-Host
+            $Code = $LASTEXITCODE
+        }
 
         # The feature comes from Windows Update. Blocked access to it fails in several ways: 0x800f0954 with WSUS,
         # 5 (access denied) when policy turns Windows Update off. So the fallback does not depend on the code.
-        if ($Code -notin 0, 3010) {
-            Write-Warning ('The Windows feature could not be installed (exit code {0}, 0x{0:x8}).' -f $Code)
+        if ($TooOld -or $Code -notin 0, 3010) {
+            if (-not $TooOld) { Write-Warning ('The Windows feature could not be installed (exit code {0}, 0x{0:x8}).' -f $Code) }
             if (-not (Install-WithWinget)) {
                 throw @'
 OpenSSH Server is not installed. To install it manually, download the Win64 MSI from
@@ -293,6 +326,7 @@ if (Get-Service sshd -ErrorAction Ignore) {
 } else {
     Install-SshServer
 }
+Test-SshdVersion
 
 # Narrow the firewall before sshd starts listening. The installers' own rules can allow any address.
 $Scope = @{ Profile = 'Private'; RemoteAddress = 'LocalSubnet' }

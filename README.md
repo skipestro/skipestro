@@ -330,8 +330,8 @@ pwsh -ExecutionPolicy Bypass -File deploy/setup-ssh-server.ps1
 ```
 
 From then on SSH lets in only the users it was run for, with a key and never with a password, from the local network. Run it
-again for another user, such as the administrator of `-Target`, or for another key. Where Windows Update is off it offers
-Microsoft's package from winget.
+again for another user, such as the administrator of `-Target`, or for another key. On Windows 10, whose own server is
+too old, and where Windows Update is off, it offers Microsoft's package from winget.
 
 `install-prerequisites.ps1` restarts the machine's SSH server after installing programs; those already running there find the new ones only once
 restarted. WSL may need a restart of the machine, which the script asks for and leaves to you. A user who already has a
