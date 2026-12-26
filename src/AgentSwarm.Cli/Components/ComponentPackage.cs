@@ -52,6 +52,12 @@ internal sealed record ComponentPackage(PublishedComponent Component, byte[] Con
             throw new CliException($"'{name}' has a file {taken}, which a worker writes itself.");
         }
 
+        if (files.Any(f => f.Name == ComponentIcon.FileName)
+            && ComponentIcon.Problem(File.ReadAllText(Path.Combine(folder, ComponentIcon.FileName))) is { } problem)
+        {
+            throw new CliException($"The {ComponentIcon.FileName} of '{name}' cannot be used: {problem}.");
+        }
+
         using var content = new MemoryStream();
         using (var zip = new ZipArchive(content, ZipArchiveMode.Create, leaveOpen: true))
         {

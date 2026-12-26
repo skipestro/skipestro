@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using AgentSwarm.Contracts;
 using AgentSwarm.Messaging.Sqlite;
@@ -20,6 +21,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
         }
 
         await using var connection = await database.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
             INSERT INTO workers (id, protocol_version, repositories, components, version, registered_at, last_seen_at)
@@ -39,10 +41,33 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
                 repositories = JsonSerializer.Serialize(request.Repositories),
                 components = JsonSerializer.Serialize(request.Components),
                 now = timeProvider.GetUtcNow().ToString("O"),
-            });
+            },
+            transaction);
 
+        // Workers share icons, so one must not be able to change what another's component looks like.
+        var icons = (request.Icons ?? new Dictionary<string, string>())
+            .Where(i => ComponentIcon.Problem(i.Value) is null && ComponentIcon.Hash(i.Value) == i.Key)
+            .Select(i => new { Hash = i.Key, Svg = i.Value });
+        await connection.ExecuteAsync("INSERT OR IGNORE INTO component_icons (hash, svg) VALUES (@Hash, @Svg)", icons, transaction);
+        await DropUnusedIconsAsync(connection, transaction);
+        await transaction.CommitAsync(cancellationToken);
         return new RegisterReply(true);
     }
+
+    /// <summary>The SVG of a component's icon, by the hash the component names it by; null if there is none.</summary>
+    public async Task<string?> FindIconAsync(string hash, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        return await connection.QuerySingleOrDefaultAsync<string>("SELECT svg FROM component_icons WHERE hash = @hash", new { hash });
+    }
+
+    private static Task<int> DropUnusedIconsAsync(DbConnection connection, DbTransaction transaction) =>
+        connection.ExecuteAsync(
+            """
+            DELETE FROM component_icons WHERE NOT EXISTS (
+                SELECT 1 FROM workers w, json_each(w.components) c WHERE json_extract(c.value, '$.Icon') = component_icons.hash)
+            """,
+            transaction: transaction);
 
     /// <summary>Whether a worker would be taken in; writes nothing.</summary>
     public static RegisterReply Judge(string workerId, int protocolVersion) =>
@@ -85,6 +110,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
             transaction);
         await connection.ExecuteAsync("DELETE FROM worker_updates WHERE worker_id = @workerId", new { workerId }, transaction);
         var removed = await connection.ExecuteAsync("DELETE FROM workers WHERE id = @workerId", new { workerId }, transaction);
+        await DropUnusedIconsAsync(connection, transaction);
         await transaction.CommitAsync(cancellationToken);
         return removed > 0;
     }

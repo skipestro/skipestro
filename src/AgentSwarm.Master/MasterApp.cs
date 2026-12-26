@@ -151,6 +151,13 @@ public static class MasterApp
         var workers = app.MapGroup("/workers");
         workers.MapGet("/", (WorkerRegistry registry, CancellationToken ct) => registry.ListAsync(ct));
 
+        // The icon a component of theirs names. As plain text: a browser would run a script in an SVG with the rights of this page.
+        app.MapGet("/component-icons/{hash}", async (string hash, WorkerRegistry registry, HttpContext context, CancellationToken ct) =>
+        {
+            context.Response.Headers.XContentTypeOptions = "nosniff";
+            return await registry.FindIconAsync(hash, ct) is { } svg ? Results.Text(svg) : Results.NotFound();
+        });
+
         // Takes a worker out of the swarm for good; its tasks move to other workers.
         workers.MapDelete("/{id}", async (string id, WorkerRegistry registry, CancellationToken ct) =>
             await registry.RemoveAsync(id, ct) ? Results.NoContent() : Results.NotFound());

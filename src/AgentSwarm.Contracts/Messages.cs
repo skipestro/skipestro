@@ -3,6 +3,7 @@ namespace AgentSwarm.Contracts;
 /// <summary>
 /// Sent by a worker on start-up and each time its NATS connection is restored, as a core NATS request, with the
 /// version of its build and every task it holds a row for, which the master compares with its own records.
+/// The icons are those its components name, by their hash.
 /// </summary>
 public sealed record RegisterRequest(
     string WorkerId,
@@ -10,7 +11,8 @@ public sealed record RegisterRequest(
     IReadOnlyList<string> Repositories,
     IReadOnlyList<WorkerComponent> Components,
     string? Version = null,
-    IReadOnlyList<HeldAssignment>? Tasks = null);
+    IReadOnlyList<HeldAssignment>? Tasks = null,
+    IReadOnlyDictionary<string, string>? Icons = null);
 
 /// <summary>A task a worker holds, with the number of the assignment it holds it under.</summary>
 public sealed record HeldAssignment(string TaskId, int Assignment);

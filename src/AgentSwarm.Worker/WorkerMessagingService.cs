@@ -235,13 +235,16 @@ public sealed class WorkerMessagingService(
         {
             try
             {
+                var components = _components;
+                var icons = checker.Icons;
                 var request = new RegisterRequest(
                     settings.Id,
                     Protocol.Version,
                     settings.Repositories.Keys.ToList(),
-                    _components,
+                    components,
                     NodeVersion.Current,
-                    await HeldTasksAsync(stoppingToken));
+                    await HeldTasksAsync(stoppingToken),
+                    icons);
                 var reply = await nats.RequestAsync(
                     Subjects.Register,
                     ProtocolJson.Serialize(request),

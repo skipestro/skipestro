@@ -12,17 +12,24 @@ namespace AgentSwarm.Worker.Components;
 /// Looks at the components in <see cref="WorkerOptions.ComponentsPath"/>: a folder each, named as repositories ask for it,
 /// with a <c>component.json</c> and, unless its being there says enough, a <c>check.ps1</c>. That script tells whether the
 /// component can be used now by writing a JSON object: <c>version</c>, <c>problem</c> if it cannot, and
-/// <c>environment</c>, the variables sessions and repository hooks reach it by. All of them may be left out.
+/// <c>environment</c>, the variables sessions and repository hooks reach it by. All of them may be left out. An <c>icon.svg</c>
+/// is what lists of workers show it by.
 /// </summary>
 public sealed class ComponentChecker(IOptions<WorkerOptions> options, IOptions<HcOptions> hc, ILogger<ComponentChecker> logger) : IDisposable
 {
     private const string Manifest = "component.json";
     private const string Script = "check.ps1";
 
+    /// <summary>All icons together, in bytes: they go into one NATS message with the rest of the registration.</summary>
+    private const int MaxIcons = 128 * 1024;
+
     private static readonly JsonNodeOptions IgnoreCase = new() { PropertyNameCaseInsensitive = true };
 
     private readonly SemaphoreSlim _oneAtATime = new(1, 1);
     private volatile IReadOnlyDictionary<string, string>? _environment;
+
+    /// <summary>The icons of the components when last checked, by the hash the components name them by.</summary>
+    public IReadOnlyDictionary<string, string> Icons { get; private set; } = new Dictionary<string, string>();
 
     public void Dispose() => _oneAtATime.Dispose();
 
@@ -62,7 +69,7 @@ public sealed class ComponentChecker(IOptions<WorkerOptions> options, IOptions<H
     internal static IReadOnlyList<WorkerComponent> Join(IReadOnlyList<WorkerComponent> agents, IReadOnlyList<WorkerComponent> components) =>
     [
         .. agents.Select(agent => components.FirstOrDefault(c => c.Name == agent.Name) is { } program
-            ? agent with { Version = program.Version, Problem = program.Problem ?? agent.Problem }
+            ? agent with { Version = program.Version, Problem = program.Problem ?? agent.Problem, Icon = program.Icon }
             : agent),
         .. components.Where(c => agents.All(a => a.Name != c.Name)),
         .. WorkerPlatform.Components,
@@ -84,7 +91,39 @@ public sealed class ComponentChecker(IOptions<WorkerOptions> options, IOptions<H
         }
 
         _environment = environment;
-        return found.Select(f => f.Component).ToList();
+        var icons = ReadIcons(found.Select(f => Path.Combine(root, f.Component.Name)));
+        Icons = icons.Values.Distinct().ToDictionary(ComponentIcon.Hash);
+        return found
+            .Select(f => icons.TryGetValue(f.Component.Name, out var icon) ? f.Component with { Icon = ComponentIcon.Hash(icon) } : f.Component)
+            .ToList();
+    }
+
+    /// <summary>The icons by component. One that cannot be used is left out, as the component works without.</summary>
+    private Dictionary<string, string> ReadIcons(IEnumerable<string> folders)
+    {
+        var icons = new Dictionary<string, string>();
+        var size = 0L;
+        foreach (var file in folders.Select(f => new FileInfo(Path.Combine(f, ComponentIcon.FileName))).Where(f => f.Exists))
+        {
+            try
+            {
+                var svg = file.Length > ComponentIcon.MaxSize || size + file.Length > MaxIcons ? null : File.ReadAllText(file.FullName);
+                if (svg is not null && ComponentIcon.Problem(svg) is null)
+                {
+                    icons[file.Directory!.Name] = svg;
+                    size += file.Length;
+                    continue;
+                }
+
+                logger.LogDebug("{Icon} is left out: it is no SVG or too large.", file.FullName);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogDebug(ex, "{Icon} cannot be read.", file.FullName);
+            }
+        }
+
+        return icons;
     }
 
     private string Root() =>

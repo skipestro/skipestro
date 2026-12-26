@@ -112,6 +112,26 @@ public sealed class ComponentCommandsTests : IDisposable
         Assert.Empty(_store.Objects);
     }
 
+    [Theory]
+    [InlineData("<svg xmlns='http://www.w3.org/2000/svg'/>", null)]
+    [InlineData("<svg xmlns='http://www.w3.org/2000/svg'>", "it is no SVG")]
+    [InlineData("<html/>", "it is no SVG")]
+    [InlineData("not xml", "it is no SVG")]
+    [InlineData(null, "larger than 32 KB")]
+    public async Task Icon_has_to_be_a_small_svg(string? svg, string? problem)
+    {
+        Add("tool");
+        await File.WriteAllTextAsync(
+            Path.Combine(Source, "tool", "icon.svg"),
+            svg ?? $"<svg xmlns='http://www.w3.org/2000/svg'><!--{new string('x', 33 * 1024)}--></svg>",
+            Ct);
+
+        var refused = await Record.ExceptionAsync(() => _commands.PublishAsync(Source, yes: true, Ct));
+
+        Assert.Equal(problem is null, refused is null);
+        Assert.Contains(problem ?? "", refused?.Message ?? "", StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Object_store_of_nats_keeps_them()
     {

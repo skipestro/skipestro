@@ -58,6 +58,27 @@ public sealed class MasterTests : IAsyncLifetime
     public async ValueTask DisposeAsync() => await _db.DisposeAsync();
 
     [Fact]
+    public async Task Icons_are_kept_while_a_worker_has_a_component_with_them()
+    {
+        const string Svg = "<svg xmlns='http://www.w3.org/2000/svg'/>";
+        var hash = ComponentIcon.Hash(Svg);
+        var tool = new WorkerComponent("docker", WorkerComponent.ToolKind, Icon: hash);
+        var forged = new WorkerComponent("gpu", WorkerComponent.ToolKind, Icon: "forged");
+        await _registry.RegisterAsync(
+            new RegisterRequest("w1", Protocol.Version, [], [tool, forged], Icons: new Dictionary<string, string> { [hash] = Svg, ["forged"] = Svg }), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, [], [tool]), Ct);
+
+        Assert.Equal(Svg, await _registry.FindIconAsync(hash, Ct));
+        Assert.Null(await _registry.FindIconAsync("forged", Ct));
+        Assert.Equal(hash, (await _registry.ListAsync(Ct))[0].Components[0].Icon);
+
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, [], []), Ct);
+        Assert.NotNull(await _registry.FindIconAsync(hash, Ct));
+        await _registry.RemoveAsync("w2", Ct);
+        Assert.Null(await _registry.FindIconAsync(hash, Ct));
+    }
+
+    [Fact]
     public async Task Worker_with_another_protocol_version_is_refused()
     {
         var reply = await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version + 1, ["app"], [WorkerComponent.Agent("claude")]), Ct);

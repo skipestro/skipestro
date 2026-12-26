@@ -29,6 +29,10 @@ change nothing.
 A component with the name of an agent in the settings is that agent's program and is reported as one with it. A component is what
 the master schedules by and several repositories may share; what one repository alone needs belongs into its hook.
 
+Components name their icons by hash, and the registration carries the icons once beside them: the master is asked for the list of workers every few
+seconds, for an icon only when somebody lacks it. All icons of a worker together are kept well below NATS' limit for a message, since a
+registration above it would keep the worker out of the swarm for the sake of a picture.
+
 ## Provisioning hooks
 
 Each repository's `provision-worker` hook (`RepositoryHooks`) is read from the base branch in the cache and run by

@@ -73,6 +73,23 @@ public sealed class ComponentCheckerTests : IDisposable
     }
 
     [Fact]
+    public async Task Icon_is_named_by_its_hash_and_one_that_is_none_left_out()
+    {
+        const string Svg = "<svg xmlns='http://www.w3.org/2000/svg'/>";
+        _components.Add("broken");
+        _components.Add("docker", "@{ problem = 'off' } | ConvertTo-Json");
+        await File.WriteAllTextAsync(Path.Combine(_components.Folder, "broken", "icon.svg"), "<html/>", Ct);
+        await File.WriteAllTextAsync(Path.Combine(_components.Folder, "docker", "icon.svg"), Svg, Ct);
+        using var checker = _components.Checker();
+
+        var found = await checker.CheckAsync(Ct);
+
+        Assert.Equal([Tool("broken"), Tool("docker", problem: "off") with { Icon = ComponentIcon.Hash(Svg) }], found);
+        Assert.Equal([(ComponentIcon.Hash(Svg), Svg)], checker.Icons.Select(i => (i.Key, i.Value)));
+        Assert.Equal(ComponentIcon.Hash(Svg), ComponentChecker.Join([WorkerComponent.Agent("docker")], found)[0].Icon);
+    }
+
+    [Fact]
     public void Component_named_as_an_agent_is_its_program()
     {
         var joined = ComponentChecker.Join(

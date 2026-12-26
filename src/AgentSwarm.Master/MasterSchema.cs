@@ -356,5 +356,15 @@ internal static class MasterSchema
                 FROM json_each(workers.agents));
             ALTER TABLE workers DROP COLUMN agents;
             """),
+        new(
+            38,
+            "icons of components",
+            """
+            -- Those the components of the workers name, by the hash of the SVG.
+            CREATE TABLE component_icons (
+                hash TEXT PRIMARY KEY,
+                svg  TEXT NOT NULL
+            );
+            """),
     ];
 }

@@ -261,6 +261,8 @@ installed worker; `Worker:ComponentsPath` names another place), called as reposi
 - `check.ps1`, optional, which says whether the component can be used now. PowerShell 7 runs it as the worker's user, and it writes a
   JSON object, all of whose fields may be left out: `version`, `problem` with the reason if it cannot be used, and
   `environment` with variables for the sessions and the repository hooks. `Hc:Environment` in the worker's settings wins over these.
+- `icon.svg`, optional, up to 32 KB, for lists of workers. It is drawn in one color whatever its own are, so what is to stand out in it has
+  to be a hole.
 
 ```powershell
 $version = docker version --format '{{.Server.Version}}'

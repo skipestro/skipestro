@@ -5,9 +5,10 @@ namespace AgentSwarm.Contracts;
 /// <summary>
 /// Something a worker has that tasks may need: an agent, a tool such as Docker, or the platform it runs on.
 /// <paramref name="Problem"/> is what keeps it from being used, as far as the worker can tell; a component with a problem
-/// counts as missing. <paramref name="Detail"/> is for people only, such as how an agent signs in to its model.
+/// counts as missing. <paramref name="Detail"/> is for people only, such as how an agent signs in to its model,
+/// and so is <paramref name="Icon"/>, the hash of its <see cref="ComponentIcon"/>.
 /// </summary>
-public sealed record WorkerComponent(string Name, string Kind, string? Version = null, string? Detail = null, string? Problem = null)
+public sealed record WorkerComponent(string Name, string Kind, string? Version = null, string? Detail = null, string? Problem = null, string? Icon = null)
 {
     /// <summary>What tasks run on: one names its agent, by <see cref="Name"/>.</summary>
     public const string AgentKind = "agent";
