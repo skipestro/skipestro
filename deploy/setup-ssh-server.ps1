@@ -16,6 +16,8 @@
       members of Administrators, so a key added for one administrator can sign in as any of them.
     - Lets nobody else in, and nobody with a password: only the accounts this script was run for, with a key. Whoever
       else signs in to this machine over SSH, an administrator included, has to be added the same way.
+    - Has sshd close a connection within a minute once the other side is gone. The ports forwarded through it stay taken
+      until then, and an AgentSwarm worker here would reach nobody through them.
 
     Safe to re-run: use it again to add another client's key or another account.
 
@@ -133,7 +135,8 @@ function Add-AuthorizedKey([string] $File, $Key, [string[]] $Sids) {
     }
 }
 
-# Returns the text of sshd_config with a block of our own that lets in the account, besides those the block has already.
+# Returns the text of sshd_config with a block of our own that lets in the account, besides those the block has already,
+# and closes lost connections.
 function Add-AllowedUser([string] $Config, [string] $Name) {
     $Begin = '# Begin setup-ssh-server.ps1'
     $End = '# End setup-ssh-server.ps1'
@@ -151,6 +154,8 @@ function Add-AllowedUser([string] $Config, [string] $Name) {
         'PasswordAuthentication no'
         'AuthenticationMethods publickey'
         "AllowUsers $($Users -join ' ')"
+        'ClientAliveInterval 15'
+        'ClientAliveCountMax 3'
         $End
     )
     ($Lines -join "`r`n") + "`r`n" + ($Config -replace $Block)

@@ -44,6 +44,9 @@ The master keeps these connections itself (`Tunnels/`), one `ssh` per tunnel.
   run whatever command comes and only starts, stops and updates the worker (`RemoteScripts.KeyOptions`).
 - Nobody is there to be asked about an unknown machine, so a tunnel comes with the machine's host keys and accepts no
   other.
+- A connection that breaks off without a word lives on in the worker's sshd, which by default never asks whether the other side is
+  there. Windows lets the next tunnel listen on the same ports beside it, so `ExitOnForwardFailure` sees nothing wrong, but the worker's
+  connections go to the dead one and time out. `ClientAliveInterval` in `sshd_config`, set by `deploy/setup-ssh-server.ps1`, ends it.
 - `ssh` tells that the ports are forwarded only with `-v`, so the state is read from its debug lines.
 - A worker on the master's own machine is reached at `localhost` and gets no connection: the ports would be taken.
 
