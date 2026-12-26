@@ -32,6 +32,8 @@ Issues and pull requests live on the project's Forgejo (`Its-my-diy/AgentSwarm`)
 ## Conventions
 
 - Commit messages follow Conventional Commits (`feat:`, `docs:`, `chore:`), describing what changed and why.
+- Until version 1.0 is out, never mark a commit as breaking, neither with `!` after its type nor with a `BREAKING CHANGE:` footer:
+  GitVersion would raise the major version. Say in the message what breaks instead.
 - Never merge the base branch into a working branch; rebase the branch onto it instead.
 - Code, comments and docs in English. Files use LF line endings (`.gitattributes`, `.editorconfig`); test method
   names use underscores.
