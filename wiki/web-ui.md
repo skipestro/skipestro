@@ -17,6 +17,9 @@ render.
 `MasterApp` pins `ApplicationName` to the master assembly so that `MapStaticAssets` finds its manifest when a test
 host builds the app.
 
+When the master stops, an open page connects again before the server has stopped listening. `MasterApp` refuses that
+connection, since the stop would wait for it until its time is up, and a Windows service then ends with an error.
+
 ## Dashboard
 
 The dashboard (`/ui`) lists the tasks that wait for a person and the workers offline past `Master:WorkerLostAfter`

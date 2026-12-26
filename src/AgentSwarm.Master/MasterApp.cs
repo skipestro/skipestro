@@ -126,6 +126,16 @@ public static class MasterApp
         }
 
         var app = builder.Build();
+
+        // A page cut off by the stop connects again at once, while the server still listens. Nothing closes that connection
+        // any more, and the server would wait for it until its time to stop is up, which ends a Windows service with an error.
+        app.Use(async (context, next) =>
+        {
+            using var stopping = context.Request.Path.StartsWithSegments("/_blazor", StringComparison.Ordinal)
+                ? app.Lifetime.ApplicationStopping.Register(context.Abort)
+                : default;
+            await next(context);
+        });
         app.UseAntiforgery();
         app.MapHealthChecks("/health");
         app.MapGet("/version", () => new { Version = NodeVersion.Current });
