@@ -177,8 +177,9 @@ public sealed class ComponentChecker(IOptions<WorkerOptions> options, IOptions<H
             {
                 process.Kill(entireProcessTree: true);
 
-                // Until it is gone it holds the component's folder.
-                await process.WaitForExitAsync(CancellationToken.None);
+                // Until it is gone it holds the component's folder. Not WaitForExitAsync, which returns as soon as there is an exit code,
+                // while Windows still takes the process down.
+                process.WaitForExit();
                 cancellationToken.ThrowIfCancellationRequested();
                 throw new ComponentException($"its {Script} did not finish within {timeout.TotalSeconds:0.#} s");
             }
