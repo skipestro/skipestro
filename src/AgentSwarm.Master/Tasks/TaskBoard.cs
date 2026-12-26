@@ -8,7 +8,8 @@ namespace AgentSwarm.Master.Tasks;
 
 /// <summary>
 /// A task as a board shows it. <paramref name="Waiting"/> is set for one that goes nowhere without a person outside a
-/// review, and <paramref name="Note"/> says why, or why no worker can take a queued one. <paramref name="Tokens"/> are
+/// review, and <paramref name="Note"/> says why, or why no worker can take a queued one. <paramref name="Stopping"/> is set
+/// for a stopped one that nothing can be done with until its worker confirms the stop. <paramref name="Tokens"/> are
 /// those in and out together; the cost is null when no model it ran on has a price. <paramref name="TakenAt"/> is when
 /// the worker that has the task now was given it, or null while none works on it.
 /// </summary>
@@ -18,6 +19,7 @@ public sealed record BoardCard(
     string Repository,
     string Status,
     bool Waiting,
+    bool Stopping,
     string? Note,
     string? WorkerId,
     string? Agent,
@@ -52,6 +54,7 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
         var rows = (await connection.QueryAsync<CardRow>(
             """
             SELECT t.id AS Id, t.title AS Title, t.repository AS Repository, t.status AS Status, t.worker_id AS WorkerId, t.agent AS Agent,
+                   t.status = @stopped AND t.stop_pending AS Stopping,
                    t.error AS Error, t.issue_url AS IssueUrl, t.updated_at AS UpdatedAt,
                    (SELECT SUM(u.input_tokens + u.cache_creation_tokens + u.cache_read_tokens + u.output_tokens)
                     FROM message_usage u WHERE u.task_id = t.id) AS Tokens,
@@ -69,6 +72,7 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
             new
             {
                 running = SwarmTaskStatus.Running,
+                stopped = SwarmTaskStatus.Stopped,
                 occupying = SwarmTaskStatus.OccupyingWorker,
                 takenUp = TaskEvents.TakenUp,
                 failed = SwarmTaskStatus.Failed,
@@ -95,6 +99,7 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
                 row.Repository,
                 row.Status,
                 atTerminal || row.Status is SwarmTaskStatus.Stopped or SwarmTaskStatus.Failed,
+                row.Stopping != 0,
                 atTerminal ? row.LastEvent : reasons.GetValueOrDefault(row.Id) ?? row.Error,
                 row.WorkerId,
                 row.Agent,
@@ -121,6 +126,7 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
         public string Status { get; init; } = "";
         public string? WorkerId { get; init; }
         public string? Agent { get; init; }
+        public long Stopping { get; init; }
         public long? Tokens { get; init; }
         public long? CostMicroUsd { get; init; }
         public string? Error { get; init; }

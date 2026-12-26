@@ -70,7 +70,7 @@ record.
 
 ## Stop, continue, requeue, cancel
 
-`TaskControl` (`POST /tasks/{id}/stop|continue|requeue|cancel`, buttons on the task page) stops a queued, assigned
+`TaskControl` (`POST /tasks/{id}/stop|continue|requeue|cancel`, buttons on the task page and in the overview in Herdr) stops a queued, assigned
 or running task: it becomes `Stopped` at once and `CancelTask` goes to its worker, whose cancelled result
 (`stop_pending` until it arrives) says the run ended; the worker pushes nothing and keeps the working copy. Only then
 are Continue (`ContinueTask`; queued again if no session started), Back to the queue (`ReleaseTask`, `Queued`) and
@@ -80,7 +80,7 @@ Cancel (`ReleaseTask`, `Cancelled`) possible. A task in review is accepted, sent
 ## Retry
 
 A failed or cancelled task is queued again by `TaskStore.RetryAsync` (`POST /tasks/{id}/retry`, a button in the
-web UI), never from the issue; a note given with it goes into `tasks.pending_message`, which the scheduler appends
+web UI and in the overview in Herdr), never from the issue; a note given with it goes into `tasks.pending_message`, which the scheduler appends
 to the next session's prompt as it stands (a review for a task whose worker is gone goes there too).
 
 ## Deletion

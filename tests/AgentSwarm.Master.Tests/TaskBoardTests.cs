@@ -44,6 +44,19 @@ public sealed class TaskBoardTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Cards_tell_a_task_whose_worker_has_not_confirmed_the_stop()
+    {
+        var stopping = await TaskAsync("Stopping", SwarmTaskStatus.Stopped);
+        await TaskAsync("Stopped", SwarmTaskStatus.Stopped);
+        await ExecuteAsync("UPDATE tasks SET stop_pending = 1 WHERE id = @stopping", new { stopping });
+
+        var cards = (await _board.ListAsync(Ct)).ToDictionary(c => c.Title, c => c.Stopping);
+
+        Assert.True(cards["Stopping"]);
+        Assert.False(cards["Stopped"]);
+    }
+
+    [Fact]
     public async Task Only_the_latest_ended_tasks_are_kept()
     {
         for (var i = 0; i < TaskBoard.EndedTasks + 2; i++)

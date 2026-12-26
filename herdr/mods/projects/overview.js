@@ -1,9 +1,9 @@
 // A board of AgentSwarm's tasks.
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, notify, panes, readTextFile, run, shared, spaces, terminals, theme } from "herdr";
+import { appHome, notify, panes, readTextFile, run, setShared, shared, spaces, terminals, theme } from "herdr";
 import { parseProjects } from "./catalog.js";
-import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, reasonOf, repositoriesOf, reviewsOf, spent, stateOf, tabOf, timeOf, versionLine, versionOf, waitOf, workspaceFor } from "./board.js";
+import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, reasonOf, repositoriesOf, reviewsOf, spent, stateOf, stepsOf, tabOf, timeOf, versionLine, versionOf, waitOf, workspaceFor } from "./board.js";
 import { dropComments } from "./comments.js";
 import { MASTER, cards, post, update } from "./master.js";
 import { action, ask } from "./ui.js";
@@ -19,6 +19,7 @@ export class Overview {
     this.update = null;
     this.asked = null;
     this.revision = null;
+    this.busy = new Set();
     this.filter = localStorage.getItem("filter") || null;
     this.reload(cx);
     cx.timer.every(3000, (cx) => this.reload(cx));
@@ -124,6 +125,28 @@ export class Overview {
     else cx.open_url(card.changes?.find((change) => change.pullRequestUrl)?.pullRequestUrl || (card.status === "Draft" && card.issueUrl) || `${MASTER}/ui/task/${card.id}`);
   }
 
+  /** Takes a step with a task, after a dialog if it needs one. */
+  take({ command, label, asks }, card, cx) {
+    if (asks) { ask(command, { id: card.id, title: card.title }); return; }
+    this.busy.add(card.id);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await post(`/tasks/${card.id}/${command}`);
+      } catch (e) {
+        notify({ title: `"${label}" failed: ${card.title}`, body: String(e?.message ?? e), level: "warning" });
+      }
+      this.busy.delete(card.id);
+      setShared("agentswarm.changed", Date.now());
+      cx.notify();
+    });
+  }
+
+  renderSteps(card, steps) {
+    return h_flex().flex_wrap().gap(5).children(steps.map((step) =>
+      action(`${step.command}-${card.id}`, step.label, this.busy.has(card.id) ? null : (cx) => this.take(step, card, cx))));
+  }
+
   openDiff(card, change) {
     const name = diffTab(change);
     const tab = spaces().flatMap((s) => s.tabs).find((tab) => tab.name === name);
@@ -173,6 +196,7 @@ export class Overview {
       const review = card.status === "InReview";
       const changed = review && card.changes?.length > 0;
       // The repositories a review changed are named beside their buttons.
+      const steps = stepsOf(card);
       const about = [changed ? null : card.repository, reasonOf(card)].filter(Boolean);
       return v_flex().id(`a-${card.id}`).px(10).py(8).gap(3).when(index > 0, (el) => el.border_t_1().border_color(t.border))
         .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.open(card, cx))
@@ -185,7 +209,8 @@ export class Overview {
         .when(about.length > 0, (el) => el.child(h_flex().items_start().text_size(11.5).text_color(t.dim)
           .when(about.length > 1, (el) => el.child(div().flex_none().child(`${about[0]} · `)))
           .child(div().flex_1().min_w(0).text_color(this.stateColor(waitOf(card))).child(about.at(-1) ?? ""))))
-        .when(changed, (el) => el.child(this.renderChanges(card)));
+        .when(changed, (el) => el.child(this.renderChanges(card)))
+        .when(steps.length > 0, (el) => el.child(this.renderSteps(card, steps)));
     };
     const count = (title, list, color) => h_flex().gap(6).text_color(color).child(title).child(div().text_color(t.dim).child(String(list.length)));
     // A long list scrolls, so that the board keeps half of the panel.
@@ -203,6 +228,8 @@ export class Overview {
     const t = theme();
     const wait = waitOf(card);
     const state = stateOf(card);
+    // Those of a task that waits are in the list above the board, beside the reason.
+    const steps = wait ? [] : stepsOf(card);
     return v_flex().id(`c-${card.id}`).p(9).gap(5).rounded(8).bg(t.surface).border_1().border_color(t.border).hover((s) => s.border_color(t.input))
       .on_click((_e, cx) => this.open(card, cx))
       .child(h_flex().gap(6).items_start().when(Boolean(card.agent), (el) => el.child(this.agentIcon(card)))
@@ -213,6 +240,7 @@ export class Overview {
         .child(div().flex_none().child([...spent(card), timeOf(card, Date.now())].join(" · "))))
       // Why a task waits is said once, in the list above the board.
       .when(Boolean(card.note) && !wait, (el) => el.child(div().text_size(11.5).text_color(t.muted).child(short(card.note))))
+      .when(steps.length > 0, (el) => el.child(this.renderSteps(card, steps)))
       .when(card.status === "Draft", (el) => el.child(h_flex()
         .child(action(`spec-${card.id}`, this.specTab(card).tab ? "Open spec" : "Write spec", () => this.writeSpec(card)))));
   }

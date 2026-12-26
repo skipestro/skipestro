@@ -1,4 +1,4 @@
-// The dialogs of the overview: a new draft, and the decisions on a task in review.
+// The dialogs of the overview: a new draft, the decisions on a task in review, and the steps with another task that need a word first.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Textarea, TextareaState } from "gpui-base";
 import { closeOverlay, notify, setShared, theme } from "herdr";
@@ -11,11 +11,14 @@ const WITHOUT = {
   decline: { text: "The task is cancelled, and its branch stays in the repository." },
 };
 
-/** What each decision asks and sends. */
+/** What each decision or step asks and sends. A step is not one on a review, so it leaves the comments on the diff alone. */
 const DECISIONS = {
   accept: { title: "Accept the task", text: "Its pull requests are merged into their base branches.", button: "Accept" },
-  "send-back": { title: "Send the task back", text: "The agent goes on in its session with your remarks.", button: "Send back", field: "What to change", required: true },
+  "send-back": { title: "Send the task back", text: "The agent goes on in its session with your remarks.", button: "Send back", field: "What to change", long: true, required: true },
   decline: { title: "Decline the task", text: "Its pull requests are closed without merging and the task is cancelled.", button: "Decline", field: "Why (optional)" },
+  requeue: { title: "Put the task back in the queue", text: "Its worker drops the working copy and the session, and commits that were not pushed are lost. A new session starts from the pushed branches.", button: "Back to the queue", step: true },
+  cancel: { title: "Cancel the task", text: "Its worker drops the working copy, and commits that were not pushed are lost.", button: "Cancel the task", step: true },
+  retry: { title: "Start the task again", text: "A new session starts from the pushed branches.", button: "Start again", field: "A note for the agent (optional)", long: true, step: true },
 };
 
 export class Form {
@@ -23,8 +26,9 @@ export class Form {
     this.p = p;
     this.repository = p.repositories?.[0];
     this.handle = cx.focus_handle();
-    this.comments = p.id ? readComments(p.id) : [];
-    if (p.form === "send-back") {
+    this.comments = p.id && !DECISIONS[p.form].step ? readComments(p.id) : [];
+    this.long = Boolean(DECISIONS[p.form]?.long);
+    if (this.long) {
       this.input = TextareaState.new({ value: "", rows: 3 });
       this.input.set_auto_grow(3, 8);
       this.input.focus();
@@ -94,7 +98,7 @@ export class Form {
       ? { title: "New draft", text: "Kept on the board until its spec is worked out.", button: "Create", field: "Title" }
       : { ...DECISIONS[form], ...(this.p.merges ? {} : WITHOUT[form]) };
     return v_flex().id("overview-form").track_focus(this.handle).w_full().p(18).gap(10).rounded(11).bg(t.popover).text_color(t.foreground).text_size(12.8)
-      .on_key_down((e, cx) => { if (e.key === "enter" && (!this.input || (form === "send-back" && (e.modifiers.control || e.modifiers.platform)))) this.send(cx); })
+      .on_key_down((e, cx) => { if (e.key === "enter" && (!this.input || (this.long && (e.modifiers.control || e.modifiers.platform)))) this.send(cx); })
       .child(div().text_size(15).font_semibold().child(about.title))
       .when(Boolean(title), (el) => el.child(div().font_medium().child(title ?? "")))
       .child(div().text_color(t.muted).child(about.text))
@@ -105,7 +109,7 @@ export class Form {
           .on_click((_e, cx) => { this.repository = name; cx.notify(); }).child(name)))))
       .when(Boolean(this.input), (el) => el
         .child(div().text_size(11.5).text_color(t.dim).child(form === "send-back" && this.comments.length ? "Other remarks (optional)" : about.field ?? ""))
-        .child((form === "send-back" ? Textarea.new(this.input).py(6) : Input.new(this.input).h(36)).px(10).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8).text_color(t.foreground)))
+        .child((this.long ? Textarea.new(this.input).py(6) : Input.new(this.input).h(36)).px(10).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8).text_color(t.foreground)))
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error ?? "")))
       .child(h_flex().pt(6).gap(8).justify_end()
         .child(this.button("form-close", "Close", false, () => closeOverlay(overlay)))

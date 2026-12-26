@@ -54,6 +54,8 @@ a task's changes are copies of it too.
   overview says when they differ.
 - A card finds its terminal by the label `herdr.tab`, the name of the working copy's folder, which is the task's id. A
   terminal lives only as long as a turn, so at other times the card opens the pull request or the task's page.
+- The steps with a task are where its reason is: for one that waits in the list, for others on the card, never on both.
+  While a worker has not confirmed a stop the master refuses the next step, so the board tells it (`stopping`) and none is offered.
 - "Write spec" starts a session with `/orchestrate <task id>` in the workspace whose own `repository` is the task's. Its
   tab carries the task's title and is found again by it, so renaming either makes the button start a second session.
 - A task in review is decided on in the tab with its changes, not in the list, so that nothing is merged unseen. The

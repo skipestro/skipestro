@@ -276,7 +276,8 @@ knows its machine; a stopped worker's task waits until it is started again. The 
 board of the master's tasks. A click on a card opens the agent's terminal, or the pull request or the task's page once the terminal is gone. A card shows the task's agent, its tokens (in
 and out together, cache reads included) and their cost, if the model has a price, then for a task at work how
 long its run has been going on, for any other how long ago it changed. Tasks of any project that wait for you, stopped
-and failed ones included, are listed above the board with the reason, those in review last. `+` adds a draft; "Write spec" on a draft opens a
+and failed ones included, are listed above the board with the reason, those in review last.
+A task at work or in the queue can be stopped there, a stopped one continued, put back in the queue or cancelled, and a failed or cancelled one started again, with a note for the agent if you like. `+` adds a draft; "Write spec" on a draft opens a
 Claude Code session that works out its spec with you (it needs the `orchestrate` skill). A task in review lists
 the repositories it changed: "View PR" opens the pull request in the browser, "View diff" a tab with the changes, where
 the task is accepted, sent back or declined. The diff is read with git from your clone in `projects.json`: the branch is

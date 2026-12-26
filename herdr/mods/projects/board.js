@@ -51,6 +51,23 @@ export function reviewsOf(cards) {
   return cards.filter((card) => card.status === "InReview").sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt));
 }
 
+/**
+ * What a person can do with a task outside a review, by the master's names for it. Nothing while its worker has not
+ * confirmed a stop, which the task's note says then. Those with `asks` open a dialog first.
+ */
+export function stepsOf(card) {
+  switch (card.status) {
+    case "Queued": case "Assigned": case "Running": return [{ command: "stop", label: "Stop" }];
+    case "Stopped": return card.stopping ? [] : [
+      { command: "continue", label: "Continue" },
+      { command: "requeue", label: "Back to the queue", asks: true },
+      { command: "cancel", label: "Cancel", asks: true },
+    ];
+    case "Failed": case "Cancelled": return [{ command: "retry", label: "Start again", asks: true }];
+    default: return [];
+  }
+}
+
 /** The tab an agent works on a task in, on any machine, or null while no agent does. */
 export function tabOf(task, panes, terminals) {
   // A worker calls the tab of a task's terminal after the working copy's folder, which is the task's id.
