@@ -14,8 +14,8 @@
     otherwise gives new sessions the old PATH; programs already running keep the old one until they are restarted.
 
     WSL is installed without a Linux distribution, since each user has distributions of their own: the one with
-    Docker in it comes with the worker (deploy/install-herdr-worker.ps1 -Docker). WSL may need a restart of the
-    machine, which the script asks for and leaves to you.
+    Docker in it comes with a worker's component. WSL may need a restart of the machine,
+    which the script asks for and leaves to you.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File deploy/install-prerequisites.ps1

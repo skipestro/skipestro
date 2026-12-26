@@ -24,6 +24,7 @@ $settings = Get-Content $env:AGENTSWARM_CONFIG -Raw | ConvertFrom-Json
 $dockerHost = $settings.Hc.Environment.DOCKER_HOST
 if ($dockerHost) { $env:DOCKER_HOST = $dockerHost }
 
+# Docker from before it was a component, until the worker is given that, which takes this setting out.
 # WSL stops a distribution, and Docker with it, once nothing started from Windows runs in it. This cat does until its
 # input is closed, which happens however this terminal ends.
 $wsl = $null

@@ -8,9 +8,7 @@ internal sealed record AddWorker(
     string Target,
     string? Id = null,
     IReadOnlyList<string>? Repositories = null,
-    IReadOnlyList<string>? Agents = null,
     IReadOnlyList<int>? Ports = null,
-    bool Docker = false,
     bool Yes = false,
     IReadOnlyList<string>? Components = null);
 
@@ -72,6 +70,11 @@ internal sealed partial class WorkerCommands(
         await OpenTunnelAsync(id, target, destination, hostKeys, key, request.Ports, cancellationToken);
         var found = machine;
         machine = await InstallAsync(request, id, machine, cancellationToken);
+        var components = request.Components ?? [];
+        if (found.WorkerId is null && components.Count == 0)
+        {
+            components = AskList("Published components to equip it with, an agent among them (agentswarm components list), separated by commas:");
+        }
 
         // The installer has just shown it.
         if (machine == found && machine.WorkerKey is { } workerKey)
@@ -80,8 +83,8 @@ internal sealed partial class WorkerCommands(
             terminal.Write($"  {workerKey}");
         }
 
-        await setup.DescribeAddedAsync(id, target, request.Components ?? [], cancellationToken);
-        if (request.Components is { Count: > 0 })
+        await setup.DescribeAddedAsync(id, target, components, cancellationToken);
+        if (components.Count > 0)
         {
             await setup.ApplyAsync(id, new ApplyOptions(request.Yes), cancellationToken);
         }
@@ -264,9 +267,8 @@ internal sealed partial class WorkerCommands(
     private async Task<RemoteMachine> InstallAsync(AddWorker request, string id, RemoteMachine machine, CancellationToken cancellationToken)
     {
         var repositories = request.Repositories ?? [];
-        var agents = request.Agents ?? [];
         var current = machine.WorkerVersion is not null && machine.WorkerVersion == package.Version;
-        if (current && repositories.Count == 0 && agents.Count == 0 && !request.Docker)
+        if (current && repositories.Count == 0)
         {
             terminal.Write($"The worker is installed already, {Brief(machine.WorkerVersion)}.");
             return machine;
@@ -276,9 +278,8 @@ internal sealed partial class WorkerCommands(
         {
             // Never closed from here: it may be in the middle of a task.
             var running = $"The worker is running, {Brief(machine.WorkerVersion)}, so it was not changed";
-            var asksForSettings = repositories.Count > 0 || agents.Count > 0 || request.Docker;
             var close = machine.Controlled ? $"Close it with 'agentswarm worker stop {id}'" : "Close it with Ctrl+C in its terminal";
-            terminal.Write(current || (machine.Controlled && asksForSettings)
+            terminal.Write(current || (machine.Controlled && repositories.Count > 0)
                 ? $"{running}. {close} and run this again to change its settings."
                 : machine.Controlled
                 ? $"The worker is running, {Brief(machine.WorkerVersion)}; the master brings it to its own version."
@@ -293,8 +294,7 @@ internal sealed partial class WorkerCommands(
 
         if (machine.WorkerId is null && repositories.Count == 0)
         {
-            repositories = terminal.Ask("Repositories of the master's catalog it is to serve, separated by commas:")
-                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            repositories = AskList("Repositories of the master's catalog it is to serve, separated by commas:");
         }
 
         List<string> arguments = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", package.Script, "-Target", request.Target, "-Source", package.Source];
@@ -308,21 +308,7 @@ internal sealed partial class WorkerCommands(
             arguments.AddRange(["-Repositories", string.Join(',', repositories)]);
         }
 
-        if (agents.Count > 0)
-        {
-            arguments.AddRange(["-Agents", string.Join(',', agents)]);
-        }
-        else if (request.Components is { Count: > 0 })
-        {
-            arguments.Add("-NoAgents");
-        }
-
-        if (request.Docker)
-        {
-            arguments.Add("-Docker");
-        }
-
-        // In this terminal, as it asks for what the agents sign in with.
+        // In this terminal, where the person sees how it goes.
         if (await programs.RunHereAsync("pwsh", arguments, cancellationToken) != 0)
         {
             throw new CliException("The worker could not be installed; run this again once the cause is gone.");
@@ -330,6 +316,9 @@ internal sealed partial class WorkerCommands(
 
         return Ssh.ReadMachine(await _ssh.RunAsync(request.Target, RemoteScripts.Inspect, cancellationToken));
     }
+
+    private string[] AskList(string question) =>
+        terminal.Ask(question).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
     private async Task StartAsync(AddWorker request, string id, RemoteMachine machine, HerdrMachine herdrMachine, CancellationToken cancellationToken)
     {

@@ -137,7 +137,10 @@ function Remove-Component([string]$Name, [bool]$Purge) {
         if ($code -ne 0) { throw "its uninstall.ps1 failed with exit code $code" }
     }
 
-    foreach ($path in $record.settings) { Remove-Setting $path }
+    # What says that the component is there goes too, with settings of a person's own in it: an agent the worker still
+    # had settings for would still be given tasks.
+    $detect = (Read-Json (Join-Path $folder 'component.json')).detect
+    foreach ($path in @($record.settings) + @($detect) | Where-Object { $_ }) { Remove-Setting $path }
     Write-Json $settingsPath $settings
     Remove-Item -LiteralPath $folder -Recurse -Force
 }

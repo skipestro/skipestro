@@ -19,13 +19,11 @@ var yesOption = new Option<bool>("--yes", "-y") { Description = "Answer yes to q
 var target = new Argument<string>("target") { Description = "The worker's machine and user, as ssh takes it: user@host, or a Host of ~/.ssh/config." };
 var id = new Option<string?>("--id") { Description = "The worker's id on its first installation; by default the computer's name." };
 var repositories = new Option<string[]>("--repository", "-r") { Description = "A repository of the master's catalog it is to serve; may be repeated." };
-var agents = new Option<string[]>("--agent") { Description = "An agent to set up on it: claude or qwen; may be repeated." };
 var ports = new Option<int[]>("--port") { Description = "A further port of this machine's localhost its machine is to reach; may be repeated." };
 var components = new Option<string[]>("--component") { Description = "A published component to equip it with, such as an agent or a tool; may be repeated." };
-var docker = new Option<bool>("--docker") { Description = "Set up Docker for its sessions, in WSL." };
 var add = new Command("add", "Set up a worker on a machine: Herdr, the master's way there and the worker itself. Safe to run again.")
 {
-    target, id, repositories, components, agents, ports, docker, yesOption,
+    target, id, repositories, components, ports, yesOption,
 };
 add.SetAction((parsed, ct) => RunAsync(
     parsed,
@@ -34,9 +32,7 @@ add.SetAction((parsed, ct) => RunAsync(
             parsed.GetValue(target)!,
             parsed.GetValue(id),
             parsed.GetValue(repositories),
-            parsed.GetValue(agents),
             parsed.GetValue(ports),
-            parsed.GetValue(docker),
             parsed.GetValue(yesOption),
             parsed.GetValue(components)),
         ct)));

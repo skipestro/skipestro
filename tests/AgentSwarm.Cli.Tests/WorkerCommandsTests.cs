@@ -31,14 +31,14 @@ public sealed class WorkerCommandsTests : IDisposable
     [Fact]
     public async Task New_worker_is_set_up_from_herdr_to_the_running_worker()
     {
-        await _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app", "docs"], Agents: ["qwen"]), Ct);
+        await _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app", "docs"]), Ct);
 
         Assert.Equal(
             [
                 "add to herdr",
                 "let the key in",
                 Tunnel,
-                "install -Target agent@laptop -Source -WorkerId laptop-7 -Repositories app,docs -Agents qwen",
+                "install -Target agent@laptop -Source -WorkerId laptop-7 -Repositories app,docs",
                 "start laptop-7",
             ],
             _machine.Steps);
@@ -55,6 +55,17 @@ public sealed class WorkerCommandsTests : IDisposable
         await _commands.AddAsync(new AddWorker("agent@laptop"), Ct);
 
         Assert.Contains("install -Target agent@laptop -Source -WorkerId laptop-7 -Repositories app,docs", _machine.Steps);
+    }
+
+    [Fact]
+    public async Task Components_of_a_new_worker_are_asked_for_and_kept_when_they_cannot_be_installed_yet()
+    {
+        _terminal.Components = "claude, docker";
+
+        var failed = await Assert.ThrowsAsync<CliException>(() => _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app"]), Ct));
+
+        Assert.Contains("No components are published", failed.Message, StringComparison.Ordinal);
+        Assert.Equal(["claude", "docker"], _descriptions.Read("laptop-7").Components.Keys);
     }
 
     [Fact]

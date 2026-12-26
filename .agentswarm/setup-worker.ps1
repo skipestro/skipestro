@@ -9,7 +9,7 @@
     and again whenever it changes: what is there already is left alone.
 
     PowerShell 7 and winget, which it needs itself, come from deploy/install-prerequisites.ps1. Docker, for
-    the tests that start containers, comes with the worker (deploy/install-herdr-worker.ps1 -Docker).
+    the tests that start containers, is a component of the worker (README.md, "Components").
 
     What needs no administrator rights is done by .agentswarm/hooks/provision-worker.ps1 before the first task.
     A WinGet configuration would say the same declaratively, but `winget configure` does not run on every machine

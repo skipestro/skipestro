@@ -82,9 +82,13 @@ public sealed class WorkerSetupTests : IDisposable
         Assert.Equal(("big", "s3cret"), ((string?)settings["Tool"]!["Size"], (string?)settings["Tool"]!["Token"]));
         Assert.Equal("app", Assert.Single(settings["Worker"]!["Repositories"]!.AsObject()).Key);
 
+        // A person's own setting goes with what says that the component is there.
+        settings["Old"] = new JsonObject { ["Tool"] = new JsonObject { ["Extra"] = "mine" }, ["Other"] = "stays" };
+        await File.WriteAllTextAsync(Path.Combine(Installed, "appsettings.json"), settings.ToJsonString(), Ct);
         Describe("{}", "app");
         await ApplyAsync(new ApplyOptions(Yes: true, Purge: true));
         Assert.Null(ReadSettings()["Tool"]);
+        Assert.Equal("""{"Other":"stays"}""", ReadSettings()["Old"]!.ToJsonString());
         Assert.False(Directory.Exists(Path.Combine(Installed, "data", "components", "tool")));
         Assert.Equal(["install one small", "install two big", "uninstall 1"], await File.ReadAllLinesAsync(Log, Ct));
     }

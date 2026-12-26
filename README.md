@@ -294,7 +294,7 @@ programs on your workers. Components signed by somebody else are refused until y
 ```
 
 A parameter may have a `default`; `setting` is where its value goes in the worker's settings, which a `secret` needs. `detect` names
-settings that show that a worker has the component already.
+settings that show that a worker has the component already; they go with it when it is removed.
 
 What a worker is to have stands in its description, `~\.agentswarm\workers\<id>.json` of whoever sets it up. `agentswarm worker add`
 writes it, `agentswarm worker export <id>` does so for a worker from before:
@@ -396,8 +396,7 @@ once on each worker, and again when it changes. This repository's installs the .
 pwsh .agentswarm/setup-worker.ps1
 ```
 
-The tests that start containers also need Docker: install the worker with `-Docker`
-([Installing a worker on Windows](#installing-a-worker-on-windows)).
+The tests that start containers also need Docker, a [component](#components) of the worker.
 
 ## Preparing a machine
 
@@ -488,12 +487,12 @@ themselves are changed only by the installer, which also has to be run once for 
 
 A worker that runs its sessions in herdr terminals belongs to the user whose herdr shows them. It installs without
 administrator rights, on this machine or over SSH on another one. On the worker's
-machine that user needs Git for Windows, PowerShell 7, herdr-core and the agents to run: Claude Code as `claude.exe` (its
-own installer, not npm's), Qwen Code from npm with Node.js 22 or later; [Preparing a machine](#preparing-a-machine) installs the first two and has a script for the SSH server. For a Windows machine reachable
+machine that user needs Git for Windows, PowerShell 7 and herdr-core; [Preparing a machine](#preparing-a-machine) installs the first two and has a script for the SSH server.
+The agents it runs, without which it gets no tasks, are published [components](#components) and so is Docker. For a Windows machine reachable
 by SSH with a key, `agentswarm worker add` does all of it; the master's installer puts the command on the PATH:
 
 ```powershell
-agentswarm worker add agent@laptop --repository test-repo   # as the user whose Herdr shows the worker, no administrator
+agentswarm worker add agent@laptop --repository test-repo --component claude   # as the user whose Herdr shows the worker, no administrator
 agentswarm worker apply <id>                                # brings it to its description, see Components
 agentswarm worker list                                      # the workers, and the master's tunnels to their machines
 agentswarm worker stop <id>                                 # closes it until `agentswarm worker start <id>`
@@ -501,7 +500,8 @@ agentswarm worker remove <id>                               # closes the tunnel;
 ```
 
 It adds the machine to Herdr, lets the master's key in there for port forwarding and for starting and stopping the worker,
-has the master open its tunnel to NATS and the forge (`--port` adds ports), installs the worker and has the master start it. `--component` equips it with a published [component](#components).
+has the master open its tunnel to NATS and the forge (`--port` adds ports), installs the worker and has the master start it.
+It asks for repositories and components a new worker was not given.
 Every step is skipped where it is done already, so run it again after a failure, or, with the worker stopped, to change its
 settings. The worker's user must not be an administrator there.
 
@@ -522,19 +522,9 @@ pwsh deploy/install-herdr-worker.ps1 -Repositories test-repo              # -Tar
 ```
 
 The worker's settings are in `%LOCALAPPDATA%\AgentSwarm\Worker\appsettings.json` on its machine, its agents under `Agents`,
-each with its program, model and credentials. The first install sets up `claude`; `-Agents` adds agents later and
-`-RemoveAgents` takes them out with their credentials. For `claude` the installer asks for a subscription token
-(`claude setup-token`) while the settings hold none, for `qwen` for the server and the name of its model. A further
-setting of Qwen Code, such as the context size of a model it does not know, goes into `data\qwen\settings.json` beside
-the worker's settings. Add the public key it prints to the forge account the worker pushes as.
-
-With `-Docker` the installer also sets up Docker Engine for that user, in the WSL distribution Ubuntu, which it installs
-if missing; later installs keep it. `start.ps1` keeps Ubuntu running while the worker runs, since WSL would stop it and
-the containers in it, and passes `DOCKER_HOST` on to the hooks and the sessions. It needs Windows 11 22H2 or later for
-WSL's mirrored networking, which the installer turns on in the user's `.wslconfig`, restarting that user's WSL: without
-it `docker run` and `docker exec` show no output from Windows. In paths to mount, `C:\` is `/mnt/c/` there. The daemon
-listens on `127.0.0.1:2375` and asks for no password: any program on that machine can use it, and with it the files of
-the worker's user. Do not combine it with Docker Desktop exposing the same port.
+each with its program, model and credentials, which the agent's component puts there. A further setting of Qwen Code, such as the
+context size of a model it does not know, goes into `data\qwen\settings.json` beside the worker's settings. Add the public key the
+installer prints to the forge account the worker pushes as.
 
 A worker the master does not start is started in a terminal of its machine, best in Herdr; `Ctrl+C` closes it:
 
@@ -550,8 +540,8 @@ list of workers in Herdr says why and offers another try. A copy of the database
 This takes a [signed release](#signed-releases).
 
 Running the installer again, with the worker stopped, upgrades it by hand and keeps the settings. `-Uninstall` removes the program and the settings, so that the next install
-asks for a token again and needs `-Repositories`; the SSH key and the data go only with `-Uninstall -RemoveData`,
-and Ubuntu with its Docker stays.
+needs `-Repositories`; the SSH key and the data go only with `-Uninstall -RemoveData`. What components installed stays, and
+`agentswarm worker apply` gives a worker installed again their settings; to be rid of them, take them out with it before.
 
 ## Tests
 

@@ -23,7 +23,10 @@ internal sealed class FakeTerminal : ITerminal
 
     public string Secret { get; set; } = "";
 
-    public string Ask(string question) => Interactive ? Answer : "";
+    public string Ask(string question) => !Interactive ? "" : question.StartsWith("Published components", StringComparison.Ordinal) ? Components : Answer;
+
+    /// <summary>The answer to which components a new worker is to get.</summary>
+    public string Components { get; set; } = "";
 
     public bool Confirm(string question) => Interactive;
 }

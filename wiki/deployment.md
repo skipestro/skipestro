@@ -18,12 +18,9 @@ A worker (`deploy/install-herdr-worker.ps1`) is no service, since herdr shows on
 as that account and can read whatever it can. winget may not work for such an account, so a repository's hooks install
 through tools that do (`dotnet-install.ps1`, `uv`, `npm`) or from downloads.
 
-Docker for a worker (`-Docker`) is an engine in the user's own WSL distribution rather than Docker Desktop, which runs
-only while its user is signed in to the desktop and lets nobody else in. An administrator's script cannot set it up:
-distributions belong to a user. WSL counts only processes started from Windows, not systemd's services, so `start.ps1`
-holds one in the distribution for as long as the worker runs. WSL needs mirrored networking: the port forwarding of its
-default mode drops a connection once the client closes its side, which loses the output of `docker run` and `docker
-exec`.
+The installer brings the worker alone: agents, Docker and whatever else a worker has are components, which AgentSwarm knows nothing
+of but how to install them ([below](#equipping-a-worker)). `start.ps1` still holds a WSL distribution for workers set up before that, until
+they are given the Docker component.
 
 A worker on another machine reaches NATS and the forge through SSH ports the master's machine forwards, to the same
 ports of its own localhost: the forge addresses in the master's catalog then hold on both machines. NATS asks nobody
