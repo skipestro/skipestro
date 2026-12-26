@@ -174,6 +174,11 @@ export class Overview {
       .child(icon.tint ? svg(icon.path).size(14).text_color(theme().foreground) : image(icon.path).w(14).h(14));
   }
 
+  /** The number of the task's issue, before the title. Not a part of the title, by which the tab with the spec is found. */
+  issueNumber(card) {
+    return div().flex_none().text_size(12.8).text_color(theme().dim).child(`#${card.issueNumber}`);
+  }
+
   /** Red is for what went wrong alone, so that it stands out in the list and on the board. */
   stateColor(state) {
     const t = theme();
@@ -197,7 +202,9 @@ export class Overview {
         .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.open(card, cx))
         .child(h_flex().gap(6).items_start().when(Boolean(card.agent), (el) => el.child(this.agentIcon(card, "attention")))
           // The status follows the title, away from the numbers at the right edge.
-          .child(h_flex().flex_1().min_w(0).gap(5).items_start().child(div().min_w(0).text_size(12.8).child(card.title))
+          .child(h_flex().flex_1().min_w(0).gap(5).items_start()
+            .when(Boolean(card.issueNumber), (el) => el.child(this.issueNumber(card)))
+            .child(div().min_w(0).text_size(12.8).child(card.title))
             .when(review, (el) => el.children(["·", "In review"].map((text) => div().flex_none().mt(2).text_size(11).text_color(t.muted).child(text)))))
           .child(div().flex_none().mt(2).text_size(11).text_color(t.dim)
             .child([...(card.workerId ? [card.workerId] : []), ...spent(card), ago(card.updatedAt, Date.now())].join(" · "))))
@@ -228,6 +235,7 @@ export class Overview {
     return v_flex().id(`c-${card.id}`).p(9).gap(5).rounded(8).bg(t.surface).border_1().border_color(t.border).hover((s) => s.border_color(t.input))
       .on_click((_e, cx) => this.open(card, cx))
       .child(h_flex().gap(6).items_start().when(Boolean(card.agent), (el) => el.child(this.agentIcon(card)))
+        .when(Boolean(card.issueNumber), (el) => el.child(this.issueNumber(card)))
         .child(div().flex_1().min_w(0).text_size(12.8).child(card.title))
         .when(Boolean(state), (el) => el.child(div().flex_none().mt(2).text_size(11).text_color(this.stateColor(state)).child(state ?? ""))))
       .child(h_flex().gap(8).text_size(11).text_color(t.dim)

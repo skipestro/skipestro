@@ -57,6 +57,19 @@ public sealed class TaskBoardTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Cards_tell_the_issue_a_task_came_from()
+    {
+        var imported = await TaskAsync("Imported", SwarmTaskStatus.Queued);
+        await TaskAsync("Own", SwarmTaskStatus.Queued);
+        await ExecuteAsync("UPDATE tasks SET issue_number = 42, issue_url = 'https://forge/42' WHERE id = @imported", new { imported });
+
+        var cards = (await _board.ListAsync(Ct)).ToDictionary(c => c.Title, c => (c.IssueNumber, c.IssueUrl));
+
+        Assert.Equal((42L, "https://forge/42"), cards["Imported"]);
+        Assert.Equal((null, null), cards["Own"]);
+    }
+
+    [Fact]
     public async Task Only_the_latest_ended_tasks_are_kept()
     {
         for (var i = 0; i < TaskBoard.EndedTasks + 2; i++)

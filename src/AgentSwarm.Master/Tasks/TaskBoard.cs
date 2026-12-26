@@ -25,6 +25,7 @@ public sealed record BoardCard(
     string? Agent,
     long? Tokens,
     decimal? CostUsd,
+    long? IssueNumber,
     string? IssueUrl,
     IReadOnlyList<BoardChange> Changes,
     DateTimeOffset? TakenAt,
@@ -55,7 +56,7 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
             """
             SELECT t.id AS Id, t.title AS Title, t.repository AS Repository, t.status AS Status, t.worker_id AS WorkerId, t.agent AS Agent,
                    t.status = @stopped AND t.stop_pending AS Stopping,
-                   t.error AS Error, t.issue_url AS IssueUrl, t.updated_at AS UpdatedAt,
+                   t.error AS Error, t.issue_number AS IssueNumber, t.issue_url AS IssueUrl, t.updated_at AS UpdatedAt,
                    (SELECT SUM(u.input_tokens + u.cache_creation_tokens + u.cache_read_tokens + u.output_tokens)
                     FROM message_usage u WHERE u.task_id = t.id) AS Tokens,
                    (SELECT SUM(u.cost_micro_usd) FROM message_usage u WHERE u.task_id = t.id) AS CostMicroUsd,
@@ -105,6 +106,7 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
                 row.Agent,
                 row.Tokens,
                 row.CostMicroUsd / 1_000_000m,
+                row.IssueNumber,
                 row.IssueUrl,
                 changes[row.Id].Select(c => new BoardChange(
                     c.Repository,
@@ -130,6 +132,7 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
         public long? Tokens { get; init; }
         public long? CostMicroUsd { get; init; }
         public string? Error { get; init; }
+        public long? IssueNumber { get; init; }
         public string? IssueUrl { get; init; }
         public string? LastEvent { get; init; }
         public string? TakenAt { get; init; }
