@@ -7,7 +7,7 @@ import { folderOf } from "./board.js";
 import { anchorOf, arrange, dropComments, isLine, linesOf, placeOf, reach, readComments, saveComment, wrap } from "./comments.js";
 import { loadChange, loadFile } from "./diff.js";
 import { cards } from "./master.js";
-import { action, decide } from "./ui.js";
+import { action, bindSendKeys, decide, sendKeys } from "./ui.js";
 
 /** How long after a failure git is tried again: every try goes to the remote. */
 const RETRY = 30000;
@@ -35,6 +35,7 @@ export class Review {
     this.change = null;
     this.files = null;
     this.scroll = VirtualListScrollHandle.new();
+    bindSendKeys(cx);
     this.show([]);
     this.reload(cx);
     cx.timer.every(3000, (cx) => this.reload(cx));
@@ -292,11 +293,8 @@ export class Review {
     const t = theme();
     const { comment, input } = this.editing;
     const close = (cx, keep) => { this.finish(keep); cx.notify(); };
-    return v_flex().id("comment").flex_none().gap(8).p(10).rounded(8).border_1().border_color(t.accent).bg(t.surface)
-      .on_key_down((e, cx) => {
-        if (e.key === "escape") close(cx, false);
-        else if (e.key === "enter" && (e.modifiers.control || e.modifiers.platform)) close(cx, true);
-      })
+    return sendKeys(v_flex().id("comment"), (cx) => close(cx, true)).flex_none().gap(8).p(10).rounded(8).border_1().border_color(t.accent).bg(t.surface)
+      .on_key_down((e, cx) => { if (e.key === "escape") close(cx, false); })
       .child(div().text_size(11.5).text_color(t.muted).truncate().child(`${comment.path}, ${linesOf(comment)}`))
       .child(Textarea.new(input).px(10).py(6).rounded(8).border_1().border_color(t.input).bg(t.background).text_size(12.8).text_color(t.foreground))
       .child(h_flex().gap(6)

@@ -11,6 +11,21 @@ export function action(id, text, act) {
   return act ? button.hover((s) => s.bg(t.selected)) : button.opacity(0.45);
 }
 
+const SEND = "agentswarm.send";
+
+/**
+ * Has Ctrl+Enter in a text of several lines call `act`. The text takes every Enter for a new line and tells nobody
+ * above it, so the keys are bound for a text within this element, which comes before the text's own binding.
+ */
+export function sendKeys(el, act) {
+  return el.key_context("SwarmText").on_action(SEND, (_e, cx) => act(cx));
+}
+
+/** Binds the keys of `sendKeys`; not to be called while rendering. */
+export function bindSendKeys(cx) {
+  cx.bind_keys(["ctrl-enter", "cmd-enter"].map((keystroke) => ({ keystroke, action: SEND, context: "SwarmText > Input" })));
+}
+
 /** Opens one of the dialogs. */
 export function ask(form, props, width = 460) {
   openOverlay({ mod: "projects", kind: "dialog", width, props: { form, ...props } });

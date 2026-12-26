@@ -4,6 +4,7 @@ import { h_flex, v_flex, Input, InputState, Textarea, TextareaState } from "gpui
 import { closeOverlay, notify, setShared, theme } from "herdr";
 import { dropComments, linesOf, messageOf, readComments } from "./comments.js";
 import { post } from "./master.js";
+import { bindSendKeys, sendKeys } from "./ui.js";
 
 /** What the decisions say on a task without pull requests. */
 const WITHOUT = {
@@ -29,6 +30,7 @@ export class Form {
     this.comments = p.id && !DECISIONS[p.form].step ? readComments(p.id) : [];
     this.long = Boolean(DECISIONS[p.form]?.long);
     if (this.long) {
+      bindSendKeys(cx);
       this.input = TextareaState.new({ value: "", rows: 3 });
       this.input.set_auto_grow(3, 8);
       this.input.focus();
@@ -98,7 +100,8 @@ export class Form {
       ? { title: "New draft", text: "Kept on the board until its spec is worked out.", button: "Create", field: "Title" }
       : { ...DECISIONS[form], ...(this.p.merges ? {} : WITHOUT[form]) };
     return v_flex().id("overview-form").track_focus(this.handle).w_full().p(18).gap(10).rounded(11).bg(t.popover).text_color(t.foreground).text_size(12.8)
-      .on_key_down((e, cx) => { if (e.key === "enter" && (!this.input || (this.long && (e.modifiers.control || e.modifiers.platform)))) this.send(cx); })
+      .on_key_down((e, cx) => { if (e.key === "enter" && !this.input) this.send(cx); })
+      .when(this.long, (el) => sendKeys(el, (cx) => this.send(cx)))
       .child(div().text_size(15).font_semibold().child(about.title))
       .when(Boolean(title), (el) => el.child(div().font_medium().child(title ?? "")))
       .child(div().text_color(t.muted).child(about.text))
