@@ -161,18 +161,15 @@ finally { Remove-Item `$folder -Recurse -Force }
 
 $root = Join-Path $env:LOCALAPPDATA 'AgentSwarm' 'Worker'
 $versions = Join-Path $root 'versions'
-$current = Join-Path $root 'current'
-# Where the one version was before a worker could change it by itself.
+# Where the one version was before there could be several.
 $app = Join-Path $root 'app'
-# start.ps1 and the worker talk through these.
-$updateFiles = 'trial', 'next', 'accepted', 'failed.json', 'backup'
 $start = Join-Path $root 'start.ps1'
 $control = Join-Path $root 'control.ps1'
 $settings = Join-Path $root 'appsettings.json'
 $sshKey = Join-Path $root 'ssh' 'id_ed25519'
 
 $running = Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($program)) -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -and $_.Path.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) }
+    Where-Object { ([string]$_.Path).StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) }
 if ($running) {
     throw 'The worker is running: close it first, with `agentswarm worker stop` or with Ctrl+C in its terminal.'
 }
@@ -182,7 +179,7 @@ function Remove-Paths([string[]]$Paths) {
 }
 
 if ($Uninstall) {
-    $programs = @($app, $versions, $current, $start, $control, $settings) + @($updateFiles | ForEach-Object { Join-Path $root $_ })
+    $programs = @($app, $versions, $start, $control, $settings)
     Remove-Paths ($RemoveData ? @($root) : $programs)
     Write-Host ($RemoveData ? 'The worker is removed, with its settings, SSH key and data.' : "The worker is removed with its settings; its SSH key and data stay in $root.")
     return
@@ -292,7 +289,6 @@ foreach ($folder in @('data', 'workspaces', 'ssh')) {
     New-Item -ItemType Directory -Force -Path (Join-Path $root $folder) | Out-Null
 }
 
-# Whole before it is named as the one to start.
 $folder = Join-Path $versions $version
 robocopy $Source $folder /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) {
@@ -302,9 +298,6 @@ if ($LASTEXITCODE -ge 8) {
 $global:LASTEXITCODE = 0
 Copy-Item (Join-Path $folder 'start.ps1') $start -Force
 Copy-Item (Join-Path $folder 'control.ps1') $control -Force
-# What is left of a trial would be taken up again and undo this.
-Remove-Paths @($updateFiles | ForEach-Object { Join-Path $root $_ })
-Set-Content -Path $current -Value $version
 Remove-Paths @($app)
 Get-ChildItem $versions -Directory | Where-Object Name -NE $version | ForEach-Object { Remove-Item $_.FullName -Recurse -Force }
 

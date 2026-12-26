@@ -270,10 +270,10 @@ internal sealed partial class WorkerCommands(
             var running = $"The worker is running, {Brief(machine.WorkerVersion)}, so it was not changed";
             var asksForSettings = repositories.Count > 0 || agents.Count > 0 || request.Docker;
             var close = machine.Controlled ? $"Close it with 'agentswarm worker stop {id}'" : "Close it with Ctrl+C in its terminal";
-            terminal.Write(current || (machine.UpdatesItself && asksForSettings)
+            terminal.Write(current || (machine.Controlled && asksForSettings)
                 ? $"{running}. {close} and run this again to change its settings."
-                : machine.UpdatesItself
-                ? $"The worker is running, {Brief(machine.WorkerVersion)}; it changes to the master's version by itself."
+                : machine.Controlled
+                ? $"The worker is running, {Brief(machine.WorkerVersion)}; the master brings it to its own version."
                 : $"{running}. {close} and run this again to upgrade it to {Brief(package.Version)}.");
             return machine;
         }

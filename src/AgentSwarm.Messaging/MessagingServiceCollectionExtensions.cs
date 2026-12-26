@@ -44,13 +44,13 @@ public static class MessagingServiceCollectionExtensions
         services.AddSingleton<ReleaseStore>();
         return services;
     }
+}
 
-    /// <summary>Applies the node's migrations before any other hosted service starts.</summary>
-    private sealed class DatabaseInitializer(SqliteDatabase database, IReadOnlyList<Migration> migrations) : IHostedService
-    {
-        public Task StartAsync(CancellationToken cancellationToken) =>
-            SchemaMigrator.MigrateAsync(database, migrations, cancellationToken);
+/// <summary>Applies the node's migrations before any other hosted service starts.</summary>
+public sealed class DatabaseInitializer(SqliteDatabase database, IReadOnlyList<Migration> migrations) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken) =>
+        SchemaMigrator.MigrateAsync(database, migrations, cancellationToken);
 
-        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-    }
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

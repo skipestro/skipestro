@@ -29,6 +29,7 @@ public sealed class MasterMessagingService(
 
         await Task.WhenAll(
             AnswerRegistrationsAsync(stoppingToken),
+            AnswerChecksAsync(stoppingToken),
             RecordHeartbeatsAsync(stoppingToken),
             EnvelopeConsumer.RunAsync(consumer, inboxProcessor, eventHandler.HandleAsync, logger, stoppingToken));
     }
@@ -60,6 +61,33 @@ public sealed class MasterMessagingService(
             {
                 logger.LogWarning(ex, "Could not record the heartbeat of worker {WorkerId}.", workerId);
             }
+        }
+    }
+
+    /// <summary>Tells versions of the worker that are only being tried whether they would be taken in.</summary>
+    private async Task AnswerChecksAsync(CancellationToken stoppingToken)
+    {
+        await foreach (var message in nats.SubscribeAsync(
+            Subjects.Check,
+            serializer: NatsRawSerializer<byte[]>.Default,
+            cancellationToken: stoppingToken))
+        {
+            RegisterReply reply;
+            try
+            {
+                var request = ProtocolJson.Deserialize<CheckRequest>(message.Data ?? []);
+                reply = WorkerRegistry.Judge(request.WorkerId, request.ProtocolVersion);
+                logger.LogInformation("Version {Version} on trial for worker {WorkerId}: {Result}.", request.Version, request.WorkerId, reply.Accepted ? "accepted" : reply.Reason);
+            }
+            catch (JsonException)
+            {
+                reply = new RegisterReply(false, "Malformed request.");
+            }
+
+            await message.ReplyAsync(
+                ProtocolJson.Serialize(reply),
+                serializer: NatsRawSerializer<byte[]>.Default,
+                cancellationToken: stoppingToken);
         }
     }
 

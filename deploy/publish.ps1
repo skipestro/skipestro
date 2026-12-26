@@ -11,7 +11,7 @@
     All carry the version GitVersion works out for the commit built (GitVersion.yml) as their product version, with
     the commit after a '+'. It needs the full history of the repository, not a shallow clone.
 
-    The worker's build also goes into the master's as a signed release, which the workers update themselves from. That
+    The worker's build also goes into the master's as a signed release, which the master updates the workers from. That
     takes the key deploy/new-release-key.ps1 makes; without it, workers are upgraded by hand.
 #>
 [CmdletBinding()]
@@ -92,7 +92,7 @@ if ((Test-Path $SigningKey) -and (Test-Path $publicKey)) {
     Write-Host 'Signed the release for the workers.'
 }
 else {
-    Write-Warning "Not signed, so workers will not update themselves: it takes $SigningKey and $publicKey, which deploy/new-release-key.ps1 makes."
+    Write-Warning "Not signed, so the master cannot update workers: it takes $SigningKey and $publicKey, which deploy/new-release-key.ps1 makes."
 }
 
 Write-Host "Version $($version.SemVer) built into $(Resolve-Path $Output)."

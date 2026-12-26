@@ -56,17 +56,23 @@
         <div class="worker-event">
             @if (update.Error is { } error)
             {
-                <span class="agent-problem">The update to v@(update.Version) failed; it went back. @error</span>
-                <FluentButton OnClick="UpdateNowAsync">Try again</FluentButton>
+                <span class="agent-problem">
+                    The update to v@(update.Version) failed; @(update.Down ? "the worker stays off until it succeeds." : "the worker goes on as it was.") @error
+                </span>
+                <FluentButton OnClick="HurryAsync">Try again</FluentButton>
             }
-            else if (update.Now || Worker.CurrentTask is null)
+            else if (update.State == UpdateState.Preparing)
             {
-                <span class="muted">Updating to v@(update.Version)…</span>
+                <span class="muted">Getting v@(update.Version) ready…</span>
+            }
+            else if (update.State == UpdateState.Switching || update.Now || Worker.CurrentTask is null)
+            {
+                <span class="muted">Changing to v@(update.Version)…</span>
             }
             else
             {
                 <span class="muted">Updates to v@(update.Version) after this task.</span>
-                <FluentButton Title="Restarts the worker now; the task goes on afterwards." OnClick="UpdateNowAsync">Update now</FluentButton>
+                <FluentButton Title="Restarts the worker now; the task goes on afterwards." OnClick="HurryAsync">Update now</FluentButton>
             }
         </div>
     }
@@ -103,7 +109,7 @@
     public TunnelView? Tunnel { get; set; }
 
     // The dashboard shows what came of it on its next look.
-    private Task UpdateNowAsync() => Updates.ForceAsync(Worker.Id, CancellationToken.None);
+    private Task HurryAsync() => Updates.HurryAsync(Worker.Id, CancellationToken.None);
 
     private string Holds() => string.Join(", ", new[]
     {

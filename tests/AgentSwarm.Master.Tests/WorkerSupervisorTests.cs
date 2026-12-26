@@ -1,4 +1,6 @@
 using AgentSwarm.Master.Tunnels;
+using AgentSwarm.Master.Updates;
+using AgentSwarm.Messaging.Releases;
 using AgentSwarm.Messaging.Tests;
 using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -29,6 +31,7 @@ public sealed class WorkerSupervisorTests : IAsyncLifetime
             _db.Database,
             new TunnelStore(_db.Database),
             new TunnelConnection(_key, options, NullLogger<TunnelConnection>.Instance),
+            new WorkerUpdates(_db.Database, new WorkerRelease(new ReleaseTrust(null), NullLogger<WorkerRelease>.Instance)),
             options,
             _clock,
             NullLogger<WorkerSupervisor>.Instance);
@@ -154,6 +157,32 @@ public sealed class WorkerSupervisorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Worker_is_started_as_the_version_it_was_but_not_once_it_was_closed_for_another()
+    {
+        await AddMachineAsync("up");
+        await SeenAsync("1.0.0+abc");
+        await new TunnelStore(_db.Database).SetRunsAsync("w1", true, Ct);
+        Answer("""{"state":"Started"}""");
+        _clock.Now += TimeSpan.FromMinutes(20);
+        await _supervisor.CheckAsync(Ct);
+        Assert.Equal(["up start 1.0.0"], Commands());
+
+        await using (var connection = await _db.Database.OpenAsync(Ct))
+        {
+            await connection.ExecuteAsync("INSERT INTO worker_updates (worker_id, version, state, switched, error) VALUES ('w1', '2.0.0', 'Switching', 1, 'Broken.')");
+        }
+
+        _clock.Now += TimeSpan.FromMinutes(20);
+        await _supervisor.CheckAsync(Ct);
+        Assert.Equal(new ControlResult(true, null), await _supervisor.StartWorkerAsync("w1", Ct));
+
+        // Left to the update, which is to try again.
+        Assert.Single(Commands());
+        await using var after = await _db.Database.OpenAsync(Ct);
+        Assert.Null(await after.ExecuteScalarAsync<string?>("SELECT error FROM worker_updates"));
+    }
+
+    [Fact]
     public async Task Worker_without_a_machine_is_not_known() =>
         Assert.False((await _supervisor.StartWorkerAsync("w2", Ct)).Known);
 
@@ -165,15 +194,15 @@ public sealed class WorkerSupervisorTests : IAsyncLifetime
     private string[] Commands() =>
         File.Exists(Path.Combine(_key.Folder, "commands.log")) ? File.ReadAllLines(Path.Combine(_key.Folder, "commands.log")) : [];
 
-    private async Task SeenAsync()
+    private async Task SeenAsync(string? version = null)
     {
         await using var connection = await _db.Database.OpenAsync(Ct);
         await connection.ExecuteAsync(
             """
-            INSERT INTO workers (id, protocol_version, repositories, registered_at, last_seen_at) VALUES ('w1', 3, '[]', @now, @now)
+            INSERT INTO workers (id, protocol_version, repositories, version, registered_at, last_seen_at) VALUES ('w1', 3, '[]', @version, @now, @now)
             ON CONFLICT (id) DO UPDATE SET last_seen_at = excluded.last_seen_at
             """,
-            new { now = _clock.Now.ToString("O") });
+            new { version, now = _clock.Now.ToString("O") });
     }
 
     private sealed class Clock : TimeProvider

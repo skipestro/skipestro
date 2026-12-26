@@ -5,7 +5,6 @@ using AgentSwarm.Messaging.Nats;
 using AgentSwarm.Messaging.Sqlite;
 using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Execution;
-using AgentSwarm.Worker.Updates;
 using Dapper;
 using Microsoft.Extensions.Options;
 using NATS.Client.Core;
@@ -161,8 +160,8 @@ public sealed class WorkerMessagingService(
     }
 
     /// <summary>
-    /// Registers, however long it takes. A worker that is refused stays up without taking tasks, since the master may have a
-    /// version for it that it would accept (<see cref="UpdateService"/>).
+    /// Registers, however long it takes. A worker that is refused stays up without taking tasks until the master
+    /// takes it in or changes its version.
     /// </summary>
     private async Task RegisterAsync(WorkerOptions settings, IReadOnlyList<WorkerAgent> agents, CancellationToken stoppingToken)
     {

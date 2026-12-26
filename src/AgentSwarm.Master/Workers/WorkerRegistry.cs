@@ -14,14 +14,9 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
     public async Task<RegisterReply> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.ProtocolVersion != Protocol.Version)
+        if (Judge(request.WorkerId, request.ProtocolVersion) is { Accepted: false } refusal)
         {
-            return new RegisterReply(false, $"Protocol version {request.ProtocolVersion} is not supported; the master speaks {Protocol.Version}.");
-        }
-
-        if (!Subjects.IsValidToken(request.WorkerId))
-        {
-            return new RegisterReply(false, $"Worker id '{request.WorkerId}' may contain only letters, digits, '-' and '_'.");
+            return refusal;
         }
 
         await using var connection = await database.OpenAsync(cancellationToken);
@@ -48,6 +43,14 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
 
         return new RegisterReply(true);
     }
+
+    /// <summary>Whether a worker would be taken in; writes nothing.</summary>
+    public static RegisterReply Judge(string workerId, int protocolVersion) =>
+        protocolVersion != Protocol.Version
+            ? new RegisterReply(false, $"Protocol version {protocolVersion} is not supported; the master speaks {Protocol.Version}.")
+            : !Subjects.IsValidToken(workerId)
+            ? new RegisterReply(false, $"Worker id '{workerId}' may contain only letters, digits, '-' and '_'.")
+            : new RegisterReply(true);
 
     /// <summary>
     /// Notes that a worker is alive. A worker the master does not know, such as one taken out of the swarm, is
@@ -97,7 +100,8 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
             """
             SELECT w.id AS Id, w.repositories AS Repositories, w.agents AS Agents, w.registered_at AS RegisteredAt,
                    w.last_seen_at AS LastSeenAt, w.version AS Version,
-                   u.version AS UpdateVersion, u.forced AS UpdateForced, u.error AS UpdateError,
+                   u.version AS UpdateVersion, u.state AS UpdateState, u.forced AS UpdateForced, u.switched AS UpdateSwitched,
+                   u.error AS UpdateError,
                    t.id AS TaskId, t.title AS TaskTitle, t.status AS TaskStatus,
                    (SELECT occurred_at FROM task_events
                     WHERE task_id = t.id AND kind IN @takenUp ORDER BY id DESC LIMIT 1) AS TaskTakenAt,
@@ -139,7 +143,8 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
                 r.LastSeenAt is null ? null : Parse(r.LastSeenAt),
                 r.LastSeenAt is not null && Parse(r.LastSeenAt) >= onlineSince,
                 r.Version,
-                r.UpdateVersion is null ? null : new WorkerUpdateView(r.UpdateVersion, r.UpdateForced == 1, r.UpdateError)))
+                r.UpdateVersion is null ? null : new WorkerUpdateView(
+                    r.UpdateVersion, Enum.Parse<UpdateState>(r.UpdateState!), r.UpdateForced == 1, r.UpdateSwitched == 1, r.UpdateError)))
             .ToList();
     }
 
@@ -154,7 +159,9 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
         public string? LastSeenAt { get; init; }
         public string? Version { get; init; }
         public string? UpdateVersion { get; init; }
+        public string? UpdateState { get; init; }
         public long? UpdateForced { get; init; }
+        public long? UpdateSwitched { get; init; }
         public string? UpdateError { get; init; }
         public string? TaskId { get; init; }
         public string? TaskTitle { get; init; }
@@ -190,7 +197,7 @@ public enum WorkerState
 /// given no tasks. Its tasks in review or stopped are not running but keep their working copies, and their
 /// sessions, on it. It is online while its heartbeats come; one that stopped sending them may be down or cut off
 /// from NATS, and keeps its tasks all the same. Its version is that of the build it registered with; none for a worker
-/// that registered before workers reported one. While it changes to another version it is given no tasks.
+/// that registered before workers reported one. Once it is to change to another version that is ready, it is given no tasks.
 /// </summary>
 public sealed record WorkerView(
     string Id,

@@ -313,13 +313,14 @@ internal static class MasterSchema
             34,
             "workers change their version",
             """
-            -- A row per worker told to change to a version. failed_at is the last failure heard of, error that of the
-            -- present try.
+            -- A row per worker that changes to a version. With an error it failed at the step state names. switched is 1 once
+            -- the worker was closed for it: its database may be the new version's since, so no older one may start on it.
             CREATE TABLE worker_updates (
                 worker_id TEXT PRIMARY KEY,
                 version   TEXT NOT NULL,
+                state     TEXT NOT NULL,
                 forced    INTEGER NOT NULL DEFAULT 0,
-                failed_at TEXT,
+                switched  INTEGER NOT NULL DEFAULT 0,
                 error     TEXT
             );
             """),

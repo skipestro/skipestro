@@ -6,7 +6,6 @@ using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Sqlite;
 using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Hooks;
-using AgentSwarm.Worker.Updates;
 using AgentSwarm.Worker.Workspaces;
 using Dapper;
 using Microsoft.Extensions.Options;
@@ -57,7 +56,6 @@ public sealed class TaskExecutor(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await _gate.WaitUntilOpenAsync(stoppingToken);
         try
         {
             await runtime.CloseLeftoversAsync(stoppingToken);
@@ -90,8 +88,6 @@ public sealed class TaskExecutor(
                             current = RunGuardedAsync(task, stoppingToken);
                         }
                     }
-
-                    _gate.Report(running: current is not null);
                 }
                 catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
                 {

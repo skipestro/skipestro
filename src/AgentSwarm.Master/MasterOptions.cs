@@ -29,6 +29,9 @@ public sealed class MasterOptions
     /// <summary>How the master keeps the workers running that it was told to run.</summary>
     public SupervisorOptions Supervisor { get; set; } = new();
 
+    /// <summary>How the master brings those workers to its own version.</summary>
+    public UpdateOptions Updates { get; set; } = new();
+
     /// <summary>How often the scheduler looks for queued tasks.</summary>
     public TimeSpan SchedulerInterval { get; set; } = TimeSpan.FromSeconds(1);
 
@@ -147,6 +150,25 @@ public sealed class SupervisorOptions
     public int MaxStarts { get; set; } = 5;
 
     /// <summary>How long after a machine did not take the command the next is tried.</summary>
+    public TimeSpan RetryDelay { get; set; } = TimeSpan.FromMinutes(1);
+}
+
+/// <summary>How long the steps of a worker's change to another version may take.</summary>
+public sealed class UpdateOptions
+{
+    /// <summary>How often the changes are gone on with.</summary>
+    public TimeSpan CheckInterval { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>For fetching and trying the version, which gives up by itself after 20 minutes.</summary>
+    public TimeSpan PrepareTimeout { get; set; } = TimeSpan.FromMinutes(25);
+
+    /// <summary>For closing the worker, copying its database and starting the new version.</summary>
+    public TimeSpan SwitchTimeout { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long the new version has to register after that, waiting for Docker included.</summary>
+    public TimeSpan RegisterTimeout { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long after a machine or NATS could not be reached the step is tried again.</summary>
     public TimeSpan RetryDelay { get; set; } = TimeSpan.FromMinutes(1);
 }
 

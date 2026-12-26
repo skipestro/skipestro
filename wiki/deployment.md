@@ -41,7 +41,7 @@ The master keeps these connections itself (`Tunnels/`), one `ssh` per tunnel.
 - A tunnel is named after its worker's id, by which the dashboard puts the two together.
 - The service's account sees no user's SSH files, so the master has a key of its own, in `tunnels` beside its database,
   made when first needed. The worker's machine lets it in for port forwarding and for one script, `control.ps1`, which is
-  run whatever command comes and only starts and stops the worker (`RemoteScripts.KeyOptions`).
+  run whatever command comes and only starts, stops and updates the worker (`RemoteScripts.KeyOptions`).
 - Nobody is there to be asked about an unknown machine, so a tunnel comes with the machine's host keys and accepts no
   other.
 - `ssh` tells that the ports are forwarded only with `-v`, so the state is read from its debug lines.
@@ -86,22 +86,29 @@ Commits type; the tool is pinned in `.config/dotnet-tools.json`); ordinary build
 ## Updates of workers
 
 A worker follows the master: the version it is to run is always the master's own, whose build brings the worker's along
-(`release/` in its program folder). The master hands it to NATS' object store, which reaches a worker through the tunnel it
-has anyway, and the worker fetches it. So one that was off catches up when it starts, and the master needs no right to run
-anything on its machine.
+(`release/` in its program folder). The master hands it to NATS' object store, which reaches a worker's machine through the
+tunnel it has anyway, and changes the workers it runs (`tunnels.runs`) by commands over SSH (`Updates/`, `control.ps1`). It
+does not take the worker's help, so one that is off, broken or refused for its protocol can be changed too.
 
+Where a change stands is in `worker_updates` alone; nothing on the worker's machine decides or remembers it. A step is
+written before it is taken, and every command can be repeated, so the master goes on from the row after a restart.
+
+- `Preparing`: the worker works on. Its present version fetches the new one and has it check itself on a copy of the
+  database (`Preparation`, `SelfCheck`). A check must not do any of the worker's work: it would take commands from the
+  running worker, send its messages twice and close its session's terminal. So it asks the master on `Subjects.Check`, not by
+  registering. The argument `check` and its exit code stay as they are, since an older version runs it.
+- `Draining`: no more tasks, and the switch begins once the worker has none. Commands of a person (continue, send back)
+  still go out; they wait in the stream for the new version.
+- `Switching`: closed, database copied to `backup/<version>`, started as the new version. The row goes when that registers.
+- `worker_updates.switched` holds the old version back from then on. An older worker would run on a newer database
+  without complaint, as `SchemaMigrator` ignores migrations it does not know. So there is no way back by itself: after a
+  failure the worker stays off until a person tries again or the master has another version. Going back by hand means
+  putting the copy back, and loses what the new version did since.
+- A failed change is not tried again by itself; a machine or NATS out of reach is no failure and is.
 - Neither NATS nor the API asks anybody who they are, so a worker takes only what is signed with the key its own build
-  has embedded (`release-key.pub.pem`), and nothing older than itself. A build without the key updates nothing.
-- The question on `Subjects.Update` stands apart from the registration and from `Protocol.Version`: a worker refused for
-  its protocol must still learn what to change to. Only add optional members to its records, and keep the object names and
-  the manifest readable to workers of any age. A refused worker stays up, without tasks, for the same reason.
-- All workers change at once, each after its running task, and go back on their own if it fails. A version that failed is
-  not tried again until a person asks or the master has another one.
-- `start.ps1` supervises: a version on trial has to be taken in by the master, before which it takes no commands and no
-  tasks. So going back may restore the database from before the trial without losing anything. Once `accepted` is written
-  there is no way back but by hand.
-- `start.ps1` comes with each version and replaces the installed one after a trial, for the next start. Nothing goes back
-  from a broken one by itself, and an older one starts newer workers: keep the files they share (`Launcher`) compatible.
+  has embedded (`release-key.pub.pem`), and nothing older than itself. A build without the key updates nothing. Keep the
+  object names and the manifest readable to workers of any age.
+- `start.ps1` and `control.ps1` come with each version and replace the installed ones when it is started.
 - NATS' client waits forever for the list of an empty object store.
 
 ## Install scripts

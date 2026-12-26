@@ -358,8 +358,7 @@ Both services listen on localhost only; a worker on another machine reaches them
 
 ### Signed releases
 
-Installed workers change to the master's version by themselves, as long as the build was signed. Once, on the machine that
-builds, make the key and commit its public half:
+The master brings its workers to its own version, as long as the build was signed. Once, on the machine that builds, make the key and commit its public half:
 
 ```powershell
 pwsh deploy/new-release-key.ps1
@@ -424,11 +423,12 @@ A worker the master does not start is started in a terminal of its machine, best
 pwsh -NoProfile -File "$env:LOCALAPPDATA\AgentSwarm\Worker\start.ps1"
 ```
 
-After an upgrade of the master a running worker finishes its task, fetches the new version and restarts as that; one that
-was off does so when it starts. If the master has not taken the new version in after three minutes, the last one comes back,
-and the worker's card on the dashboard says why and offers another try. While a task runs, the card also offers not to wait
-for it: the task then goes on after the restart. This takes a [signed release](#signed-releases) and a worker installed since
-there are any.
+After an upgrade of the master it brings the workers it runs to its own version: the new one is fetched and tried on a copy
+of the worker's database while the worker works on, then the worker finishes its task and is started as the new version.
+While the task runs, the worker's card on the dashboard offers not to wait for it: it then goes on after the restart. If
+the new version fails its check, the worker goes on as it was. If it does not come back after the change, it stays off; the
+card says why and offers another try. A copy of the database from before is in `backup\<version>` in the worker's folder.
+This takes a [signed release](#signed-releases).
 
 Running the installer again, with the worker stopped, upgrades it by hand and keeps the settings. `-Uninstall` removes the program and the settings, so that the next install
 asks for a token again and needs `-Repositories`; the SSH key and the data go only with `-Uninstall -RemoveData`,

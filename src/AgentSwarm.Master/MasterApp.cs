@@ -154,11 +154,11 @@ public static class MasterApp
         workers.MapPost("/{id}/stop", async (string id, WorkerSupervisor supervisor, CancellationToken ct) =>
             Answer(await supervisor.StopWorkerAsync(id, ct)));
 
-        // Changes an outdated worker's version at once, whatever it is doing, or tries again after a failure.
+        // Has a worker that is to change its version not wait for its task, or tries again after a failure.
         workers.MapPost("/{id}/update", async (string id, WorkerUpdates updates, CancellationToken ct) =>
-            await updates.ForceAsync(id, ct)
+            await updates.HurryAsync(id, ct)
                 ? Results.Accepted()
-                : Results.Conflict(new { error = "The worker has no other version to change to, or cannot do so by itself." }));
+                : Results.Conflict(new { error = "The worker is not to change its version: it has the master's already, or the master does not run it." }));
     }
 
     private static IResult Answer(ControlResult result) => result switch

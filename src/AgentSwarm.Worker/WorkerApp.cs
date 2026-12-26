@@ -6,9 +6,7 @@ using AgentSwarm.Worker.Agents.Hc;
 using AgentSwarm.Worker.Agents.Qwen;
 using AgentSwarm.Worker.Execution;
 using AgentSwarm.Worker.Hooks;
-using AgentSwarm.Worker.Updates;
 using AgentSwarm.Worker.Workspaces;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.EventLog;
 using Microsoft.Extensions.Options;
 
@@ -44,15 +42,9 @@ public static class WorkerApp
         builder.Services.AddSingleton<RepositoryHooks>();
         AddAgents(builder, options);
         builder.Services.AddSingleton<WorkerCommandApplier>();
-        if (Launcher.FromEnvironment() is { } launcher)
-        {
-            builder.Services.TryAddSingleton(launcher);
-        }
-
         builder.Services.AddSingleton<WorkerGate>();
         builder.Services.AddHostedService<WorkerMessagingService>();
         builder.Services.AddHostedService<TaskExecutor>();
-        builder.Services.AddHostedService<UpdateService>();
         return builder.Build();
     }
 
