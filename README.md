@@ -271,6 +271,31 @@ if ($LASTEXITCODE -ne 0) { @{ problem = 'Docker does not answer' } | ConvertTo-J
 A check that fails, answers anything else or takes longer than `Worker:ComponentCheckTimeout` (30 seconds) leaves the component not
 ready. The worker checks its agents and components when it starts and every `Worker:ComponentCheckInterval` (5 minutes).
 
+Components are kept in a folder of their own, best a git repository, and published for all workers through the master's NATS:
+
+```powershell
+agentswarm components publish D:\Repositories\my-components   # signs them and replaces all that were published
+agentswarm components list
+```
+
+The first time this makes the key they are signed with, `~\.agentswarm\component-key.pem`: keep it safe, as whoever has it can run
+programs on your workers. Components signed by somebody else are refused until you trust their public key with
+`agentswarm components trust <file>`. Beside the description, `component.json` can name parameters a person sets for each worker:
+
+```json
+{
+  "description": "Qwen Code",
+  "parameters": {
+    "model": { "description": "Name of the model", "setting": "Agents:qwen:Model" },
+    "key": { "description": "Key of the server", "secret": true, "optional": true, "setting": "Agents:qwen:Environment:OPENAI_API_KEY" }
+  },
+  "detect": ["Agents:qwen"]
+}
+```
+
+A parameter may have a `default`; `setting` is where its value goes in the worker's settings, which a `secret` needs. `detect` names
+settings that show that a worker has the component already.
+
 ### Sessions in herdr terminals
 
 Sessions run in terminals of [herdr](https://herdr.dev), in the space "Agent tasks" with a tab per task

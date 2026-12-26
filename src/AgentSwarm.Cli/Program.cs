@@ -1,10 +1,17 @@
 using System.CommandLine;
 using AgentSwarm.Cli;
+using AgentSwarm.Cli.Components;
 
 var masterOption = new Option<Uri>("--master")
 {
     Description = "Address of the master.",
     DefaultValueFactory = _ => new Uri("http://localhost:5080/"),
+    Recursive = true,
+};
+var natsOption = new Option<Uri>("--nats")
+{
+    Description = "Address of the master's NATS server, where components are published.",
+    DefaultValueFactory = _ => new Uri("nats://localhost:4222"),
     Recursive = true,
 };
 var yesOption = new Option<bool>("--yes", "-y") { Description = "Answer yes to questions that need only a yes." };
@@ -49,21 +56,51 @@ start.SetAction((parsed, ct) => RunAsync(parsed, commands => commands.StartAsync
 var stop = new Command("stop", "Have the master close a worker and leave it so. A task it was running goes on when it starts again.") { name };
 stop.SetAction((parsed, ct) => RunAsync(parsed, commands => commands.StopAsync(parsed.GetValue(name)!, ct)));
 
+var folder = new Argument<string>("folder") { Description = "The folder with the components, each a folder with a component.json." };
+var publish = new Command("publish", "Sign the components in a folder and put them in place of all that are published.") { folder, yesOption };
+publish.SetAction((parsed, ct) => RunComponentsAsync(
+    parsed, commands => commands.PublishAsync(parsed.GetValue(folder)!, parsed.GetValue(yesOption), ct)));
+var published = new Command("list", "List the published components with their parameters.");
+published.SetAction((parsed, ct) => RunComponentsAsync(parsed, commands => commands.ListAsync(ct)));
+var keyFile = new Argument<string>("file") { Description = "The public key, as PEM." };
+var trust = new Command("trust", "Trust components somebody else signed: they run programs on your workers.") { keyFile };
+trust.SetAction((parsed, ct) => RunComponentsAsync(parsed, commands =>
+{
+    commands.Trust(parsed.GetValue(keyFile)!);
+    return Task.CompletedTask;
+}));
+
 var root = new RootCommand("Sets up AgentSwarm's workers. Run it as the user whose Herdr shows them.")
 {
     new Command("worker", "Workers and their machines.") { add, list, start, stop, remove },
+    new Command("components", "What workers can be equipped with, such as agents and Docker.") { publish, published, trust },
 };
 root.Options.Add(masterOption);
+root.Options.Add(natsOption);
 return await root.Parse(args).InvokeAsync();
 
 async Task<int> RunAsync(ParseResult parsed, Func<WorkerCommands, Task> run)
 {
     var programs = new SystemPrograms();
     using var master = new MasterClient(parsed.GetValue(masterOption)!);
+    return await GuardAsync(() => run(new WorkerCommands(
+        new SystemTerminal(), programs, master, new Herdr(programs, Herdr.DefaultCommand()), WorkerPackage.Beside(AppContext.BaseDirectory))));
+}
+
+async Task<int> RunComponentsAsync(ParseResult parsed, Func<ComponentCommands, Task> run)
+{
+    await using var store = new NatsComponentStore(parsed.GetValue(natsOption)!);
+    var keys = new ComponentKeys(UserFolder());
+    return await GuardAsync(() => run(new ComponentCommands(new SystemTerminal(), new ComponentLibrary(store, keys), keys, TimeProvider.System)));
+}
+
+static string UserFolder() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agentswarm");
+
+static async Task<int> GuardAsync(Func<Task> run)
+{
     try
     {
-        await run(new WorkerCommands(
-            new SystemTerminal(), programs, master, new Herdr(programs, Herdr.DefaultCommand()), WorkerPackage.Beside(AppContext.BaseDirectory)));
+        await run();
         return 0;
     }
     catch (CliException ex)

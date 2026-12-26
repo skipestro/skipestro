@@ -5,6 +5,10 @@
     <AssemblyName>agentswarm</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\AgentSwarm.Contracts\AgentSwarm.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="NATS.Net" />
     <PackageReference Include="System.CommandLine" />
   </ItemGroup>
   <ItemGroup>

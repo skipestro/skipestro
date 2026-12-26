@@ -7,7 +7,11 @@
     <ProjectReference Include="..\..\src\AgentSwarm.Cli\AgentSwarm.Cli.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Testcontainers" />
     <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\AgentSwarm.Messaging.Tests\NatsServer.cs" Link="Shared\NatsServer.cs" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

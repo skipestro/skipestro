@@ -71,6 +71,18 @@ what is there instead of keeping a record of what was done.
 It refuses a user who is an administrator of the worker's machine: Windows' OpenSSH reads such a user's keys from another
 file, and a worker should not have those rights anyway.
 
+## Published components
+
+What workers can be equipped with is not part of AgentSwarm: whoever provides components puts them into the bucket
+`agentswarm-components` of NATS' object store. That is the whole contract with a provider, so none has to run while a worker is set up;
+`agentswarm components publish` is one, for a folder of components.
+
+- Neither NATS nor a worker's machine keeps an agent from writing there, and components are programs that run on every worker. So the index is signed
+  and names each package by its hash, and the command takes only what is signed with a key the person trusts (`~/.agentswarm/component-keys`).
+  The key is not the one of releases: a provider need not be who builds AgentSwarm.
+- An old index has a valid signature too. Nothing refuses one that was put back, but the list tells when it was published.
+- Packages are not compressed and carry no times, since their hash is what tells a worker's component from a newer one.
+
 ## Configuration
 
 `NodeConfiguration` (in Messaging) adds the JSON file named by `AGENTSWARM_CONFIG` (the installer's settings outside
