@@ -34,7 +34,7 @@ public sealed class WorkerCommandsTests : IDisposable
                 "let the key in",
                 Tunnel,
                 "install -Target agent@laptop -Source -WorkerId laptop-7 -Repositories app,docs -Agents qwen",
-                "start on lap",
+                "start laptop-7",
             ],
             _machine.Steps);
         Assert.Equal("The worker 'laptop-7' is online.", _terminal.Lines[^1]);
@@ -55,7 +55,7 @@ public sealed class WorkerCommandsTests : IDisposable
     {
         _machine.InstallerFailure = "no claude.exe";
         await Assert.ThrowsAsync<CliException>(() => _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app"], Ports: [5555]), Ct));
-        Assert.DoesNotContain("start on lap", _machine.Steps);
+        Assert.DoesNotContain("start laptop-7", _machine.Steps);
         _machine.InstallerFailure = null;
         _machine.Steps.Clear();
 
@@ -63,12 +63,14 @@ public sealed class WorkerCommandsTests : IDisposable
 
         // The key and the tunnel are given again, which changes nothing; the port given before stays.
         Assert.Equal(
-            ["let the key in", Tunnel.Replace("[]", "[5555]", StringComparison.Ordinal), "install -Target agent@laptop -Source -WorkerId laptop-7 -Repositories app", "start on lap"],
+            ["let the key in", Tunnel.Replace("[]", "[5555]", StringComparison.Ordinal), "install -Target agent@laptop -Source -WorkerId laptop-7 -Repositories app", "start laptop-7"],
             _machine.Steps);
 
+        // The worker that runs is only handed to the master.
         _machine.Steps.Clear();
         await _commands.AddAsync(new AddWorker("agent@laptop"), Ct);
-        Assert.Equal(2, _machine.Steps.Count);
+        Assert.Equal(3, _machine.Steps.Count);
+        Assert.Equal("start laptop-7", _machine.Steps[^1]);
         Assert.Contains(_terminal.Lines, l => l.Contains("ssh-ed25519 AAAAworker", StringComparison.Ordinal));
     }
 
@@ -109,12 +111,25 @@ public sealed class WorkerCommandsTests : IDisposable
     [Fact]
     public async Task Running_worker_of_another_version_is_not_touched()
     {
-        (_machine.InHerdr, _machine.Installed, _machine.Running, _machine.Version) = (true, true, true, "1.1.0+old");
+        (_machine.InHerdr, _machine.Installed, _machine.Running, _machine.Version, _machine.Controlled) = (true, true, true, "1.1.0+old", false);
 
         await _commands.AddAsync(new AddWorker("agent@laptop"), Ct);
 
         Assert.Equal(["let the key in", Tunnel], _machine.Steps);
-        Assert.Contains(_terminal.Lines, l => l.Contains("upgrade it to 1.2.0", StringComparison.Ordinal));
+        Assert.Contains(_terminal.Lines, l => l.Contains("Ctrl+C", StringComparison.Ordinal) && l.Contains("upgrade it to 1.2.0", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Worker_is_stopped_and_started_through_the_master()
+    {
+        (_machine.Installed, _machine.Running) = (true, true);
+
+        await _commands.StopAsync("laptop-7", Ct);
+        Assert.False(_machine.Running);
+
+        await _commands.StartAsync("laptop-7", Ct);
+        Assert.Equal(["stop laptop-7", "start laptop-7"], _machine.Steps);
+        Assert.Equal("The worker 'laptop-7' is online.", _terminal.Lines[^1]);
     }
 
     [Fact]
@@ -124,10 +139,10 @@ public sealed class WorkerCommandsTests : IDisposable
         (_machine.InHerdr, _machine.Installed) = (true, true);
 
         await _commands.AddAsync(new AddWorker("agent@laptop"), Ct);
-        Assert.DoesNotContain("start on lap", _machine.Steps);
+        Assert.DoesNotContain("start laptop-7", _machine.Steps);
 
         await _commands.AddAsync(new AddWorker("agent@laptop", Yes: true), Ct);
-        Assert.Contains("start on lap", _machine.Steps);
+        Assert.Contains("start laptop-7", _machine.Steps);
     }
 
     [Fact]

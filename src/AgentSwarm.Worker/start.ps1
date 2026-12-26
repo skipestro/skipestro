@@ -56,6 +56,8 @@ function Complete-Trial {
     # This script as the new version has it, for the next start: it is read whole before it runs.
     $script = Join-Path $versions $now 'start.ps1'
     if (Test-Path $script) { Copy-Item $script $PSCommandPath -Force }
+    $script = Join-Path $versions $now 'control.ps1'
+    if (Test-Path $script) { Copy-Item $script $root -Force }
     # The trial's own file goes last, so that a cut in between is made up for on the next start.
     Remove-IfThere @($nextFile, $failedFile, $backup, $trialFile, $acceptedFile)
     # The last one stays, for a person to go back to by hand.

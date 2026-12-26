@@ -5,7 +5,9 @@ title: The Worker
 ## Accepting and running tasks
 
 `WorkerCommandApplier` stores an assigned task in `local_tasks` (`Pending`). `TaskExecutor` runs pending tasks one
-at a time, oldest first. Tasks left `Running` by a shutdown are reset to `Pending` at start. No failure of an
+at a time, oldest first. Tasks left `Running` by a shutdown or a crash are reset to `Pending` at start and go on in their
+working copy as it is; a session that had started is resumed and told of the interruption, not given its task anew, which
+would have it start over. After a crash the session's terminal lives on unwatched until then. No failure of an
 executor round stops the worker.
 
 Before every task the worker adds the machine's and user's PATH, re-read from the registry, to its own

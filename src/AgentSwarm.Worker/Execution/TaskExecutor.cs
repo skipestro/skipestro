@@ -47,6 +47,11 @@ public sealed class TaskExecutor(
     // The runs in progress, by task, each with the source that stops it when the master asks to.
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _stops = new(StringComparer.Ordinal);
 
+    /// <summary>Told to a session that is taken up again after its worker ended in the middle of its work.</summary>
+    internal const string InterruptedMessage =
+        "Your work was interrupted: the worker that runs you was restarted. The working copy is as you left it, uncommitted changes "
+        + "included. Check its state, for example with `git status` and `git log`, and go on from where you were; do not start over.";
+
     /// <summary>Longest agent text forwarded in one progress event.</summary>
     public const int MaxSummaryLength = 2000;
 
@@ -464,12 +469,27 @@ public sealed class TaskExecutor(
         }
     }
 
-    private async Task ResumeInterruptedAsync(CancellationToken cancellationToken)
+    /// <summary>Takes up what the last shutdown, or crash, cut short. Exposed for tests.</summary>
+    internal async Task ResumeInterruptedAsync(CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         var count = await connection.ExecuteAsync(
-            "UPDATE local_tasks SET status = @pending WHERE status = @running",
-            new { pending = LocalTaskStatus.Pending, running = LocalTaskStatus.Running });
+            """
+            UPDATE local_tasks
+            SET status = @pending,
+                next_message = CASE
+                    WHEN session_id IS NULL OR next_message LIKE @interrupted || '%' THEN next_message
+                    WHEN next_message IS NULL THEN @interrupted
+                    ELSE @interrupted || @lastAsked || next_message END
+            WHERE status = @running
+            """,
+            new
+            {
+                pending = LocalTaskStatus.Pending,
+                running = LocalTaskStatus.Running,
+                interrupted = InterruptedMessage,
+                lastAsked = "\n\nThis is what you were last asked:\n\n",
+            });
         if (count > 0)
         {
             logger.LogInformation("Re-running {Count} task(s) interrupted by the last shutdown.", count);

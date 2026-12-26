@@ -26,6 +26,9 @@ public sealed class MasterOptions
     /// </summary>
     public TimeSpan WorkerLostAfter { get; set; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>How the master keeps the workers running that it was told to run.</summary>
+    public SupervisorOptions Supervisor { get; set; } = new();
+
     /// <summary>How often the scheduler looks for queued tasks.</summary>
     public TimeSpan SchedulerInterval { get; set; } = TimeSpan.FromSeconds(1);
 
@@ -120,6 +123,31 @@ public sealed class TunnelOptions
         var own = Path.Combine(Environment.SystemDirectory, "OpenSSH", $"{name}.exe");
         return OperatingSystem.IsWindows() && File.Exists(own) ? own : name;
     }
+}
+
+/// <summary>When a worker that went offline is started again.</summary>
+public sealed class SupervisorOptions
+{
+    /// <summary>How often the workers are looked at.</summary>
+    public TimeSpan CheckInterval { get; set; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>How long a command to a worker's machine may take.</summary>
+    public TimeSpan CommandTimeout { get; set; } = TimeSpan.FromSeconds(75);
+
+    /// <summary>
+    /// How long a worker has to register after a start, waiting for Docker included; doubled with every start after
+    /// which it did not stay.
+    /// </summary>
+    public TimeSpan StartDelay { get; set; } = TimeSpan.FromSeconds(90);
+
+    /// <summary>How long after a start a worker still online counts as staying.</summary>
+    public TimeSpan StableAfter { get; set; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>After how many starts in a row without staying a worker is left to a person.</summary>
+    public int MaxStarts { get; set; } = 5;
+
+    /// <summary>How long after a machine did not take the command the next is tried.</summary>
+    public TimeSpan RetryDelay { get; set; } = TimeSpan.FromMinutes(1);
 }
 
 /// <summary>The master's MCP server.</summary>

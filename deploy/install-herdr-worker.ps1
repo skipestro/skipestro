@@ -5,8 +5,9 @@
     administrator rights, on this machine or on another one over SSH.
 
 .DESCRIPTION
-    The worker is no service: it belongs to the user whose herdr shows its terminals, and is started and closed by
-    hand, best in a herdr terminal of its own (README.md, "Installing a worker on Windows"). The user needs Git for Windows, PowerShell 7,
+    The worker is no service: it belongs to the user whose herdr shows its terminals. The master starts and closes it over
+    SSH once `agentswarm worker add` has set that up; else a person does, best in a herdr terminal of its own
+    (README.md, "Installing a worker on Windows"). The user needs Git for Windows, PowerShell 7,
     herdr-core (hc) and the agents the worker is to run: Claude Code as claude.exe, Qwen Code installed with npm.
 
     With -Target it copies the build and itself to that machine and runs there as the user of the SSH connection,
@@ -28,6 +29,7 @@
       versions\          the worker, a folder per version; it fetches newer ones from the master by itself
       current            the version in use
       start.ps1          starts it and changes its version; Ctrl+C closes it
+      control.ps1        what the master may do with it over SSH
       appsettings.json   its settings: the repositories it serves, its agents with their credentials
       ssh\               its SSH key, whose public half goes to the forge account it pushes as
       data\              its database, and the agents' configuration for its sessions
@@ -165,13 +167,14 @@ $app = Join-Path $root 'app'
 # start.ps1 and the worker talk through these.
 $updateFiles = 'trial', 'next', 'accepted', 'failed.json', 'backup'
 $start = Join-Path $root 'start.ps1'
+$control = Join-Path $root 'control.ps1'
 $settings = Join-Path $root 'appsettings.json'
 $sshKey = Join-Path $root 'ssh' 'id_ed25519'
 
 $running = Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($program)) -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -and $_.Path.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) }
 if ($running) {
-    throw 'The worker is running: close it first with Ctrl+C in its terminal.'
+    throw 'The worker is running: close it first, with `agentswarm worker stop` or with Ctrl+C in its terminal.'
 }
 
 function Remove-Paths([string[]]$Paths) {
@@ -179,7 +182,7 @@ function Remove-Paths([string[]]$Paths) {
 }
 
 if ($Uninstall) {
-    $programs = @($app, $versions, $current, $start, $settings) + @($updateFiles | ForEach-Object { Join-Path $root $_ })
+    $programs = @($app, $versions, $current, $start, $control, $settings) + @($updateFiles | ForEach-Object { Join-Path $root $_ })
     Remove-Paths ($RemoveData ? @($root) : $programs)
     Write-Host ($RemoveData ? 'The worker is removed, with its settings, SSH key and data.' : "The worker is removed with its settings; its SSH key and data stay in $root.")
     return
@@ -298,6 +301,7 @@ if ($LASTEXITCODE -ge 8) {
 
 $global:LASTEXITCODE = 0
 Copy-Item (Join-Path $folder 'start.ps1') $start -Force
+Copy-Item (Join-Path $folder 'control.ps1') $control -Force
 # What is left of a trial would be taken up again and undo this.
 Remove-Paths @($updateFiles | ForEach-Object { Join-Path $root $_ })
 Set-Content -Path $current -Value $version

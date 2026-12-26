@@ -15,7 +15,7 @@ var repositories = new Option<string[]>("--repository", "-r") { Description = "A
 var agents = new Option<string[]>("--agent") { Description = "An agent to set up on it: claude or qwen; may be repeated." };
 var ports = new Option<int[]>("--port") { Description = "A further port of this machine's localhost its machine is to reach; may be repeated." };
 var docker = new Option<bool>("--docker") { Description = "Set up Docker for its sessions, in WSL." };
-var add = new Command("add", "Set up a worker on another machine: Herdr, the master's tunnel and the worker itself. Safe to run again.")
+var add = new Command("add", "Set up a worker on a machine: Herdr, the master's way there and the worker itself. Safe to run again.")
 {
     target, id, repositories, agents, ports, docker, yesOption,
 };
@@ -44,9 +44,14 @@ var remove = new Command("remove", "Close the tunnel to a worker's machine and t
 remove.SetAction((parsed, ct) => RunAsync(
     parsed, commands => commands.RemoveAsync(parsed.GetValue(name)!, parsed.GetValue(yesOption), parsed.GetValue(force), ct)));
 
+var start = new Command("start", "Have the master start a worker, and start it again whenever it goes down.") { name };
+start.SetAction((parsed, ct) => RunAsync(parsed, commands => commands.StartAsync(parsed.GetValue(name)!, ct)));
+var stop = new Command("stop", "Have the master close a worker and leave it so. A task it was running goes on when it starts again.") { name };
+stop.SetAction((parsed, ct) => RunAsync(parsed, commands => commands.StopAsync(parsed.GetValue(name)!, ct)));
+
 var root = new RootCommand("Sets up AgentSwarm's workers. Run it as the user whose Herdr shows them.")
 {
-    new Command("worker", "Workers on other machines.") { add, list, remove },
+    new Command("worker", "Workers and their machines.") { add, list, start, stop, remove },
 };
 root.Options.Add(masterOption);
 return await root.Parse(args).InvokeAsync();

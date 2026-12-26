@@ -40,10 +40,26 @@ The master keeps these connections itself (`Tunnels/`), one `ssh` per tunnel.
   of them: a worker tells which repositories it serves only once it is connected. `ports` of a tunnel adds others.
 - A tunnel is named after its worker's id, by which the dashboard puts the two together.
 - The service's account sees no user's SSH files, so the master has a key of its own, in `tunnels` beside its database,
-  made when first needed. The worker's machine lets it in for port forwarding alone (`RemoteScripts.KeyOptions`).
+  made when first needed. The worker's machine lets it in for port forwarding and for one script, `control.ps1`, which is
+  run whatever command comes and only starts and stops the worker (`RemoteScripts.KeyOptions`).
 - Nobody is there to be asked about an unknown machine, so a tunnel comes with the machine's host keys and accepts no
   other.
 - `ssh` tells that the ports are forwarded only with `-v`, so the state is read from its debug lines.
+- A worker on the master's own machine is reached at `localhost` and gets no connection: the ports would be taken.
+
+## Starting and stopping workers
+
+The master starts the workers it is told to run (`tunnels.runs`) and starts them again when they go offline
+(`WorkerSupervisor`). Nothing on their machines does: a worker without the master has neither NATS nor the forge.
+
+- It does so with `hc run` over SSH, as the worker's user. That starts herdr-core too if need be, without anyone signed in
+  to Windows, and the terminal outlives the connection.
+- Offline may only mean cut off, so the machine is asked first: `start` does nothing where the worker or its terminal
+  (`agentswarm-worker`) is there.
+- A worker counts as staying only some time after its start (`Supervisor:StableAfter`): one that dies of the task it takes
+  up again comes online each time. The count is kept in memory, so a restart of the master gives another round.
+- A machine that cannot be reached is tried forever and counts as no start.
+- A tunnel is saved before its worker is installed, so `runs` is off until the first start.
 
 ## The `agentswarm` command
 

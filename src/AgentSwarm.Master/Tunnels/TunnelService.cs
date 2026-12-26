@@ -10,7 +10,8 @@ public sealed class TunnelService(
     TunnelConnection connection,
     IOptions<MasterOptions> options,
     TimeProvider timeProvider,
-    ILogger<TunnelService> logger) : BackgroundService
+    ILogger<TunnelService> logger,
+    WorkerSupervisor? supervisor = null) : BackgroundService
 {
     private readonly ConcurrentDictionary<string, Run> _runs = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _changed = new(0);
@@ -90,7 +91,13 @@ public sealed class TunnelService(
 
     private async Task KeepAsync(Tunnel tunnel, Run run, CancellationToken cancellationToken)
     {
-        var ports = TunnelPorts.For(options.Value, tunnel.Ports);
+        if (tunnel.IsLocal)
+        {
+            run.Status = new Status(TunnelState.Connected, timeProvider.GetUtcNow(), null);
+            return;
+        }
+
+        var ports = PortsOf(tunnel);
         while (!cancellationToken.IsCancellationRequested)
         {
             string error;
@@ -147,10 +154,14 @@ public sealed class TunnelService(
         var status = _runs.TryGetValue(tunnel.Name, out var run) && run.Fingerprint == Fingerprint(tunnel)
             ? run.Status
             : new Status(TunnelState.Connecting, timeProvider.GetUtcNow(), null);
-        return new TunnelView(tunnel.Name, tunnel.Target, TunnelPorts.For(options.Value, tunnel.Ports), tunnel.Ports, status.State, status.Since, status.Error);
+        return new TunnelView(
+            tunnel.Name, tunnel.Target, PortsOf(tunnel), tunnel.Ports, status.State, status.Since, status.Error, tunnel.Runs, supervisor?.ProblemOf(tunnel.Name));
     }
 
-    private static string Fingerprint(Tunnel tunnel) => JsonSerializer.Serialize(tunnel);
+    private IReadOnlyList<int> PortsOf(Tunnel tunnel) => tunnel.IsLocal ? [] : TunnelPorts.For(options.Value, tunnel.Ports);
+
+    // Whether the worker is to run changes nothing about the connection.
+    private static string Fingerprint(Tunnel tunnel) => JsonSerializer.Serialize(tunnel with { Runs = false });
 
     private sealed record Status(TunnelState State, DateTimeOffset Since, string? Error);
 

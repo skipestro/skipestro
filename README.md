@@ -371,23 +371,32 @@ From then on `publish.ps1` signs what it builds.
 ## Installing a worker on Windows
 
 A worker that runs its sessions in herdr terminals belongs to the user whose herdr shows them. It installs without
-administrator rights, on this machine or over SSH on another one, and is started and closed by hand. On the worker's
+administrator rights, on this machine or over SSH on another one. On the worker's
 machine that user needs Git for Windows, PowerShell 7, herdr-core and the agents to run: Claude Code as `claude.exe` (its
-own installer, not npm's), Qwen Code from npm with Node.js 22 or later; [Preparing a machine](#preparing-a-machine) installs the first two. For another Windows machine, reachable
+own installer, not npm's), Qwen Code from npm with Node.js 22 or later; [Preparing a machine](#preparing-a-machine) installs the first two. For a Windows machine reachable
 by SSH with a key, `agentswarm worker add` does all of it; the master's installer puts the command on the PATH:
 
 ```powershell
 agentswarm worker add agent@laptop --repository test-repo   # as the user whose Herdr shows the worker, no administrator
 agentswarm worker list                                      # the workers, and the master's tunnels to their machines
+agentswarm worker stop <id>                                 # closes it until `agentswarm worker start <id>`
 agentswarm worker remove <id>                               # closes the tunnel; the worker stays installed there
 ```
 
-It adds the machine to Herdr, lets the master's key in there for port forwarding alone, has the master open its tunnel to
-NATS and the forge (`--port` adds ports), installs the worker and offers to start it. Every step is skipped where it is
-done already, so run it again after a failure, or, with the worker closed, to change its settings. The worker's user must not be an
-administrator there.
+It adds the machine to Herdr, lets the master's key in there for port forwarding and for starting and stopping the worker,
+has the master open its tunnel to NATS and the forge (`--port` adds ports), installs the worker and has the master start it.
+Every step is skipped where it is done already, so run it again after a failure, or, with the worker stopped, to change its
+settings. The worker's user must not be an administrator there.
 
-On this machine, or to set further options, run the worker's installer itself:
+From then on the master keeps the worker running, in a terminal of that user's Herdr: it starts it again after a crash or a
+restart of its machine, though not after `worker stop` or Stop on its card. Closed with `Ctrl+C` it comes back as well. One
+that does not stay up after five starts is left alone, and its card says so. A task the worker was running goes on when it
+starts again.
+
+A worker on the master's own machine is set up the same way, for a user of its own and with OpenSSH's server running here:
+`agentswarm worker add agent@localhost`. It gets no tunnel, as it reaches everything without one.
+
+To do without the master's hand on it, or to set further options, run the worker's installer itself:
 
 ```powershell
 pwsh deploy/publish.ps1                                                   # if not built yet
@@ -409,13 +418,11 @@ it `docker run` and `docker exec` show no output from Windows. In paths to mount
 listens on `127.0.0.1:2375` and asks for no password: any program on that machine can use it, and with it the files of
 the worker's user. Do not combine it with Docker Desktop exposing the same port.
 
-Start the worker in a terminal of its machine, best in Herdr; `Ctrl+C` closes it:
+A worker the master does not start is started in a terminal of its machine, best in Herdr; `Ctrl+C` closes it:
 
 ```powershell
 pwsh -NoProfile -File "$env:LOCALAPPDATA\AgentSwarm\Worker\start.ps1"
 ```
-
-A task the worker was running when it closed goes on when it starts again.
 
 After an upgrade of the master a running worker finishes its task, fetches the new version and restarts as that; one that
 was off does so when it starts. If the master has not taken the new version in after three minutes, the last one comes back,
@@ -423,7 +430,7 @@ and the worker's card on the dashboard says why and offers another try. While a 
 for it: the task then goes on after the restart. This takes a [signed release](#signed-releases) and a worker installed since
 there are any.
 
-Running the installer again, with the worker closed, upgrades it by hand and keeps the settings. `-Uninstall` removes the program and the settings, so that the next install
+Running the installer again, with the worker stopped, upgrades it by hand and keeps the settings. `-Uninstall` removes the program and the settings, so that the next install
 asks for a token again and needs `-Repositories`; the SSH key and the data go only with `-Uninstall -RemoveData`,
 and Ubuntu with its Docker stays.
 

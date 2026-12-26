@@ -10,6 +10,10 @@ namespace AgentSwarm.Messaging.Nats;
 /// Reads envelopes from a durable JetStream consumer, hands each to an <see cref="InboxProcessor"/>
 /// and acknowledges it only after the handler's transaction has committed.
 /// </summary>
+/// <remarks>
+/// With <c>ownProtocolOnly</c> it returns at the first envelope of another protocol version and leaves it, and what comes after
+/// it, in the stream for a version that understands them.
+/// </remarks>
 public static class EnvelopeConsumer
 {
     private static readonly TimeSpan OutOfOrderDelay = TimeSpan.FromSeconds(1);
@@ -20,7 +24,8 @@ public static class EnvelopeConsumer
         InboxProcessor processor,
         EnvelopeHandler handler,
         ILogger logger,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool ownProtocolOnly = false)
     {
         ArgumentNullException.ThrowIfNull(consumer);
         ArgumentNullException.ThrowIfNull(processor);
@@ -40,6 +45,13 @@ public static class EnvelopeConsumer
                 logger.LogError(ex, "Dropping a message on {Subject} that is not a valid envelope.", message.Subject);
                 await message.AckTerminateAsync(cancellationToken: cancellationToken);
                 continue;
+            }
+
+            if (ownProtocolOnly && envelope.ProtocolVersion != Protocol.Version)
+            {
+                logger.LogWarning(
+                    "Left a {Type} in the stream: it speaks protocol version {Version}, not {Own}.", envelope.Type, envelope.ProtocolVersion, Protocol.Version);
+                return;
             }
 
             try

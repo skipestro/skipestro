@@ -80,6 +80,8 @@ public sealed class TunnelTests : IAsyncLifetime
     [InlineData("agent@laptop:99999", HostKey, 5555, "target")]
     [InlineData("agent@laptop", HostKey + "\nother ssh-ed25519 AAAA", 5555, "hostKeys")]
     [InlineData("agent@laptop", HostKey, 0, "ports")]
+    [InlineData("agent@localhost", HostKey, 5555, "ports")]
+    [InlineData("agent@127.0.0.1", HostKey, 5555, "ports")]
     public void Request_is_checked(string target, string hostKey, int port, string? wrong) =>
         Assert.Equal(wrong is null ? [] : [wrong], new TunnelRequest(target, [hostKey], [port]).Validate("w1").Keys);
 
@@ -101,6 +103,17 @@ public sealed class TunnelTests : IAsyncLifetime
         Assert.Contains("-R 127.0.0.1:4222:127.0.0.1:4222 -R 127.0.0.1:5555:127.0.0.1:5555 -l agent -p 2200 up", connection, StringComparison.Ordinal);
         Assert.Contains($"-i {_key.PrivateKeyPath}", connection, StringComparison.Ordinal);
         Assert.EndsWith(HostKey, Assert.Single(await File.ReadAllLinesAsync(Path.Combine(_key.Folder, "w1.known_hosts"), Ct)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Master_s_own_machine_needs_no_connection()
+    {
+        await _service.StartAsync(Ct);
+
+        await _service.SaveAsync(new Tunnel("w1", "agent@localhost", [HostKey], []), Ct);
+
+        Assert.Empty((await WaitForAsync("w1", t => t.State == TunnelState.Connected)).Ports);
+        Assert.Empty(await ConnectionsAsync());
     }
 
     [Fact]

@@ -16,6 +16,8 @@
   <ItemGroup>
     <!-- Starts an installed worker; the installer puts it beside the versions. -->
     <None Include="start.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- What the master runs there over SSH. -->
+    <None Include="control.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <!-- The licenses of the packages a build ships with travel with it. -->

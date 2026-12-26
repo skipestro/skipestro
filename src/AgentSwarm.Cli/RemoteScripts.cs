@@ -9,10 +9,13 @@ internal static class RemoteScripts
     public const string DefaultAuthorizedKeys = "(Join-Path $HOME '.ssh' 'authorized_keys')";
 
     /// <summary>
-    /// What the master's key may do there: have ports of localhost forwarded, and nothing else. A connection from there
-    /// (<c>ssh -L</c>) needs a port to be allowed to, so it is one nobody listens on.
+    /// What the master's key may do there: have ports of localhost forwarded, and run the script that starts and stops the
+    /// worker, whatever command it asks for. A connection from there (<c>ssh -L</c>) needs a port to be allowed to, so it
+    /// is one nobody listens on. The path is from the home folder, where sshd starts, so it needs no quotes.
     /// </summary>
-    public const string KeyOptions = "restrict,port-forwarding,permitlisten=\"127.0.0.1:*\",permitopen=\"127.0.0.1:1\",command=\"exit 1\"";
+    public const string KeyOptions =
+        "restrict,port-forwarding,permitlisten=\"127.0.0.1:*\",permitopen=\"127.0.0.1:1\","
+        + "command=\"pwsh -NoProfile -NonInteractive -File AppData/Local/AgentSwarm/Worker/control.ps1\"";
 
     /// <summary>Writes a <see cref="RemoteMachine"/> as JSON.</summary>
     public const string Inspect =
@@ -35,12 +38,12 @@ internal static class RemoteScripts
             WorkerVersion = $installed ? (Get-Item $program).VersionInfo.ProductVersion : $null
             WorkerRunning = [bool](Get-Process AgentSwarm.Worker -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) })
             UpdatesItself = $updates
+            Controlled = Test-Path (Join-Path $root 'control.ps1')
             WorkerKey = (Test-Path $key) ? (Get-Content $key -Raw).Trim() : $null
-            StartScript = Join-Path $root 'start.ps1'
         } | ConvertTo-Json -Compress
         """;
 
-    /// <summary>Lets the key in for tunnels alone, in place of any line that lets it in already.</summary>
+    /// <summary>Lets the key in for no more than <see cref="KeyOptions"/>, in place of any line that lets it in already.</summary>
     public static string AddKey(string publicKey, string authorizedKeys = DefaultAuthorizedKeys) =>
         $$"""
         $path = {{authorizedKeys}}
@@ -84,5 +87,5 @@ internal sealed record RemoteMachine(
     string? WorkerVersion,
     bool WorkerRunning,
     string? WorkerKey,
-    string StartScript,
-    bool UpdatesItself = false);
+    bool UpdatesItself = false,
+    bool Controlled = false);

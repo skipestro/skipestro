@@ -37,17 +37,4 @@ internal sealed class Herdr(IPrograms programs, string command)
             throw new CliException($"Herdr could not add {target}.");
         }
     }
-
-    /// <summary>Starts the worker in a terminal of its machine's Herdr, where it is closed with Ctrl+C.</summary>
-    public async Task StartWorkerAsync(HerdrMachine machine, string startScript, CancellationToken cancellationToken)
-    {
-        var result = await programs.RunAsync(
-            command,
-            ["run", "--bg", "--no-parent", "--on", machine.Name, "--name", "agentswarm-worker", "--", "pwsh", "-NoProfile", "-File", startScript],
-            cancellationToken);
-        if (result.ExitCode != 0)
-        {
-            throw new CliException($"Herdr could not start the worker: {Ssh.Told(result)}");
-        }
-    }
 }

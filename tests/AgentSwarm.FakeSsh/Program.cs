@@ -1,5 +1,6 @@
 // Stands in for ssh and ssh-keygen. What a connection does depends on the host: "up" stays connected, "drop" is lost
 // right after it is up, any other cannot be reached. Every connection adds its arguments to <key's folder>/ssh.log.
+// A command (no -N) is written to commands.log there and answered with what answer.json there holds, if anything.
 if (args.Contains("-t"))
 {
     var path = args[Array.IndexOf(args, "-f") + 1];
@@ -9,6 +10,26 @@ if (args.Contains("-t"))
 }
 
 var key = args[Array.IndexOf(args, "-i") + 1];
+if (!args.Contains("-N"))
+{
+    var folder = Path.GetDirectoryName(key)!;
+    File.AppendAllText(Path.Combine(folder, "commands.log"), $"{args[^2]} {args[^1]}\n");
+    if (args[^2] != "up")
+    {
+        Console.Error.WriteLine($"ssh: connect to host {args[^2]} port 22: Connection timed out");
+        return 255;
+    }
+
+    var answer = Path.Combine(folder, "answer.json");
+    if (!File.Exists(answer))
+    {
+        return 1;
+    }
+
+    Console.WriteLine(File.ReadAllText(answer));
+    return 0;
+}
+
 File.AppendAllText(Path.Combine(Path.GetDirectoryName(key)!, "ssh.log"), $"{Environment.ProcessId} {string.Join(' ', args)}\n");
 Console.Error.WriteLine("OpenSSH_for_Windows_8.1p1, LibreSSL 3.0.2");
 

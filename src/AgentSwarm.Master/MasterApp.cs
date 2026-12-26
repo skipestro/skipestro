@@ -99,6 +99,8 @@ public static class MasterApp
         builder.Services.AddSingleton<TunnelStore>();
         builder.Services.AddSingleton<TunnelKey>();
         builder.Services.AddSingleton<TunnelConnection>();
+        builder.Services.AddSingleton<WorkerSupervisor>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<WorkerSupervisor>());
         builder.Services.AddSingleton<TunnelService>();
         builder.Services.AddHostedService(services => services.GetRequiredService<TunnelService>());
         builder.Services.TryAddSingleton<WorkerRelease>();
@@ -146,12 +148,25 @@ public static class MasterApp
         workers.MapDelete("/{id}", async (string id, WorkerRegistry registry, CancellationToken ct) =>
             await registry.RemoveAsync(id, ct) ? Results.NoContent() : Results.NotFound());
 
+        // Starts a worker on its machine and keeps it running, or closes it and leaves it so. These need its tunnel's entry.
+        workers.MapPost("/{id}/start", async (string id, WorkerSupervisor supervisor, CancellationToken ct) =>
+            Answer(await supervisor.StartWorkerAsync(id, ct)));
+        workers.MapPost("/{id}/stop", async (string id, WorkerSupervisor supervisor, CancellationToken ct) =>
+            Answer(await supervisor.StopWorkerAsync(id, ct)));
+
         // Changes an outdated worker's version at once, whatever it is doing, or tries again after a failure.
         workers.MapPost("/{id}/update", async (string id, WorkerUpdates updates, CancellationToken ct) =>
             await updates.ForceAsync(id, ct)
                 ? Results.Accepted()
                 : Results.Conflict(new { error = "The worker has no other version to change to, or cannot do so by itself." }));
     }
+
+    private static IResult Answer(ControlResult result) => result switch
+    {
+        { Known: false } => Results.NotFound(new { error = "The master knows no machine of a worker by that name." }),
+        { Error: { } error } => Results.Json(new { error }, statusCode: StatusCodes.Status502BadGateway),
+        _ => Results.NoContent(),
+    };
 
     private static void MapTunnelApi(WebApplication app)
     {

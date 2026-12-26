@@ -57,13 +57,28 @@ public sealed class WorkerMessagingService(
             var consumer = await StreamTopology.EnsureWorkerConsumerAsync(jetStream, settings.Id, logger, stoppingToken);
             logger.LogInformation("Worker {WorkerId} is waiting for tasks.", settings.Id);
             await Task.WhenAll(
-                EnvelopeConsumer.RunAsync(consumer, inboxProcessor, commandApplier.HandleAsync, logger, stoppingToken),
+                ConsumeCommandsAsync(consumer, settings, agents, stoppingToken),
                 SendHeartbeatsAsync(settings, stoppingToken),
                 RegisterOnReconnectAsync(settings, agents, reconnected.Reader, stoppingToken));
         }
         finally
         {
             nats.ConnectionOpened -= OnOpened;
+        }
+    }
+
+    /// <summary>
+    /// Applies the master's commands. One of another protocol version means that the master changed its version while the
+    /// connection held: the worker registers anew, which goes on until the master takes it, and only then reads on.
+    /// </summary>
+    private async Task ConsumeCommandsAsync(INatsJSConsumer consumer, WorkerOptions settings, IReadOnlyList<WorkerAgent> agents, CancellationToken stoppingToken)
+    {
+        while (true)
+        {
+            await EnvelopeConsumer.RunAsync(consumer, inboxProcessor, commandApplier.HandleAsync, logger, stoppingToken, ownProtocolOnly: true);
+            stoppingToken.ThrowIfCancellationRequested();
+            await RegisterAsync(settings, agents, stoppingToken);
+            await Task.Delay(RefusedRetryDelay, timeProvider, stoppingToken);
         }
     }
 

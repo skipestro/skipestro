@@ -323,5 +323,12 @@ internal static class MasterSchema
                 error     TEXT
             );
             """),
+        new(
+            35,
+            "the master runs the workers",
+            """
+            -- 1 if the master is to keep the worker of that machine running.
+            ALTER TABLE tunnels ADD COLUMN runs INTEGER NOT NULL DEFAULT 0;
+            """),
     ];
 }

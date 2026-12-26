@@ -11,17 +11,18 @@ public sealed class TunnelStore(SqliteDatabase database)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<TunnelRow>(
-            "SELECT name AS Name, target AS Target, host_keys AS HostKeys, ports AS Ports FROM tunnels ORDER BY name");
+            "SELECT name AS Name, target AS Target, host_keys AS HostKeys, ports AS Ports, runs AS Runs FROM tunnels ORDER BY name");
         return rows
             .Select(r => new Tunnel(
                 r.Name,
                 r.Target,
                 JsonSerializer.Deserialize<List<string>>(r.HostKeys) ?? [],
-                JsonSerializer.Deserialize<List<int>>(r.Ports) ?? []))
+                JsonSerializer.Deserialize<List<int>>(r.Ports) ?? [],
+                r.Runs != 0))
             .ToList();
     }
 
-    /// <summary>Adds a tunnel, or replaces the one of that name.</summary>
+    /// <summary>Adds a tunnel, or replaces the one of that name; whether its worker is to run stays as it was, at first not.</summary>
     public async Task SaveAsync(Tunnel tunnel, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(tunnel);
@@ -40,6 +41,13 @@ public sealed class TunnelStore(SqliteDatabase database)
             });
     }
 
+    /// <summary>Says whether the master is to keep the worker there running; returns false if there is no such tunnel.</summary>
+    public async Task<bool> SetRunsAsync(string name, bool runs, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        return await connection.ExecuteAsync("UPDATE tunnels SET runs = @runs WHERE name = @name", new { name, runs = runs ? 1 : 0 }) > 0;
+    }
+
     /// <summary>Returns false if there is no such tunnel.</summary>
     public async Task<bool> RemoveAsync(string name, CancellationToken cancellationToken)
     {
@@ -53,5 +61,6 @@ public sealed class TunnelStore(SqliteDatabase database)
         public string Target { get; init; } = "";
         public string HostKeys { get; init; } = "[]";
         public string Ports { get; init; } = "[]";
+        public long Runs { get; init; }
     }
 }

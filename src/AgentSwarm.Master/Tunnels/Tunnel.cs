@@ -8,8 +8,13 @@ namespace AgentSwarm.Master.Tunnels;
 /// same ports here. <paramref name="Name"/> is the worker's id, <paramref name="Target"/> is <c>user@host</c> or
 /// <c>user@host:port</c>, <paramref name="HostKeys"/> are the machine's public host keys (<c>type base64</c>), the only
 /// ones accepted, and <paramref name="Ports"/> those to forward besides the ones the master's settings call for.
+/// <paramref name="Runs"/> says that the master is to keep the worker there running.
 /// </summary>
-public sealed record Tunnel(string Name, string Target, IReadOnlyList<string> HostKeys, IReadOnlyList<int> Ports);
+public sealed record Tunnel(string Name, string Target, IReadOnlyList<string> HostKeys, IReadOnlyList<int> Ports, bool Runs = false)
+{
+    /// <summary>The master's own machine, where the worker reaches everything without a tunnel.</summary>
+    internal bool IsLocal => SshTarget.Parse(Target)?.IsLocal == true;
+}
 
 /// <summary>Request body of PUT /tunnels/{name}; see <see cref="Tunnel"/>.</summary>
 public sealed record TunnelRequest(string? Target, IReadOnlyList<string>? HostKeys, IReadOnlyList<int>? Ports = null)
@@ -41,6 +46,10 @@ public sealed record TunnelRequest(string? Target, IReadOnlyList<string>? HostKe
         {
             errors["ports"] = ["A port is a number from 1 to 65535."];
         }
+        else if (Ports is { Count: > 0 } && Target is not null && SshTarget.Parse(Target)?.IsLocal == true)
+        {
+            errors["ports"] = ["The worker's machine is the master's own, which has these ports already."];
+        }
 
         return errors;
     }
@@ -65,6 +74,8 @@ internal sealed partial record SshTarget(string User, string Host, int Port)
 
         return new SshTarget(match.Groups["user"].Value, match.Groups["host"].Value, port);
     }
+
+    public bool IsLocal => Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || (System.Net.IPAddress.TryParse(Host, out var address) && System.Net.IPAddress.IsLoopback(address));
 
     public static bool IsHostKey(string key) => HostKeyPattern().IsMatch(key);
 
@@ -91,6 +102,15 @@ public enum TunnelState
 
 /// <summary>
 /// A tunnel with all the ports it forwards, those among them it was given itself, its state, since when it is in it, and ssh's last word on why it is down.
+/// <paramref name="Runs"/> tells whether the master keeps the worker there running, and <paramref name="WorkerProblem"/> what keeps it from doing so.
 /// </summary>
 public sealed record TunnelView(
-    string Name, string Target, IReadOnlyList<int> Ports, IReadOnlyList<int> FurtherPorts, TunnelState State, DateTimeOffset Since, string? Error);
+    string Name,
+    string Target,
+    IReadOnlyList<int> Ports,
+    IReadOnlyList<int> FurtherPorts,
+    TunnelState State,
+    DateTimeOffset Since,
+    string? Error,
+    bool Runs = false,
+    string? WorkerProblem = null);

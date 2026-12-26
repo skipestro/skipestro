@@ -1,11 +1,20 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 
 namespace AgentSwarm.Cli;
 
 /// <summary>A tunnel as the master shows it: all its ports, and those it was given besides the master's own.</summary>
 internal sealed record TunnelInfo(
-    string Name, string Target, IReadOnlyList<int> Ports, IReadOnlyList<int> FurtherPorts, string State, DateTimeOffset Since, string? Error);
+    string Name,
+    string Target,
+    IReadOnlyList<int> Ports,
+    IReadOnlyList<int> FurtherPorts,
+    string State,
+    DateTimeOffset Since,
+    string? Error,
+    bool Runs = false,
+    string? WorkerProblem = null);
 
 /// <summary>A registered worker, as far as the commands show it.</summary>
 internal sealed record WorkerInfo(string Id, bool Online, string State, string? Version, IReadOnlyList<string> Repositories);
@@ -23,11 +32,14 @@ internal interface IMaster
     Task RemoveTunnelAsync(string name, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<WorkerInfo>> GetWorkersAsync(CancellationToken cancellationToken);
+
+    /// <summary>Has the master start a worker and keep it running, or close it. Throws if its machine did not do so.</summary>
+    Task ControlWorkerAsync(string name, bool run, CancellationToken cancellationToken);
 }
 
 internal sealed class MasterClient(Uri address) : IMaster, IDisposable
 {
-    private readonly HttpClient _http = new() { BaseAddress = address, Timeout = TimeSpan.FromSeconds(30) };
+    private readonly HttpClient _http = new() { BaseAddress = address, Timeout = TimeSpan.FromSeconds(100) };
 
     public async Task<string> GetKeyAsync(CancellationToken cancellationToken)
     {
@@ -57,6 +69,32 @@ internal sealed class MasterClient(Uri address) : IMaster, IDisposable
         {
             await CheckAsync(response, cancellationToken);
         }
+    }
+
+    public async Task ControlWorkerAsync(string name, bool run, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Post, $"workers/{Uri.EscapeDataString(name)}/{(run ? "start" : "stop")}", null, cancellationToken);
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        string? error = null;
+        try
+        {
+            error = (await response.Content.ReadFromJsonAsync<ErrorDto>(cancellationToken))?.Error;
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            // An older master, which does not know the request.
+        }
+
+        if (error is null)
+        {
+            await CheckAsync(response, cancellationToken);
+        }
+
+        throw new CliException($"The master could not {(run ? "start" : "stop")} '{name}': {error}");
     }
 
     public void Dispose() => _http.Dispose();
@@ -96,4 +134,6 @@ internal sealed class MasterClient(Uri address) : IMaster, IDisposable
     }
 
     private sealed record KeyDto(string PublicKey);
+
+    private sealed record ErrorDto(string? Error);
 }

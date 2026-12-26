@@ -51,6 +51,13 @@ internal sealed class FakeMaster(FakeMachine machine) : IMaster
     public Task<IReadOnlyList<WorkerInfo>> GetWorkersAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<WorkerInfo>>(
             machine.Installed ? [new WorkerInfo("laptop-7", machine.Running, "Idle", "1.2.0+abc", ["app"])] : []);
+
+    public Task ControlWorkerAsync(string name, bool run, CancellationToken cancellationToken)
+    {
+        machine.Steps.Add($"{(run ? "start" : "stop")} {name}");
+        machine.Running = run;
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>A worker's machine behind ssh, hc and the installer; <see cref="Steps"/> has what was changed, in order.</summary>
@@ -70,6 +77,8 @@ internal sealed class FakeMachine : IPrograms
 
     public bool Running { get; set; }
 
+    public bool Controlled { get; set; } = true;
+
     public string Version { get; set; } = "1.2.0+abc";
 
     public string? InstallerFailure { get; set; }
@@ -84,7 +93,6 @@ internal sealed class FakeMachine : IPrograms
             ("ssh", _) when !Reachable => new ProgramResult(255, "", "ssh: connect to host laptop port 22: Connection timed out"),
             ("ssh", _) => Remote(Encoding.Unicode.GetString(Convert.FromBase64String(arguments[^1].Split(' ')[^1]))),
             ("hc", "machine") => Ok(InHerdr ? """{"machines":[{"name":"lap","target":"agent@laptop"}]}""" : """{"machines":[]}"""),
-            ("hc", "run") => Start(arguments),
             _ => throw new InvalidOperationException($"{program} {string.Join(' ', arguments)}"),
         });
 
@@ -109,13 +117,6 @@ internal sealed class FakeMachine : IPrograms
 
     private static ProgramResult Ok(string output) => new(0, output, "");
 
-    private ProgramResult Start(IReadOnlyList<string> arguments)
-    {
-        Steps.Add($"start on {arguments[arguments.ToList().IndexOf("--on") + 1]}");
-        Running = true;
-        return Ok("{}");
-    }
-
     private ProgramResult Remote(string script)
     {
         if (script.Contains("ConvertTo-Json", StringComparison.Ordinal))
@@ -128,7 +129,7 @@ internal sealed class FakeMachine : IPrograms
                 Installed ? Version : null,
                 Running,
                 Installed ? "ssh-ed25519 AAAAworker" : null,
-                @"C:\w\start.ps1")));
+                Controlled: Controlled)));
         }
 
         KeyLetIn = script.Contains("permitlisten", StringComparison.Ordinal);

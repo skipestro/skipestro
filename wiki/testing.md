@@ -22,11 +22,12 @@ test output.
 ## The fake ssh
 
 `tests/AgentSwarm.FakeSsh` stands in for `ssh` and `ssh-keygen`; the host in the tunnel's target picks how a connection
-goes.
+goes, and a file beside the key how a command is answered.
 
-## The start script
+## The scripts on a worker's machine
 
-`StartScriptTests` runs the real `start.ps1` with batch files in place of workers.
+`StartScriptTests` and `ControlScriptTests` run the real `start.ps1` and `control.ps1` with batch files in place of workers
+and of `hc`. What sshd makes of the key's options is checked by hand only.
 
 ## The fake herdr-core
 

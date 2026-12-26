@@ -39,7 +39,8 @@
 .worker-taken { margin-left: 0.3rem; white-space: nowrap; }
 .worker-event { font-size: var(--fontSizeBase200); display: flex; flex-wrap: wrap; gap: 0 0.5rem; align-items: baseline; }
 .worker-event-text { flex-basis: 100%; white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-.worker-tunnel { font-size: var(--fontSizeBase200); overflow-wrap: anywhere; }
+.worker-tunnel { font-size: var(--fontSizeBase200); overflow-wrap: anywhere; display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; }
+.worker-problem { flex-basis: 100%; }
 .tunnel-down { color: var(--colorPaletteRedForeground1); }
 .worker-facts { margin-top: auto; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-size: var(--fontSizeBase200); padding-top: 0.5rem; border-top: 1px solid var(--colorNeutralStroke2); }
 .version-differs, .agent-problem { color: var(--colorPaletteRedForeground1); font-weight: var(--fontWeightSemibold); }

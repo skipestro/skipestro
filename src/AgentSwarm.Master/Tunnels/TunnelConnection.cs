@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master.Tunnels;
 
-/// <summary>Runs ssh for a tunnel, once per connection.</summary>
+/// <summary>Runs ssh for a tunnel, once per connection, and for the commands the master gives a worker's machine.</summary>
 public sealed class TunnelConnection(TunnelKey key, IOptions<MasterOptions> options, ILogger<TunnelConnection> logger)
 {
     /// <summary>The name the host keys are filed under, so that the machine's address may change without them.</summary>
@@ -12,6 +12,8 @@ public sealed class TunnelConnection(TunnelKey key, IOptions<MasterOptions> opti
 
     /// <summary>What <c>ssh -v</c> says besides its debug lines when nothing is wrong.</summary>
     private static readonly string[] Chatter = ["debug", "OpenSSH_", "Authenticated to ", "Transferred: ", "Bytes per second: "];
+
+    private readonly Lock _knownHostsLock = new();
 
     /// <summary>
     /// Connects, calls <paramref name="connected"/> once every port is forwarded, and returns when the connection has
@@ -27,24 +29,19 @@ public sealed class TunnelConnection(TunnelKey key, IOptions<MasterOptions> opti
             return "Nothing to forward: neither NATS nor a repository of the catalog is on localhost.";
         }
 
-        await key.GetPublicKeyAsync(cancellationToken);
-        var knownHosts = Path.Combine(key.Folder, $"{tunnel.Name}.known_hosts");
-        await File.WriteAllLinesAsync(knownHosts, tunnel.HostKeys.Select(k => $"{HostKeyAlias} {k}"), cancellationToken);
-
-        var start = new ProcessStartInfo(TunnelOptions.Program(options.Value.Tunnels.SshCommand, "ssh"))
+        // -v is the only way ssh tells that the ports are forwarded.
+        List<string> further =
+        [
+            "-v", "-N",
+            // Without it a connection whose ports are still held by the one just lost would stay up forwarding nothing.
+            "-o", "ExitOnForwardFailure=yes",
+        ];
+        foreach (var port in ports)
         {
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (var argument in Arguments(tunnel, ports, key.PrivateKeyPath, knownHosts))
-        {
-            start.ArgumentList.Add(argument);
+            further.AddRange(["-R", string.Create(CultureInfo.InvariantCulture, $"127.0.0.1:{port}:127.0.0.1:{port}")]);
         }
 
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start ssh.");
+        using var process = await StartAsync(tunnel, further, null, cancellationToken);
 
         // Ends the reading below too: a read from a pipe is not cancelled on every system.
         using var stop = cancellationToken.Register(() => Kill(process));
@@ -79,6 +76,62 @@ public sealed class TunnelConnection(TunnelKey key, IOptions<MasterOptions> opti
         }
     }
 
+    /// <summary>
+    /// Gives the worker's machine a command. The master's key gets it no further than to <c>control.ps1</c> there, which
+    /// decides what to make of it.
+    /// </summary>
+    public async Task<CommandResult> RunCommandAsync(Tunnel tunnel, string command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(tunnel);
+        using var process = await StartAsync(tunnel, [], command, cancellationToken);
+        using var stop = cancellationToken.Register(() => Kill(process));
+        try
+        {
+            ProcessJob.Add(process);
+            process.StandardInput.Close();
+            var output = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+            var error = process.StandardError.ReadToEndAsync(CancellationToken.None);
+            var result = new CommandResult(await output, await error, 0);
+            await process.WaitForExitAsync(CancellationToken.None);
+            cancellationToken.ThrowIfCancellationRequested();
+            return result with { ExitCode = process.ExitCode };
+        }
+        finally
+        {
+            Kill(process);
+        }
+    }
+
+    private async Task<Process> StartAsync(Tunnel tunnel, IEnumerable<string> further, string? command, CancellationToken cancellationToken)
+    {
+        await key.GetPublicKeyAsync(cancellationToken);
+        var knownHosts = Path.Combine(key.Folder, $"{tunnel.Name}.known_hosts");
+        var lines = string.Concat(tunnel.HostKeys.Select(k => $"{HostKeyAlias} {k}\n"));
+        lock (_knownHostsLock)
+        {
+            // Left alone while it is right, as another ssh may be reading it.
+            if (!File.Exists(knownHosts) || File.ReadAllText(knownHosts) != lines)
+            {
+                File.WriteAllText(knownHosts, lines);
+            }
+        }
+
+        var start = new ProcessStartInfo(TunnelOptions.Program(options.Value.Tunnels.SshCommand, "ssh"))
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        foreach (var argument in Arguments(tunnel, further, command, key.PrivateKeyPath, knownHosts))
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        return Process.Start(start) ?? throw new InvalidOperationException("Could not start ssh.");
+    }
+
     private static void Kill(Process process)
     {
         try
@@ -91,13 +144,13 @@ public sealed class TunnelConnection(TunnelKey key, IOptions<MasterOptions> opti
         }
     }
 
-    internal static IReadOnlyList<string> Arguments(Tunnel tunnel, IReadOnlyList<int> ports, string privateKey, string knownHosts)
+    private static List<string> Arguments(Tunnel tunnel, IEnumerable<string> further, string? command, string privateKey, string knownHosts)
     {
         var target = SshTarget.Parse(tunnel.Target) ?? throw new ArgumentException($"'{tunnel.Target}' is no SSH target.", nameof(tunnel));
         List<string> arguments =
         [
-            // -v is the only way ssh tells that the ports are forwarded. No one's ssh configuration applies.
-            "-v", "-N", "-T", "-F", "none",
+            // No one's ssh configuration applies.
+            "-T", "-F", "none",
             "-i", privateKey,
             "-o", "IdentitiesOnly=yes",
             "-o", "BatchMode=yes",
@@ -106,18 +159,20 @@ public sealed class TunnelConnection(TunnelKey key, IOptions<MasterOptions> opti
             // Quoted, as ssh takes several files here, separated by spaces.
             "-o", $"UserKnownHostsFile=\"{knownHosts.Replace('\\', '/')}\"",
             "-o", "ConnectTimeout=10",
-            // Without it a connection whose ports are still held by the one just lost would stay up forwarding nothing;
-            // the next two notice a machine that went away without a word.
-            "-o", "ExitOnForwardFailure=yes",
+            // These two notice a machine that went away without a word.
             "-o", "ServerAliveInterval=15",
             "-o", "ServerAliveCountMax=3",
         ];
-        foreach (var port in ports)
+        arguments.AddRange(further);
+        arguments.AddRange(["-l", target.User, "-p", target.Port.ToString(CultureInfo.InvariantCulture), target.Host]);
+        if (command is not null)
         {
-            arguments.AddRange(["-R", string.Create(CultureInfo.InvariantCulture, $"127.0.0.1:{port}:127.0.0.1:{port}")]);
+            arguments.Add(command);
         }
 
-        arguments.AddRange(["-l", target.User, "-p", target.Port.ToString(CultureInfo.InvariantCulture), target.Host]);
         return arguments;
     }
 }
+
+/// <summary>What came of a command on a worker's machine; ssh itself ends with 255 when it does not get there.</summary>
+public sealed record CommandResult(string Output, string Error, int ExitCode);

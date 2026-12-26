@@ -58,6 +58,40 @@ public sealed class WorkerMessagingServiceTests : IAsyncLifetime
         Assert.False(answering.IsFaulted);
     }
 
+    [Fact]
+    public async Task Command_of_another_protocol_is_left_and_the_worker_registers_again()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        await InsertTaskAsync(db, "t1", LocalTaskStatus.Finished, assignment: 1);
+        var registrations = new ConcurrentQueue<RegisterRequest>();
+        await using var masterConnection = Connect();
+        var answering = AnswerRegistrationsAsync(masterConnection, registrations, Ct);
+        await using var workerConnection = Connect();
+        var worker = Service(workerConnection, db);
+        await worker.StartAsync(Ct);
+        try
+        {
+            await NextRegistrationAsync(registrations, 1);
+            var command = new Envelope(
+                Guid.NewGuid(), "master", "t1", 1, MessageTypes.ContinueTask, Protocol.Version + 1, DateTimeOffset.UtcNow, ProtocolJson.ToElement(new ContinueTask("t1", "Go on.")));
+            await new AgentSwarm.Messaging.Nats.NatsPublisher(NatsServer.JetStream(masterConnection))
+                .PublishAsync(Subjects.WorkerCommands("worker-1"), command.MessageId, ProtocolJson.Serialize(command), Ct);
+
+            await NextRegistrationAsync(registrations, 2);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+            worker.Dispose();
+        }
+
+        await using var connection = await db.Database.OpenAsync(Ct);
+        Assert.Equal(LocalTaskStatus.Finished, await connection.ExecuteScalarAsync<string>("SELECT status FROM local_tasks"));
+        var stream = await NatsServer.JetStream(masterConnection).GetStreamAsync(Subjects.CommandsStream, cancellationToken: Ct);
+        Assert.Equal(1L, (long)stream.Info.State.Messages);
+        Assert.False(answering.IsFaulted);
+    }
+
     // Pings often, so that a connection cut by the restart is noticed, and noticed in time.
     private NatsConnection Connect() => new(new NatsOpts { Url = _nats.Url, PingInterval = TimeSpan.FromSeconds(1), ReconnectWaitMin = TimeSpan.FromMilliseconds(200) });
 

@@ -100,6 +100,28 @@ public sealed class TaskExecutorTests : IDisposable
         Assert.Equal("2", _remote.Git("rev-list", "--count", $"{_remote.DefaultBranch}..agent/t1"));
     }
 
+    [Theory]
+    [InlineData(null, null, null)]
+    [InlineData("s-1", null, TaskExecutor.InterruptedMessage)]
+    [InlineData("s-1", "Rename the file.", TaskExecutor.InterruptedMessage + "\n\nThis is what you were last asked:\n\nRename the file.")]
+    public async Task Interrupted_session_is_told_so_once_however_often_it_happens(string? sessionId, string? message, string? expected)
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        await InsertTaskAsync(db, "t1");
+        var executor = Executor(db, new ScriptedRuntime());
+        await using var connection = await db.Database.OpenAsync(Ct);
+        await connection.ExecuteAsync("UPDATE local_tasks SET session_id = @sessionId, next_message = @message", new { sessionId, message });
+
+        for (var i = 0; i < 2; i++)
+        {
+            await SetStatusAsync(db, "t1", LocalTaskStatus.Running);
+            await executor.ResumeInterruptedAsync(Ct);
+        }
+
+        Assert.Equal(LocalTaskStatus.Pending, await StatusAsync(db, "t1"));
+        Assert.Equal(expected, await connection.ExecuteScalarAsync<string?>("SELECT next_message FROM local_tasks"));
+    }
+
     [Fact]
     public async Task Agent_error_is_reported_as_a_failure_without_a_push()
     {

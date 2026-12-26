@@ -81,6 +81,18 @@ internal sealed partial class WorkerCommands(
         await StartAsync(request, id, machine, herdrMachine, cancellationToken);
     }
 
+    public async Task StartAsync(string name, CancellationToken cancellationToken)
+    {
+        await master.ControlWorkerAsync(name, run: true, cancellationToken);
+        await WaitForWorkerAsync(name, "its machine", cancellationToken);
+    }
+
+    public async Task StopAsync(string name, CancellationToken cancellationToken)
+    {
+        await master.ControlWorkerAsync(name, run: false, cancellationToken);
+        terminal.Write($"The worker '{name}' is closed and stays so until it is started again.");
+    }
+
     public async Task ListAsync(CancellationToken cancellationToken)
     {
         var workers = (await master.GetWorkersAsync(cancellationToken)).ToDictionary(w => w.Id, StringComparer.Ordinal);
@@ -101,7 +113,7 @@ internal sealed partial class WorkerCommands(
                 name,
                 worker is null ? "not registered" : worker.Online ? worker.State : "offline",
                 worker?.Version?.Split('+')[0] ?? "-",
-                tunnel is null ? "-" : $"{tunnel.State}, {tunnel.Target}{(tunnel.Error is null ? "" : $": {tunnel.Error}")}",
+                tunnel is null ? "-" : $"{tunnel.State}, {tunnel.Target}{(tunnel.Error is null ? "" : $": {tunnel.Error}")}{(tunnel.WorkerProblem is null ? "" : $"; {tunnel.WorkerProblem}")}",
             ]);
         }
 
@@ -238,7 +250,7 @@ internal sealed partial class WorkerCommands(
                 $"The tunnel did not come up: {tunnel?.Error ?? "no word from ssh"}.{hint} The master keeps trying; run this again to go on.");
         }
 
-        terminal.Write($"The tunnel is up, for ports {string.Join(", ", tunnel!.Ports)}.");
+        terminal.Write(tunnel!.Ports.Count > 0 ? $"The tunnel is up, for ports {string.Join(", ", tunnel.Ports)}." : "It is the master's own machine and needs no tunnel.");
     }
 
     private async Task<RemoteMachine> InstallAsync(AddWorker request, string id, RemoteMachine machine, CancellationToken cancellationToken)
@@ -257,11 +269,12 @@ internal sealed partial class WorkerCommands(
             // Never closed from here: it may be in the middle of a task.
             var running = $"The worker is running, {Brief(machine.WorkerVersion)}, so it was not changed";
             var asksForSettings = repositories.Count > 0 || agents.Count > 0 || request.Docker;
+            var close = machine.Controlled ? $"Close it with 'agentswarm worker stop {id}'" : "Close it with Ctrl+C in its terminal";
             terminal.Write(current || (machine.UpdatesItself && asksForSettings)
-                ? $"{running}. Close it with Ctrl+C in its terminal and run this again to change its settings."
+                ? $"{running}. {close} and run this again to change its settings."
                 : machine.UpdatesItself
                 ? $"The worker is running, {Brief(machine.WorkerVersion)}; it changes to the master's version by itself."
-                : $"{running}. Close it with Ctrl+C in its terminal and run this again to upgrade it to {Brief(package.Version)}.");
+                : $"{running}. {close} and run this again to upgrade it to {Brief(package.Version)}.");
             return machine;
         }
 
@@ -308,22 +321,28 @@ internal sealed partial class WorkerCommands(
 
     private async Task StartAsync(AddWorker request, string id, RemoteMachine machine, HerdrMachine herdrMachine, CancellationToken cancellationToken)
     {
-        if (!machine.WorkerRunning)
+        if (!machine.WorkerRunning && !request.Yes && !terminal.Confirm($"Have the master start the worker, in a terminal of {herdrMachine.Name} in Herdr, and keep it running?"))
         {
-            if (!request.Yes && !terminal.Confirm($"Start the worker in a terminal of {herdrMachine.Name} in Herdr?"))
-            {
-                terminal.Write($"Start it there with: pwsh -NoProfile -File \"{machine.StartScript}\"");
-                return;
-            }
-
-            await herdr.StartWorkerAsync(herdrMachine, machine.StartScript, cancellationToken);
+            terminal.Write($"Have it started with: agentswarm worker start {id}");
+            return;
         }
 
+        // One that runs is taken over as it is, unless it is from before the master could start it.
+        if (!machine.WorkerRunning || machine.Controlled)
+        {
+            await master.ControlWorkerAsync(id, run: true, cancellationToken);
+        }
+
+        await WaitForWorkerAsync(id, herdrMachine.Name, cancellationToken);
+    }
+
+    private async Task WaitForWorkerAsync(string id, string machine, CancellationToken cancellationToken)
+    {
         terminal.Write("Waiting for the worker to register...");
         if (!await WaitAsync(
             async () => (await master.GetWorkersAsync(cancellationToken)).Any(w => w.Id == id && w.Online), cancellationToken))
         {
-            throw new CliException($"The worker '{id}' has not registered with the master; its terminal on {herdrMachine.Name} in Herdr says why.");
+            throw new CliException($"The worker '{id}' has not registered with the master; its terminal on {machine} in Herdr says why.");
         }
 
         terminal.Write($"The worker '{id}' is online.");

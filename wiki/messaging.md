@@ -40,4 +40,7 @@ would need NATS anyway.
 
 Raise `Protocol.Version` with a change that master and worker must make together: workers change their
 version after the master ([deployment.md](deployment.md)), which refuses the registration of one that speaks another version
-and gives it no tasks.
+and gives it no tasks. Commands can still reach a worker whose connection outlived the master's change: it leaves the first
+of another version, and all after it, in the stream until it is accepted again. A command must therefore not be held back
+on the master while a worker changes its version; one held back would also stop the later ones of its task, which are
+applied in order.
