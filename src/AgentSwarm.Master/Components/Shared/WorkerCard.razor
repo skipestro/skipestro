@@ -44,6 +44,11 @@
         <p class="muted worker-task">No task.</p>
     }
 
+    @if (Tunnel is not null)
+    {
+        <TunnelStatus Tunnel="Tunnel" />
+    }
+
     <footer class="worker-facts muted">
         <span>@string.Join(", ", Worker.Repositories)</span>
         @foreach (var agent in Worker.Agents)
@@ -70,6 +75,10 @@
 @code {
     [Parameter, EditorRequired]
     public WorkerView Worker { get; set; } = null!;
+
+    /// <summary>The master's tunnel to the worker's machine, if it has one.</summary>
+    [Parameter]
+    public TunnelView? Tunnel { get; set; }
 
     private string Holds() => string.Join(", ", new[]
     {

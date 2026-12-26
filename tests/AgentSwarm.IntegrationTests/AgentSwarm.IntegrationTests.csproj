@@ -7,6 +7,7 @@
     <ProjectReference Include="..\..\src\AgentSwarm.Master\AgentSwarm.Master.csproj" />
     <ProjectReference Include="..\..\src\AgentSwarm.Worker\AgentSwarm.Worker.csproj" />
     <ProjectReference Include="..\AgentSwarm.FakeHc\AgentSwarm.FakeHc.csproj" />
+    <ProjectReference Include="..\AgentSwarm.FakeSsh\AgentSwarm.FakeSsh.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />

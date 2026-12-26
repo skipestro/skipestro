@@ -22,7 +22,8 @@ host builds the app.
 The dashboard (`/ui`) lists the tasks that wait for a person and the workers offline past `Master:WorkerLostAfter`
 that hold tasks (`TaskAttention`) and shows a `WorkerCard` per worker from `WorkerRegistry.ListAsync` (online or
 not, its `WorkerState`, current task, that task's latest event, the tasks it holds in review or stopped, the version
-it registered with, in red when it is not the master's own, which the header shows).
+it registered with, in red when it is not the master's own, which the header shows) with the state of its
+[tunnel](deployment.md). A tunnel whose worker has not registered gets a card of its own.
 
 ## Tasks
 

@@ -92,6 +92,34 @@ public sealed class MasterOptions
 
     /// <summary>The MCP server at /mcp, through which an agent such as Claude Code drives tasks.</summary>
     public McpOptions Mcp { get; set; } = new();
+
+    /// <summary>How the master keeps its SSH tunnels to workers' machines; which ones is in its database.</summary>
+    public TunnelOptions Tunnels { get; set; } = new();
+}
+
+/// <summary>The programs and timing of the master's SSH tunnels.</summary>
+public sealed class TunnelOptions
+{
+    /// <summary>The ssh program; empty for the system's own.</summary>
+    public string SshCommand { get; set; } = "";
+
+    /// <summary>The ssh-keygen program; empty for the system's own.</summary>
+    public string SshKeygenCommand { get; set; } = "";
+
+    /// <summary>How long after a failed or lost connection the next is tried.</summary>
+    public TimeSpan RetryDelay { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>The program set, or else Windows' own OpenSSH rather than whichever the PATH has first, such as Git's.</summary>
+    internal static string Program(string command, string name)
+    {
+        if (!string.IsNullOrWhiteSpace(command))
+        {
+            return command;
+        }
+
+        var own = Path.Combine(Environment.SystemDirectory, "OpenSSH", $"{name}.exe");
+        return OperatingSystem.IsWindows() && File.Exists(own) ? own : name;
+    }
 }
 
 /// <summary>The master's MCP server.</summary>

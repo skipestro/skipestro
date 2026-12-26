@@ -4,6 +4,7 @@ using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Mcp;
 using AgentSwarm.Master.Scheduling;
 using AgentSwarm.Master.Tasks;
+using AgentSwarm.Master.Tunnels;
 using AgentSwarm.Master.Usage;
 using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging;
@@ -93,6 +94,11 @@ public static class MasterApp
         builder.Services.AddSingleton<ForgeSynchronizer>();
         builder.Services.AddSingleton<TaskReview>();
         builder.Services.AddHostedService<ForgeSyncService>();
+        builder.Services.AddSingleton<TunnelStore>();
+        builder.Services.AddSingleton<TunnelKey>();
+        builder.Services.AddSingleton<TunnelConnection>();
+        builder.Services.AddSingleton<TunnelService>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<TunnelService>());
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
         builder.Services.AddFluentUIComponents();
 
@@ -117,6 +123,7 @@ public static class MasterApp
         app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
         MapTaskApi(app);
         MapWorkerApi(app);
+        MapTunnelApi(app);
         if (options.Mcp.Enabled)
         {
             app.MapMcp("/mcp");
@@ -133,6 +140,23 @@ public static class MasterApp
         // Takes a worker out of the swarm for good; its tasks move to other workers.
         workers.MapDelete("/{id}", async (string id, WorkerRegistry registry, CancellationToken ct) =>
             await registry.RemoveAsync(id, ct) ? Results.NoContent() : Results.NotFound());
+    }
+
+    private static void MapTunnelApi(WebApplication app)
+    {
+        // What a worker's machine has to let in, as a line of authorized_keys.
+        app.MapGet("/tunnel-key", async (TunnelKey key, CancellationToken ct) => new { PublicKey = await key.GetPublicKeyAsync(ct) });
+
+        var tunnels = app.MapGroup("/tunnels");
+        tunnels.MapGet("/", (TunnelService service, CancellationToken ct) => service.ListAsync(ct));
+
+        tunnels.MapPut("/{name}", async (string name, TunnelRequest request, TunnelService service, CancellationToken ct) =>
+            request.Validate(name) is { Count: > 0 } errors
+                ? Results.ValidationProblem(errors)
+                : Results.Ok(await service.SaveAsync(new Tunnel(name, request.Target!, request.HostKeys!, request.Ports ?? []), ct)));
+
+        tunnels.MapDelete("/{name}", async (string name, TunnelService service, CancellationToken ct) =>
+            await service.RemoveAsync(name, ct) ? Results.NoContent() : Results.NotFound());
     }
 
     private static void MapTaskApi(WebApplication app)

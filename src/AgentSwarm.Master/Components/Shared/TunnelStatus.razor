@@ -1,0 +1,22 @@
+@inject TimeProvider Clock
+
+@* The master's SSH tunnel to a worker's machine: tells a machine that is off from a worker that is not started. *@
+<div class="worker-tunnel" title="@($"{Tunnel.Target}, ports {string.Join(", ", Tunnel.Ports)}")">
+    @switch (Tunnel.State)
+    {
+        case TunnelState.Connected:
+            <span class="muted">Tunnel up for @Format.Duration(Clock.GetUtcNow() - Tunnel.Since)</span>
+            break;
+        case TunnelState.Down:
+            <span class="tunnel-down">Tunnel down for @Format.Duration(Clock.GetUtcNow() - Tunnel.Since): @Tunnel.Error</span>
+            break;
+        default:
+            <span class="muted">Tunnel connecting</span>
+            break;
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public TunnelView Tunnel { get; set; } = null!;
+}

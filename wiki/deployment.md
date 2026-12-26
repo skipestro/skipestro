@@ -25,10 +25,28 @@ holds one in the distribution for as long as the worker runs. WSL needs mirrored
 default mode drops a connection once the client closes its side, which loses the output of `docker run` and `docker
 exec`.
 
-A worker on another machine reaches NATS and the forge through SSH ports the master's machine forwards
-(`deploy/connect-worker.ps1`), to the same ports of its own localhost: the forge addresses in the master's catalog then
-hold on both machines. NATS asks nobody who they are, so whoever uses that machine can act as the master or any worker
-while the tunnel is up.
+A worker on another machine reaches NATS and the forge through SSH ports the master's machine forwards, to the same
+ports of its own localhost: the forge addresses in the master's catalog then hold on both machines. NATS asks nobody
+who they are, so whoever uses that machine can act as the master or any worker while the tunnel is up.
+
+## Tunnels
+
+The master keeps these connections itself (`Tunnels/`), one `ssh` per tunnel; `deploy/connect-worker.ps1` does the same
+by hand, and the two cannot hold one machine's ports at once.
+
+- Tunnels are in the database, not in the settings, which only administrators can change and which take a restart. They
+  are managed at `/tunnels`; like the whole API it asks nobody who they are, so any program on the master's machine can
+  have its localhost ports forwarded to a machine of its choice.
+- The ports follow from `Master:NatsUrl` and the catalog's clone URLs, where they name localhost. Every tunnel gets all
+  of them: a worker tells which repositories it serves only once it is connected. `ports` of a tunnel adds others.
+- A tunnel is named after its worker's id, by which the dashboard puts the two together.
+- The service's account sees no user's SSH files, so the master has a key of its own, in `tunnels` beside its database,
+  made when first needed. `GET /tunnel-key` gives its public half for the `authorized_keys` of the worker's user. There
+  it needs no more than
+  `restrict,port-forwarding,permitlisten="127.0.0.1:*",permitopen="127.0.0.1:1",command="exit 1"`.
+- Nobody is there to be asked about an unknown machine, so a tunnel comes with the machine's host keys and accepts no
+  other.
+- `ssh` tells that the ports are forwarded only with `-v`, so the state is read from its debug lines.
 
 ## Configuration
 

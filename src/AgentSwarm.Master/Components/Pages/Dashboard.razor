@@ -2,6 +2,7 @@
 @inherits LivePage
 @inject WorkerRegistry Registry
 @inject TaskAttention Attention
+@inject TunnelService Tunnels
 @inject TimeProvider Clock
 
 <PageTitle>Dashboard · AgentSwarm</PageTitle>
@@ -47,7 +48,7 @@
 {
     <FluentProgressBar />
 }
-else if (_workers.Count == 0)
+else if (_workers.Count == 0 && _tunnels is not { Count: > 0 })
 {
     <p class="muted">No worker has registered.</p>
 }
@@ -64,7 +65,18 @@ else
     <div class="worker-cards">
         @foreach (var worker in _workers)
         {
-            <WorkerCard @key="worker.Id" Worker="worker" />
+            <WorkerCard @key="worker.Id" Worker="worker" Tunnel="@_tunnels?.FirstOrDefault(t => t.Name == worker.Id)" />
+        }
+        @foreach (var tunnel in _tunnels?.Where(t => _workers.All(w => w.Id != t.Name)) ?? [])
+        {
+            <FluentCard @key="@($"tunnel:{tunnel.Name}")" Class="worker-card">
+                <header class="worker-head">
+                    <FluentIcon Value="@(new Icons.Regular.Size20.Server())" />
+                    <strong class="worker-name">@tunnel.Name</strong>
+                </header>
+                <p class="muted worker-task">No worker of this name has registered.</p>
+                <TunnelStatus Tunnel="tunnel" />
+            </FluentCard>
         }
     </div>
 }
@@ -73,11 +85,13 @@ else
     private IReadOnlyList<WorkerView>? _workers;
     private IReadOnlyList<AttentionItem>? _attention;
     private IReadOnlyList<LostWorker>? _lost;
+    private IReadOnlyList<TunnelView>? _tunnels;
 
     protected override async Task LoadAsync(CancellationToken cancellationToken)
     {
         _attention = await Attention.ListAsync(cancellationToken);
         _lost = await Attention.LostWorkersAsync(cancellationToken);
+        _tunnels = await Tunnels.ListAsync(cancellationToken);
         _workers = await Registry.ListAsync(cancellationToken);
     }
 }

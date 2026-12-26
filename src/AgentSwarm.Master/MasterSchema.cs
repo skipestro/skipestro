@@ -296,5 +296,18 @@ internal static class MasterSchema
             ALTER TABLE tasks ADD COLUMN agent TEXT;
             UPDATE tasks SET agent = 'claude' WHERE status NOT IN ('Draft', 'Queued');
             """),
+        new(
+            33,
+            "tunnels to workers' machines",
+            """
+            -- host_keys and ports are JSON arrays. The name is the worker's id, but the tunnel comes first: without it
+            -- the worker cannot register.
+            CREATE TABLE tunnels (
+                name      TEXT PRIMARY KEY,
+                target    TEXT NOT NULL,
+                host_keys TEXT NOT NULL,
+                ports     TEXT NOT NULL
+            );
+            """),
     ];
 }

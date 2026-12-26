@@ -7,6 +7,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AgentSwarm.FakeHc/AgentSwarm.FakeHc.csproj" />
+    <Project Path="tests/AgentSwarm.FakeSsh/AgentSwarm.FakeSsh.csproj" />
     <Project Path="tests/AgentSwarm.IntegrationTests/AgentSwarm.IntegrationTests.csproj" />
     <Project Path="tests/AgentSwarm.Master.Tests/AgentSwarm.Master.Tests.csproj" />
     <Project Path="tests/AgentSwarm.Messaging.Tests/AgentSwarm.Messaging.Tests.csproj" />

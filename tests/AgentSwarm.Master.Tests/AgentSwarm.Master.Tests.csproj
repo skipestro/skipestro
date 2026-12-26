@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\AgentSwarm.Master\AgentSwarm.Master.csproj" />
+    <ProjectReference Include="..\AgentSwarm.FakeSsh\AgentSwarm.FakeSsh.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
