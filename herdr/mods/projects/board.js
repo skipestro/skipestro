@@ -177,6 +177,12 @@ export function workersOf(workers, tunnels) {
   return [...known.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
+/** Why a worker's update failed and what became of the worker, or null. The master leaves the next try to a person. */
+export function updateProblemOf({ update }) {
+  if (!update?.error) return null;
+  return `The update to ${versionOf(update.version)} failed; ${update.down ? "the worker stays off until it succeeds" : "the worker goes on as it was"}. ${update.error}`;
+}
+
 /** What a person can do with a worker; nothing if the master does not know its machine. */
 export function controlsOf(worker) {
   const { tunnel } = worker;
@@ -184,17 +190,21 @@ export function controlsOf(worker) {
   const start = { label: "Start", command: "start" };
   if (!tunnel.runs) return [start];
   const stop = { label: worker.currentTask ? "Stop (its task waits)" : "Stop", command: "stop" };
-  return worker.online && !tunnel.workerProblem ? [stop] : [start, stop];
+  const update = worker.update?.error ? [{ label: "Update", command: "update" }] : [];
+  // Closed for the update, it can only start as the new version, so starting it is the update.
+  if (update.length && worker.update.down) return [...update, stop];
+  return [...(worker.online && !tunnel.workerProblem ? [stop] : [start, stop]), ...update];
 }
 
 /**
  * The failed commands still worth telling: not a start of a worker that is online by now, nor one whose worker has come or
- * gone since. A stop that did not reach a machine that is off stays, as its worker may go on once the machine is back.
+ * gone since, nor an update there is nothing left to try again of. A stop that did not reach a machine that is off stays, as its worker may go on once the machine is back.
  */
 export function stillFailed(failed, workers) {
   return Object.fromEntries(Object.entries(failed).filter(([id, { command, online }]) => {
-    const now = Boolean(workers.find((worker) => worker.id === id)?.online);
-    return now === online && !(now && command === "start");
+    const worker = workers.find((worker) => worker.id === id);
+    const now = Boolean(worker?.online);
+    return now === online && !(now && command === "start") && !(command === "update" && !worker?.update?.error);
   }));
 }
 

@@ -270,7 +270,8 @@ the file within seconds. It comes in a layout of its own, `projects`; `ctrl-shif
 
 "Workers", the last list of the side bar, shows for each worker whether it is online, its version, and its task with the latest event; a click on the
 task opens the agent's terminal, or the task's page once the terminal is gone. The menu beside the version starts and stops the worker, if the master
-knows its machine; a stopped worker's task waits until it is started again. The install script adds the list to a layout from before it too.
+knows its machine; a stopped worker's task waits until it is started again. A red `(!)` at
+the version tells of a failed update, with the reason in its tooltip, and the menu then offers to try again with "Update". The install script adds the list to a layout from before it too.
 
 "AgentSwarm Dashboard" at the top of the panel, which also tells of a newer version of the master, opens a tab with a
 board of the master's tasks. A click on a card opens the agent's terminal, or the pull request or the task's page once the terminal is gone. A card shows the task's agent, its tokens (in
@@ -463,7 +464,7 @@ After an upgrade of the master it brings the workers it runs to its own version:
 of the worker's database while the worker works on, then the worker finishes its task and is started as the new version.
 While the task runs, the worker's card on the dashboard offers not to wait for it: it then goes on after the restart. If
 the new version fails its check, the worker goes on as it was. If it does not come back after the change, it stays off; the
-card says why and offers another try. A copy of the database from before is in `backup\<version>` in the worker's folder.
+card says why and offers another try, as does the list of workers in Herdr. A copy of the database from before is in `backup\<version>` in the worker's folder.
 This takes a [signed release](#signed-releases).
 
 Running the installer again, with the worker stopped, upgrades it by hand and keeps the settings. `-Uninstall` removes the program and the settings, so that the next install

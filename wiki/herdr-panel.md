@@ -28,6 +28,8 @@ so one taken out by hand comes back with the next installation.
 
 - It joins `GET /workers` with `GET /tunnels`: only a worker whose machine the master knows can be started and stopped, and
   such a machine is listed even before its worker has registered.
+- The master updates workers by itself but never tries a failed update again, so only then the menu has "Update", and the
+  version is marked. A worker closed for the update has no "Start", as starting it is that very try.
 - The menu is a popup, a copy of the mod that ends when it closes, while a machine may take over a minute to answer. So the
   menu only leaves the choice in a shared value, and the list sends it to the master and shows the outcome. Shared values
   outlive a restart, hence the list ignores a choice from before it was there.
