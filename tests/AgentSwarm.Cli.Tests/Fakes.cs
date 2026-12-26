@@ -23,10 +23,19 @@ internal sealed class FakeTerminal : ITerminal
 
     public string Secret { get; set; } = "";
 
-    public string Ask(string question) => !Interactive ? "" : question.StartsWith("Published components", StringComparison.Ordinal) ? Components : Answer;
+    public string Ask(string question) => Interactive ? Answer : "";
 
-    /// <summary>The answer to which components a new worker is to get.</summary>
-    public string Components { get; set; } = "";
+    /// <summary>What is chosen from a list, by the first word of its question; what is selected already where it has nothing.</summary>
+    public Dictionary<string, string[]> Chosen { get; } = [];
+
+    /// <summary>The lists that were shown.</summary>
+    public List<IReadOnlyList<Choice>> Lists { get; } = [];
+
+    public IReadOnlyList<string> Choose(string question, IReadOnlyList<Choice> choices)
+    {
+        Lists.Add(choices);
+        return Chosen.GetValueOrDefault(question.Split(' ')[0]) ?? [.. choices.Where(c => c.Selected).Select(c => c.Name)];
+    }
 
     public bool Confirm(string question) => Interactive;
 }
@@ -68,6 +77,9 @@ internal sealed class FakeMaster(FakeMachine machine) : IMaster
     public Task<IReadOnlyList<WorkerInfo>> GetWorkersAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<WorkerInfo>>(
             machine.Installed ? [new WorkerInfo("laptop-7", machine.Running, State, "1.2.0+abc", ["app"], machine.LastSeenAt, machine.Reported)] : []);
+
+    public Task<IReadOnlyList<string>> GetRepositoriesAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<string>>(["app", "docs"]);
 
     public Task ControlWorkerAsync(string name, bool run, CancellationToken cancellationToken)
     {

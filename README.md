@@ -313,6 +313,7 @@ writes it, `agentswarm worker export <id>` does so for a worker from before:
 ```
 
 ```powershell
+agentswarm worker edit laptop      # choose its repositories and components from lists, then apply
 agentswarm worker plan laptop      # what differs between the worker and its description
 agentswarm worker apply laptop     # installs, changes and removes what differs; asks for secrets and keeps them on the worker alone
 ```
@@ -506,7 +507,7 @@ agentswarm worker remove <id>                               # closes the tunnel;
 
 It adds the machine to Herdr, lets the master's key in there for port forwarding and for starting and stopping the worker,
 has the master open its tunnel to NATS and the forge (`--port` adds ports), installs the worker and has the master start it.
-It asks for repositories and components a new worker was not given.
+A new worker's repositories and components are chosen from lists unless they are given; `agentswarm worker edit <id>` changes them later.
 Every step is skipped where it is done already, so run it again after a failure, or, with the worker stopped, to change its
 settings. The worker's user must not be an administrator there.
 

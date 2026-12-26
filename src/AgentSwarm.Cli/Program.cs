@@ -62,6 +62,9 @@ var renew = new Option<string[]>("--renew-secrets") { Description = "A component
 var apply = new Command("apply", "Bring a worker to its description: install, change and remove components and repositories.") { name, now, purge, renew, yesOption };
 apply.SetAction((parsed, ct) => RunSetupAsync(parsed, setup => setup.ApplyAsync(
     parsed.GetValue(name)!, new ApplyOptions(parsed.GetValue(yesOption), parsed.GetValue(now), parsed.GetValue(purge), parsed.GetValue(renew)), ct)));
+var edit = new Command("edit", "Choose a worker's repositories and components from lists, and bring it to that.") { name, now, purge, yesOption };
+edit.SetAction((parsed, ct) => RunSetupAsync(parsed, setup => setup.EditAsync(
+    parsed.GetValue(name)!, new ApplyOptions(parsed.GetValue(yesOption), parsed.GetValue(now), parsed.GetValue(purge)), ct)));
 var replace = new Option<bool>("--force") { Description = "Replace the description there is." };
 var export = new Command("export", "Write the description of a worker from what it is now.") { name, replace };
 export.SetAction((parsed, ct) => RunSetupAsync(parsed, setup => setup.ExportAsync(parsed.GetValue(name)!, parsed.GetValue(replace), ct)));
@@ -89,7 +92,7 @@ prepare.SetAction((parsed, ct) => RunComponentsAsync(parsed, commands => command
 
 var root = new RootCommand("Sets up AgentSwarm's workers. Run it as the user whose Herdr shows them.")
 {
-    new Command("worker", "Workers and their machines.") { add, list, plan, apply, export, start, stop, remove },
+    new Command("worker", "Workers and their machines.") { add, list, edit, plan, apply, export, start, stop, remove },
     new Command("components", "What workers can be equipped with, such as agents and Docker.") { publish, published, prepare, trust },
 };
 root.Options.Add(masterOption);

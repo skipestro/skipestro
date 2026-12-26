@@ -1,3 +1,5 @@
+using Spectre.Console;
+
 namespace AgentSwarm.Cli;
 
 /// <summary>What the person at the terminal sees and is asked.</summary>
@@ -16,6 +18,9 @@ internal interface ITerminal
 
     /// <summary>A yes or no, yes by default; no when nobody is there to say.</summary>
     bool Confirm(string question);
+
+    /// <summary>The names chosen from a list, in its order; those selected beforehand when nobody is there to choose.</summary>
+    IReadOnlyList<string> Choose(string question, IReadOnlyList<Choice> choices);
 }
 
 internal sealed class SystemTerminal : ITerminal
@@ -62,6 +67,18 @@ internal sealed class SystemTerminal : ITerminal
 
     public bool Confirm(string question) =>
         Interactive && Ask($"{question} [Y/n]") is "" or "y" or "Y" or "yes";
+
+    public IReadOnlyList<string> Choose(string question, IReadOnlyList<Choice> choices)
+    {
+        if (!Interactive || choices.Count == 0)
+        {
+            return [.. choices.Where(c => c.Selected).Select(c => c.Name)];
+        }
+
+        return AnsiConsole.Profile.Capabilities is { Interactive: true, Ansi: true }
+            ? ChoiceList.Show(AnsiConsole.Console, question, choices)
+            : throw new CliException("This terminal cannot show a list to choose from: run the command in Windows Terminal.");
+    }
 }
 
 /// <summary>Something the person has to know or do before the command can go on; shown without a stack trace.</summary>

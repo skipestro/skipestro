@@ -75,6 +75,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
                     && seen > registered.RegisteredAt,
                 ct);
 
+            Assert.Equal(["app"], await client.GetFromJsonAsync<List<string>>("/repositories", ct));
             var response = await client.PostAsJsonAsync(
                 "/tasks",
                 new CreateTaskRequest("app", "Add a file", "Write fake-agent.txt.", Model: "haiku"),

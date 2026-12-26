@@ -11,6 +11,7 @@ public sealed class WorkerCommandsTests : IDisposable
     private readonly FakeMaster _master;
     private readonly WorkerCommands _commands;
     private readonly WorkerDescriptions _descriptions;
+    private readonly ComponentLibrary _library;
     private readonly string _folder = Directory.CreateTempSubdirectory("cli-tests").FullName;
 
     public WorkerCommandsTests()
@@ -18,8 +19,8 @@ public sealed class WorkerCommandsTests : IDisposable
         _master = new FakeMaster(_machine);
         var script = Path.Combine(_folder, "install-herdr-worker.ps1");
         File.WriteAllText(script, "");
-        var library = new ComponentLibrary(new MemoryStore(), new ComponentKeys(_folder));
-        var setup = new WorkerSetup(_terminal, new WorkerMachine(_machine, _terminal), _master, library, _descriptions = new WorkerDescriptions(_folder));
+        _library = new ComponentLibrary(new MemoryStore(), new ComponentKeys(_folder));
+        var setup = new WorkerSetup(_terminal, new WorkerMachine(_machine, _terminal), _master, _library, _descriptions = new WorkerDescriptions(_folder));
         _commands = new WorkerCommands(
             _terminal, _machine, _master, new Herdr(_machine, "hc"), new WorkerPackage(script, _folder, "1.2.0+abc"), setup, TimeSpan.FromMilliseconds(20));
     }
@@ -50,21 +51,36 @@ public sealed class WorkerCommandsTests : IDisposable
     [Fact]
     public async Task Repositories_not_given_are_asked_for()
     {
-        _terminal.Answer = "app, docs";
+        _terminal.Chosen["Repositories"] = ["app", "docs"];
 
         await _commands.AddAsync(new AddWorker("agent@laptop"), Ct);
 
+        Assert.Equal([new Choice("app"), new Choice("docs")], Assert.Single(_terminal.Lists));
+        Assert.Contains(_terminal.Lines, l => l.StartsWith("No components are published", StringComparison.Ordinal));
         Assert.Contains("install -Target agent@laptop -Source -WorkerId laptop-7 -Repositories app,docs", _machine.Steps);
     }
 
     [Fact]
-    public async Task Components_of_a_new_worker_are_asked_for_and_kept_when_they_cannot_be_installed_yet()
+    public async Task Components_of_a_new_worker_are_chosen_and_kept_when_they_cannot_be_installed_yet()
     {
-        _terminal.Components = "claude, docker";
+        var source = Path.Combine(_folder, "source");
+        foreach (var name in (string[])["claude", "docker"])
+        {
+            Directory.CreateDirectory(Path.Combine(source, name));
+            await File.WriteAllTextAsync(Path.Combine(source, name, "install.ps1"), "", Ct);
+            await File.WriteAllTextAsync(
+                Path.Combine(source, name, "component.json"),
+                $$$"""{ "description": "About {{{name}}}", "parameters": { "size": { "description": "Its size" } } }""",
+                Ct);
+        }
+
+        await _library.PublishAsync(ComponentPackage.ReadAll(source), DateTimeOffset.UtcNow, _ => { }, Ct);
+        _terminal.Chosen["Components"] = ["claude", "docker"];
 
         var failed = await Assert.ThrowsAsync<CliException>(() => _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app"]), Ct));
 
-        Assert.Contains("No components are published", failed.Message, StringComparison.Ordinal);
+        Assert.Contains("needs 'size'", failed.Message, StringComparison.Ordinal);
+        Assert.Equal([new Choice("claude", "About claude"), new Choice("docker", "About docker")], Assert.Single(_terminal.Lists));
         Assert.Equal(["claude", "docker"], _descriptions.Read("laptop-7").Components.Keys);
     }
 

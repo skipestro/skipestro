@@ -218,6 +218,40 @@ public sealed class WorkerSetupTests : IDisposable
         Assert.Equal("s3cret", (string?)ReadSettings()["Tool"]!["Token"]);
     }
 
+    [Fact]
+    public async Task Edited_worker_keeps_the_parameters_of_what_stays_and_is_brought_to_the_choice()
+    {
+        await PublishAsync("tool", Tool);
+        await PublishAsync("other", "{}");
+        Describe("""{ "tool": { "name": "one" }, "gone": {} }""", "app", "old");
+        _terminal.Chosen["Components"] = ["other", "tool"];
+        _terminal.Chosen["Repositories"] = ["app", "docs"];
+        _machine.Reported = [new WorkerComponent("tool", WorkerComponent.ToolKind), new WorkerComponent("other", WorkerComponent.ToolKind)];
+
+        await _setup.EditAsync(Id, new ApplyOptions(Yes: true), Ct);
+
+        Assert.Equal([new Choice("app", Selected: true), new Choice("docs"), new Choice("old", "not in the master's catalog", true)], _terminal.Lists[0]);
+        Assert.Equal([("other", false), ("tool", true), ("gone", true)], _terminal.Lists[1].Select(c => (c.Name, c.Selected)));
+        var description = _descriptions.Read(Id);
+        Assert.Equal(["app", "docs"], description.Repositories);
+        Assert.Equal(["other", "tool"], description.Components.Keys);
+        Assert.Equal("one", description.Components["tool"]["name"]);
+        Assert.NotNull(ReadSettings()["Worker"]!["Repositories"]!["docs"]);
+        Assert.Contains("install one small", await File.ReadAllTextAsync(Log, Ct), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Worker_is_left_as_it_is_when_nobody_is_there_to_choose()
+    {
+        Describe("{}", "app");
+        _terminal.Interactive = false;
+
+        var refused = await Assert.ThrowsAsync<CliException>(() => _setup.EditAsync(Id, new ApplyOptions(), Ct));
+
+        Assert.Contains("nobody to choose", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(_machine.Steps);
+    }
+
     private async Task ApplyAsync(ApplyOptions? options = null)
     {
         _machine.Reported = [new WorkerComponent("tool", WorkerComponent.ToolKind)];

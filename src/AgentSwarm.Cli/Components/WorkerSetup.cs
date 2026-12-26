@@ -84,6 +84,64 @@ internal sealed class WorkerSetup(
         await ReportAsync(id, description, seen, cancellationToken);
     }
 
+    /// <summary>Has the person change what a worker is to serve and to have, and brings it to that.</summary>
+    public async Task EditAsync(string id, ApplyOptions options, CancellationToken cancellationToken)
+    {
+        var description = descriptions.Read(id);
+        if (!terminal.Interactive)
+        {
+            throw new CliException($"There is nobody to choose: change {descriptions.PathOf(id)} and run 'agentswarm worker apply {id}'.");
+        }
+
+        var index = await IndexAsync(cancellationToken);
+        var repositories = await ChooseRepositoriesAsync(description.Repositories, cancellationToken);
+        var components = ChooseComponents(index, description.Components.Keys);
+
+        // What stays keeps its parameters.
+        descriptions.Save(id, description with
+        {
+            Repositories = repositories,
+            Components = components.ToDictionary(c => c, c => description.Components.GetValueOrDefault(c) ?? new Dictionary<string, string>()),
+        });
+        terminal.Write($"Saved in {descriptions.PathOf(id)}; 'agentswarm worker apply {id}' brings the worker to it later if you do not go on now.");
+        await ApplyAsync(id, options, cancellationToken);
+    }
+
+    /// <summary>The repositories a worker is to serve, chosen from the master's catalog and those it has.</summary>
+    public async Task<IReadOnlyList<string>> ChooseRepositoriesAsync(IReadOnlyList<string> current, CancellationToken cancellationToken)
+    {
+        var catalog = await master.GetRepositoriesAsync(cancellationToken);
+        return terminal.Choose(
+            "Repositories to serve",
+            [
+                .. catalog.Select(r => new Choice(r, Selected: current.Contains(r))),
+                .. current.Except(catalog).Select(r => new Choice(r, "not in the master's catalog", Selected: true)),
+            ]);
+    }
+
+    /// <summary>The components for a new worker, chosen from the published ones; none if none are published.</summary>
+    public async Task<IReadOnlyList<string>> ChooseComponentsAsync(CancellationToken cancellationToken)
+    {
+        if (await library.ReadAsync(cancellationToken) is { } index)
+        {
+            return ChooseComponents(index, []);
+        }
+
+        terminal.Write("No components are published, so the worker gets none and no agent among them: see 'agentswarm components publish'.");
+        return [];
+    }
+
+    private IReadOnlyList<string> ChooseComponents(ComponentIndex index, IEnumerable<string> current)
+    {
+        var has = current.ToHashSet();
+        return terminal.Choose(
+            "Components to equip it with, an agent among them",
+            [
+                .. index.Components.Select(c => new Choice(c.Name, c.Definition.Description, has.Contains(c.Name))),
+                .. has.Where(c => index.Find(c) is null).Select(c => new Choice(c, "not published", Selected: true)),
+            ]);
+    }
+
     /// <summary>Writes the description of a worker from what it is.</summary>
     public async Task ExportAsync(string id, bool force, CancellationToken cancellationToken)
     {

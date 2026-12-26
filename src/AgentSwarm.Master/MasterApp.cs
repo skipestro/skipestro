@@ -159,6 +159,9 @@ public static class MasterApp
             return await registry.FindIconAsync(hash, ct) is { } svg ? Results.Text(svg) : Results.NotFound();
         });
 
+        // What a worker can be set up to serve.
+        app.MapGet("/repositories", (IOptions<MasterOptions> options) => options.Value.Repositories.Keys.Order(StringComparer.Ordinal));
+
         // Takes a worker out of the swarm for good; its tasks move to other workers.
         workers.MapDelete("/{id}", async (string id, WorkerRegistry registry, CancellationToken ct) =>
             await registry.RemoveAsync(id, ct) ? Results.NoContent() : Results.NotFound());

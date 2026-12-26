@@ -66,15 +66,20 @@ internal sealed partial class WorkerCommands(
         var hostKeys = await _ssh.KnownHostKeysAsync(destination, cancellationToken);
         terminal.Write($"Connected to {target}; the worker is '{id}'.");
 
+        if (machine.WorkerId is null && terminal.Interactive)
+        {
+            request = request with
+            {
+                Repositories = request.Repositories is { Count: > 0 } ? request.Repositories : await setup.ChooseRepositoriesAsync([], cancellationToken),
+                Components = request.Components is { Count: > 0 } ? request.Components : await setup.ChooseComponentsAsync(cancellationToken),
+            };
+        }
+
         var herdrMachine = await AddToHerdrAsync(target, cancellationToken);
         await OpenTunnelAsync(id, target, destination, hostKeys, key, request.Ports, cancellationToken);
         var found = machine;
         machine = await InstallAsync(request, id, machine, cancellationToken);
         var components = request.Components ?? [];
-        if (found.WorkerId is null && components.Count == 0)
-        {
-            components = AskList("Published components to equip it with, an agent among them (agentswarm components list), separated by commas:");
-        }
 
         // The installer has just shown it.
         if (machine == found && machine.WorkerKey is { } workerKey)
@@ -292,11 +297,6 @@ internal sealed partial class WorkerCommands(
             throw new CliException($"There is no worker to install in {package.Source}: build with deploy/publish.ps1.");
         }
 
-        if (machine.WorkerId is null && repositories.Count == 0)
-        {
-            repositories = AskList("Repositories of the master's catalog it is to serve, separated by commas:");
-        }
-
         List<string> arguments = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", package.Script, "-Target", request.Target, "-Source", package.Source];
         if (machine.WorkerId is null)
         {
@@ -316,9 +316,6 @@ internal sealed partial class WorkerCommands(
 
         return Ssh.ReadMachine(await _ssh.RunAsync(request.Target, RemoteScripts.Inspect, cancellationToken));
     }
-
-    private string[] AskList(string question) =>
-        terminal.Ask(question).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
     private async Task StartAsync(AddWorker request, string id, RemoteMachine machine, HerdrMachine herdrMachine, CancellationToken cancellationToken)
     {

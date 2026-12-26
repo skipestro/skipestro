@@ -41,6 +41,9 @@ internal interface IMaster
 
     Task<IReadOnlyList<WorkerInfo>> GetWorkersAsync(CancellationToken cancellationToken);
 
+    /// <summary>The names of the repositories in the master's catalog.</summary>
+    Task<IReadOnlyList<string>> GetRepositoriesAsync(CancellationToken cancellationToken);
+
     /// <summary>Has the master start a worker and keep it running, or close it. Throws if its machine did not do so.</summary>
     Task ControlWorkerAsync(string name, bool run, CancellationToken cancellationToken);
 }
@@ -61,6 +64,9 @@ internal sealed class MasterClient(Uri address) : IMaster, IDisposable
 
     public Task<IReadOnlyList<WorkerInfo>> GetWorkersAsync(CancellationToken cancellationToken) =>
         ListAsync<WorkerInfo>("workers", cancellationToken);
+
+    public Task<IReadOnlyList<string>> GetRepositoriesAsync(CancellationToken cancellationToken) =>
+        ListAsync<string>("repositories", cancellationToken);
 
     public async Task SaveTunnelAsync(
         string name, string target, IReadOnlyList<string> hostKeys, IReadOnlyList<int> ports, CancellationToken cancellationToken)
@@ -132,7 +138,7 @@ internal sealed class MasterClient(Uri address) : IMaster, IDisposable
         // What a tunnel or a worker is missing from is told apart by the callers; here the address itself is unknown.
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            throw new CliException($"The master at {address} is too old to keep tunnels: upgrade it with deploy/install-master.ps1.");
+            throw new CliException($"The master at {address} is too old for this command: upgrade it with deploy/install-master.ps1.");
         }
 
         if (!response.IsSuccessStatusCode)
