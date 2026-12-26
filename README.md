@@ -268,6 +268,10 @@ List the projects in `~/.config/herdr-app/projects.json`, as in [herdr/projects.
 `folder` is where sessions start, `repository` and `members` are names from the master's catalog. The panel shows changes to
 the file within seconds. It comes in a layout of its own, `projects`; `ctrl-shift-l` switches between layouts.
 
+"Workers", the last list of the side bar, shows for each worker whether it is online, its version, and its task with the latest event; a click on the
+task opens the agent's terminal, or the task's page once the terminal is gone. The menu beside the version starts and stops the worker, if the master
+knows its machine; a stopped worker's task waits until it is started again. The install script adds the list to a layout from before it too.
+
 "AgentSwarm Dashboard" at the top of the panel, which also tells of a newer version of the master, opens a tab with a
 board of the master's tasks. A click on a card opens the agent's terminal, or the pull request or the task's page once the terminal is gone. A card shows the task's agent, its tokens (in
 and out together, cache reads included) and their cost, if the model has a price, then for a task at work how

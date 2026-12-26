@@ -1,5 +1,5 @@
 ---
-title: The Projects Panel and the Overview in Herdr
+title: The Projects Panel, the Workers and the Overview in Herdr
 ---
 
 `herdr/mods/projects` is a mod of the Herdr app: a flat list of the person's projects, the workspaces of each and the
@@ -20,6 +20,17 @@ the session creates a task through [MCP](mcp.md).
   the mod they are called after the working copy's folder.
 - Herdr overwrites its own layouts at every start and docks no mod into them, so the installer puts the panel into a
   copy named `projects`. That copy misses Herdr's later changes to `main`; delete it and install again to take them over.
+
+## The workers
+
+The last list of the side bar, the same mod with `props: { view: "workers" }`. The installer adds it to a layout that lacks it,
+so one taken out by hand comes back with the next installation.
+
+- It joins `GET /workers` with `GET /tunnels`: only a worker whose machine the master knows can be started and stopped, and
+  such a machine is listed even before its worker has registered.
+- The menu is a popup, a copy of the mod that ends when it closes, while a machine may take over a minute to answer. So the
+  menu only leaves the choice in a shared value, and the list sends it to the master and shows the outcome. Shared values
+  outlive a restart, hence the list ignores a choice from before it was there.
 
 ## The overview
 

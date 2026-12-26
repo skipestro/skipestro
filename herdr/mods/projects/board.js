@@ -152,3 +152,28 @@ export function spent(card) {
   const cost = card.costUsd;
   return cost == null ? [tokens(card.tokens)] : [tokens(card.tokens), cost > 0 && cost < 0.01 ? "<$0.01" : `$${cost.toFixed(2)}`];
 }
+
+/** The workers by name with their tunnels, along with machines whose worker has never registered. */
+export function workersOf(workers, tunnels) {
+  const known = new Map(workers.map((worker) => [worker.id, { ...worker, tunnel: null }]));
+  for (const tunnel of tunnels) known.set(tunnel.name, { id: tunnel.name, online: false, ...known.get(tunnel.name), tunnel });
+  return [...known.values()].sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** What a person can do with a worker; nothing if the master does not know its machine. */
+export function controlsOf(worker) {
+  const { tunnel } = worker;
+  if (!tunnel) return [];
+  if (!tunnel.runs) return [{ label: "Start", command: "start" }];
+  const stop = { label: worker.currentTask ? "Stop (its task waits)" : "Stop", command: "stop" };
+  return worker.online && !tunnel.workerProblem ? [stop] : [{ label: "Start again", command: "start" }, stop];
+}
+
+/** Kinds of a task's events that read badly as they are. */
+const EVENTS = { SessionStarted: "Session started", ReviewRequested: "Review requested" };
+
+/** A task's latest event in one line: what it says, or its kind if it says nothing. */
+export function eventOf(event) {
+  if (!event) return "";
+  return event.summary?.replace(/\s+/g, " ").trim() || (EVENTS[event.kind] ?? event.kind);
+}

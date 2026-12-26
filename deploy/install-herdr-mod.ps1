@@ -5,7 +5,8 @@
 
 .DESCRIPTION
     The app's own layouts are read-only, so the panel goes into a copy of its default one, named "projects": made
-    and switched to if it is not there yet, left as it is otherwise.
+    and switched to if it is not there yet. The list of workers is put below the other lists of its side bar whenever
+    it is missing there; otherwise the layout is left as it is.
 
     The projects themselves are in projects.json in the app's folder, which this script never touches;
     herdr/projects.example.json shows its form.
@@ -40,6 +41,12 @@ if (-not (Test-Path -LiteralPath $projects)) {
     Write-Host "List your projects in $projects, as in herdr/projects.example.json."
 }
 
+# The side bar's column of lists, or nothing in a layout that was made over.
+function Find-SidebarLists($Root) {
+    $sidebar = @($Root['children']).Where({ $_ -and $_['id'] -eq 'sidebar' })[0]
+    if ($sidebar) { @($sidebar['children']).Where({ $_ -and $_['id'] -eq 'sidebar-lists' })[0] }
+}
+
 $layout = Join-Path $AppHome 'layouts/projects.json'
 if (-not (Test-Path -LiteralPath $layout)) {
     $env:HERDR_APP_HOME = $AppHome
@@ -49,12 +56,27 @@ if (-not (Test-Path -LiteralPath $layout)) {
 
     $root = Get-Content -LiteralPath $layout -Raw | ConvertFrom-Json -AsHashtable
     $root['title'] = 'Projects'
-    $sidebar = $root['children'].Where({ $_['id'] -eq 'sidebar' })[0]
-    $lists = $sidebar ? $sidebar['children'].Where({ $_['id'] -eq 'sidebar-lists' })[0] : $null
+    $lists = Find-SidebarLists $root
     if (-not $lists) { throw "Herdr's main layout has no list of spaces to put the projects above; add the mod to $layout by hand." }
 
     $block = [ordered]@{ id = 'projects'; type = 'block'; size = @{ weight = 1 }; content = @{ mod = 'projects' } }
     $lists['children'] = @($block) + $lists['children']
     $root | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $layout
     Write-Host 'Made the layout "projects"; ctrl-shift-l switches between layouts.'
+}
+
+$text = Get-Content -LiteralPath $layout -Raw
+if ($text -notmatch '"view"\s*:\s*"workers"') {
+    $root = $text | ConvertFrom-Json -AsHashtable
+    $lists = Find-SidebarLists $root
+    if ($lists) {
+        $props = @{ view = 'workers' }
+        $block = [ordered]@{ id = 'workers'; type = 'block'; size = @{ weight = 1 }; min = 90; content = [ordered]@{ mod = 'projects'; props = $props } }
+        $lists['children'] = @($lists['children']) + $block
+        $root | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $layout
+        Write-Host 'Put the list of workers into the layout "projects".'
+    }
+    else {
+        Write-Warning "$layout has no lists in a side bar to put the workers below; add a block with the mod ""projects"" and the props { ""view"": ""workers"" } by hand."
+    }
 }

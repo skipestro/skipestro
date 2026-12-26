@@ -37,8 +37,8 @@
   turns, pushing, releasing
 - [hc-runtime.md](hc-runtime.md) — sessions of Claude Code and Qwen Code in herdr terminals (`hc`): hooks, startup dialogs, the
   agent's system prompt and settings, questions to a person
-- [herdr-panel.md](herdr-panel.md) — the panel of projects, workspaces and sessions in the Herdr app, and the
-  overview with the task board
+- [herdr-panel.md](herdr-panel.md) — the panel of projects, workspaces and sessions in the Herdr app, the list of
+  workers, and the overview with the task board
 - [forge.md](forge.md) — Forgejo: issues imported as tasks, pull requests, reviews, issue comments
 - [web-ui.md](web-ui.md) — the Blazor UI on Fluent UI: layout, live pages, dashboard, task pages
 - [mcp.md](mcp.md) — the `/mcp` server for agents such as Claude Code, `wait_for_task`

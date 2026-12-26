@@ -8,6 +8,15 @@ export async function cards() {
   return response.json();
 }
 
+/** The registered workers, and the tunnels to the machines the master can start and stop them on. */
+export async function workers() {
+  return Promise.all(["/workers", "/tunnels"].map(async (path) => {
+    const response = await fetch(MASTER + path);
+    if (!response.ok) throw new Error(`The master answered ${response.status}.`);
+    return response.json();
+  }));
+}
+
 /** The master's version and its update, or null from a master too old to tell. */
 export async function update() {
   const response = await fetch(`${MASTER}/update`);
