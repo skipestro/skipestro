@@ -90,7 +90,8 @@ export class Workers {
     return v_flex().pb(6)
       .child(h_flex().h(28).pl(8).pr(4).gap(7).items_center()
         .child(div().id(`online-${id}`).flex_none().tooltip(worker.online ? "Online" : "Offline").child(this.dot(worker)))
-        .child(div().flex_1().min_w(0).truncate().child(id))
+        .child(h_flex().flex_1().min_w(0).gap(5).items_center().child(div().min_w(0).truncate().child(id))
+          .when(Boolean(this.busy[id]), (el) => el.children(["·", this.busy[id] ?? ""].map((text) => div().flex_none().text_size(11.5).text_color(t.muted).child(text)))))
         .when(Boolean(worker.version), (el) => el.child(div().id(`version-${id}`).flex_none().text_size(11)
           .text_color(notUpdated ? t.blocked : t.dim).tooltip(notUpdated ?? "The worker's version")
           .child(notUpdated ? `${versionOf(worker.version)} (!)` : versionOf(worker.version))))
@@ -98,7 +99,6 @@ export class Workers {
           .text_color(t.muted).hover((s) => s.bg(t.selected).text_color(t.foreground)).tooltip("What to do with the worker")
           .on_click(() => this.openMenu(worker))
           .child(svg("mods/workspace-chrome/chevron-down.svg").size(13).flex_none()))))
-      .when(Boolean(this.busy[id]), (el) => el.child(div().pl(22).pr(8).child(line(this.busy[id]))))
       .when(Boolean(problem) && !this.busy[id], (el) => el.child(div().id(`problem-${id}`).pl(22).pr(8).tooltip(problem ?? "").child(line(problem ?? "").text_color(t.blocked))))
       .child(task
         ? v_flex().id(`task-${id}`).ml(14).mr(4).px(8).py(3).gap(1).rounded(7).hover((s) => s.bg(t.hover)).tooltip(task.title)

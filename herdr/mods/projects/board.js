@@ -189,7 +189,7 @@ export function controlsOf(worker) {
   if (!tunnel) return [];
   const start = { label: "Start", command: "start" };
   if (!tunnel.runs) return [start];
-  const stop = { label: worker.currentTask ? "Stop (its task waits)" : "Stop", command: "stop" };
+  const stop = { label: "Stop", command: "stop" };
   const update = worker.update?.error ? [{ label: "Update", command: "update" }] : [];
   // Closed for the update, it can only start as the new version, so starting it is the update.
   if (update.length && worker.update.down) return [...update, stop];
