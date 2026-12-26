@@ -4,10 +4,11 @@
     Builds the nodes into a folder the installers take them from.
 
 .DESCRIPTION
-    A self-contained build of the master and of the worker for 64-bit Windows, so that a node needs no .NET
-    installed. This stands in for published releases: the installers' -Source points at what it writes.
+    A self-contained build of the master, of the worker and of the agentswarm command for 64-bit Windows, so that a node
+    needs no .NET installed. This stands in for published releases: the installers' -Source points at what it writes.
+    The command's folder holds the worker's build and installer too, which it sets up workers from.
 
-    Both carry the version GitVersion works out for the commit built (GitVersion.yml) as their product version, with
+    All carry the version GitVersion works out for the commit built (GitVersion.yml) as their product version, with
     the commit after a '+'. It needs the full history of the repository, not a shallow clone.
 #>
 [CmdletBinding()]
@@ -36,7 +37,7 @@ if ($LASTEXITCODE -ne 0) {
 $version = $gitVersion | Out-String | ConvertFrom-Json
 Write-Host "Building version $($version.SemVer)."
 
-foreach ($node in @('Master', 'Worker')) {
+foreach ($node in @('Master', 'Worker', 'Cli')) {
     $target = Join-Path $Output $node.ToLowerInvariant()
     if (Test-Path $target) {
         Remove-Item $target -Recurse -Force
@@ -49,5 +50,9 @@ foreach ($node in @('Master', 'Worker')) {
 
     Write-Host "$node built into $(Resolve-Path $target)."
 }
+
+$cli = Join-Path $Output 'cli'
+Copy-Item (Join-Path $Output 'worker') (Join-Path $cli 'worker') -Recurse
+Copy-Item (Join-Path $PSScriptRoot 'install-herdr-worker.ps1') $cli
 
 Write-Host "Version $($version.SemVer) built into $(Resolve-Path $Output)."

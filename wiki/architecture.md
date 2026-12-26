@@ -5,7 +5,8 @@ title: Architecture
 ## Projects
 
 `Contracts` (envelope, message records, subjects) ← `Messaging` (SQLite, outbox/inbox, NATS) ← `Master`
-(ASP.NET minimal API) and `Worker` (generic host).
+(ASP.NET minimal API) and `Worker` (generic host). `Cli`, the `agentswarm` command, knows the master by its HTTP API
+alone.
 
 - How nodes talk: [messaging.md](messaging.md).
 - The master: [tasks.md](tasks.md), [forge.md](forge.md), [web-ui.md](web-ui.md), [mcp.md](mcp.md).

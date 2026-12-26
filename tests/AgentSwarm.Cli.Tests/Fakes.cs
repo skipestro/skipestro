@@ -1,0 +1,138 @@
+using System.Text;
+using System.Text.Json;
+
+namespace AgentSwarm.Cli.Tests;
+
+/// <summary>A terminal whose person says yes, or nobody at all.</summary>
+internal sealed class FakeTerminal : ITerminal
+{
+    public bool Interactive { get; set; } = true;
+
+    public string Answer { get; set; } = "";
+
+    public List<string> Lines { get; } = [];
+
+    public void Write(string text) => Lines.Add(text);
+
+    public string Ask(string question) => Interactive ? Answer : "";
+
+    public bool Confirm(string question) => Interactive;
+}
+
+/// <summary>A master that connects a tunnel, and sees a worker, once the worker's machine is ready for it.</summary>
+internal sealed class FakeMaster(FakeMachine machine) : IMaster
+{
+    public const string Key = "ssh-ed25519 AAAAmaster agentswarm-master";
+
+    public Dictionary<string, TunnelInfo> Tunnels { get; } = [];
+
+    public string? TunnelError { get; set; }
+
+    public Task<string> GetKeyAsync(CancellationToken cancellationToken) => Task.FromResult(Key);
+
+    public Task<IReadOnlyList<TunnelInfo>> GetTunnelsAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<TunnelInfo>>([.. Tunnels.Values]);
+
+    public Task SaveTunnelAsync(string name, string target, IReadOnlyList<string> hostKeys, IReadOnlyList<int> ports, CancellationToken cancellationToken)
+    {
+        machine.Steps.Add($"tunnel {name} {target} [{string.Join(',', hostKeys)}] [{string.Join(',', ports)}]");
+        var state = TunnelError is null && machine.KeyLetIn ? "Connected" : "Down";
+        Tunnels[name] = new TunnelInfo(name, target, [2222, 4222, .. ports], ports, state, DateTimeOffset.UtcNow, TunnelError);
+        return Task.CompletedTask;
+    }
+
+    public Task RemoveTunnelAsync(string name, CancellationToken cancellationToken)
+    {
+        machine.Steps.Add($"remove tunnel {name}");
+        Tunnels.Remove(name);
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<WorkerInfo>> GetWorkersAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<WorkerInfo>>(
+            machine.Installed ? [new WorkerInfo("laptop-7", machine.Running, "Idle", "1.2.0+abc", ["app"])] : []);
+}
+
+/// <summary>A worker's machine behind ssh, hc and the installer; <see cref="Steps"/> has what was changed, in order.</summary>
+internal sealed class FakeMachine : IPrograms
+{
+    public List<string> Steps { get; } = [];
+
+    public bool Reachable { get; set; } = true;
+
+    public bool Administrator { get; set; }
+
+    public bool InHerdr { get; set; }
+
+    public bool KeyLetIn { get; set; }
+
+    public bool Installed { get; set; }
+
+    public bool Running { get; set; }
+
+    public string Version { get; set; } = "1.2.0+abc";
+
+    public string? InstallerFailure { get; set; }
+
+    public Task<ProgramResult> RunAsync(string program, IReadOnlyList<string> arguments, CancellationToken cancellationToken) =>
+        Task.FromResult((program, arguments[0]) switch
+        {
+            ("ssh", "-G") => Ok("user agent\nhostname 192.168.1.7\nport 2200\nidentityfile ~/.ssh/id_rsa\n"),
+            ("ssh-keygen", "-F") when arguments[1] == "[192.168.1.7]:2200" =>
+                Ok("# Host found: line 1\n|1|abc=|def= ssh-ed25519 AAAAhost\n@revoked * ssh-rsa AAAAold\n"),
+            ("ssh-keygen", "-F") => new ProgramResult(1, "", ""),
+            ("ssh", _) when !Reachable => new ProgramResult(255, "", "ssh: connect to host laptop port 22: Connection timed out"),
+            ("ssh", _) => Remote(Encoding.Unicode.GetString(Convert.FromBase64String(arguments[^1].Split(' ')[^1]))),
+            ("hc", "machine") => Ok(InHerdr ? """{"machines":[{"name":"lap","target":"agent@laptop"}]}""" : """{"machines":[]}"""),
+            ("hc", "run") => Start(arguments),
+            _ => throw new InvalidOperationException($"{program} {string.Join(' ', arguments)}"),
+        });
+
+    public Task<int> RunHereAsync(string program, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    {
+        if (program == "hc")
+        {
+            Steps.Add("add to herdr");
+            InHerdr = true;
+            return Task.FromResult(0);
+        }
+
+        Steps.Add($"install {string.Join(' ', arguments.SkipWhile(a => a != "-Target").Where(a => !a.Contains("cli-tests", StringComparison.Ordinal)))}");
+        if (InstallerFailure is not null)
+        {
+            return Task.FromResult(1);
+        }
+
+        Installed = true;
+        return Task.FromResult(0);
+    }
+
+    private static ProgramResult Ok(string output) => new(0, output, "");
+
+    private ProgramResult Start(IReadOnlyList<string> arguments)
+    {
+        Steps.Add($"start on {arguments[arguments.ToList().IndexOf("--on") + 1]}");
+        Running = true;
+        return Ok("{}");
+    }
+
+    private ProgramResult Remote(string script)
+    {
+        if (script.Contains("ConvertTo-Json", StringComparison.Ordinal))
+        {
+            return Ok(JsonSerializer.Serialize(new RemoteMachine(
+                "agent",
+                Administrator,
+                "LAPTOP.7",
+                Installed ? "laptop-7" : null,
+                Installed ? Version : null,
+                Running,
+                Installed ? "ssh-ed25519 AAAAworker" : null,
+                @"C:\w\start.ps1")));
+        }
+
+        KeyLetIn = script.Contains("permitlisten", StringComparison.Ordinal);
+        Steps.Add(KeyLetIn ? "let the key in" : "take the key off");
+        return Ok("");
+    }
+}

@@ -10,7 +10,8 @@
     herdr-core (hc) and the agents the worker is to run: Claude Code as claude.exe, Qwen Code installed with npm.
 
     With -Target it copies the build and itself to that machine and runs there as the user of the SSH connection,
-    which has to work with a key. deploy/connect-worker.ps1 then gives that machine the way to NATS and the forge.
+    which has to work with a key. `agentswarm worker add` runs it so, after it has the master open a tunnel, through
+    which that machine reaches NATS and the forge.
 
     -Agents adds agents to the worker's settings and -RemoveAgents takes them out, with all of their settings; the
     first install adds claude if none is named. For claude it asks for the subscription token (made by

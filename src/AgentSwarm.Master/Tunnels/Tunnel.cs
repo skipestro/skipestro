@@ -90,6 +90,7 @@ public enum TunnelState
 }
 
 /// <summary>
-/// A tunnel with all the ports it forwards, its state, since when it is in it, and ssh's last word on why it is down.
+/// A tunnel with all the ports it forwards, those among them it was given itself, its state, since when it is in it, and ssh's last word on why it is down.
 /// </summary>
-public sealed record TunnelView(string Name, string Target, IReadOnlyList<int> Ports, TunnelState State, DateTimeOffset Since, string? Error);
+public sealed record TunnelView(
+    string Name, string Target, IReadOnlyList<int> Ports, IReadOnlyList<int> FurtherPorts, TunnelState State, DateTimeOffset Since, string? Error);

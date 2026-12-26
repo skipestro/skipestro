@@ -12,13 +12,14 @@
 
     What goes where:
       <InstallRoot>\NATS, <InstallRoot>\Master   the programs, replaced on every upgrade
+      <InstallRoot>\Cli                          the agentswarm command, on the machine's PATH, with the worker it installs
       <DataRoot>\NATS                            NATS configuration and JetStream storage
       <DataRoot>\Master\appsettings.json         the master's settings: catalog, forges, the bot's token;
                                                  readable only by the service and administrators
       <DataRoot>\Master\data                     the master's database
 
-    NATS and the master listen on localhost only: workers run on the same machine until NATS has TLS and
-    per-worker credentials.
+    NATS and the master listen on localhost only: workers on other machines reach them through the master's tunnels, which
+    `agentswarm worker add` sets up.
 
 .EXAMPLE
     pwsh deploy/publish.ps1
@@ -28,6 +29,9 @@
 param(
     # The master's build, as deploy/publish.ps1 writes it.
     [string]$Source = (Join-Path $PSScriptRoot '..' 'artifacts' 'publish' 'master'),
+
+    # The agentswarm command's build, from the same place.
+    [string]$CliSource = (Join-Path $PSScriptRoot '..' 'artifacts' 'publish' 'cli'),
 
     [string]$InstallRoot = (Join-Path $env:ProgramFiles 'AgentSwarm'),
 
@@ -48,6 +52,7 @@ $natsService = 'AgentSwarm-NATS'
 $masterService = 'AgentSwarm-Master'
 $natsProgram = Join-Path $InstallRoot 'NATS'
 $masterProgram = Join-Path $InstallRoot 'Master'
+$cliProgram = Join-Path $InstallRoot 'Cli'
 $natsData = Join-Path $DataRoot 'NATS'
 $masterData = Join-Path $DataRoot 'Master'
 $settings = Join-Path $masterData 'appsettings.json'
@@ -59,7 +64,8 @@ $eventSource = 'AgentSwarm.Master'
 if ($Uninstall) {
     Remove-NodeService $masterService
     Remove-NodeService $natsService
-    Remove-Folders @($masterProgram, $natsProgram)
+    Remove-Folders @($masterProgram, $natsProgram, $cliProgram)
+    Remove-MachinePath $cliProgram
     Remove-EventSource $eventSource
 
     if ((Test-Path $InstallRoot) -and -not (Get-ChildItem $InstallRoot)) {
@@ -80,6 +86,10 @@ if ($Uninstall) {
 
 if (-not (Test-Path (Join-Path $Source 'AgentSwarm.Master.exe'))) {
     throw "No master build in '$Source'. Run deploy/publish.ps1 first, or point -Source at a build."
+}
+
+if (-not (Test-Path (Join-Path $CliSource 'agentswarm.exe'))) {
+    throw "No agentswarm command in '$CliSource'. Run deploy/publish.ps1 first, or point -CliSource at a build."
 }
 
 # NATS: the winget package, copied into the program folder so that the service does not move with winget.
@@ -150,9 +160,13 @@ Start-Service $masterService
 Wait-Until { (Invoke-WebRequest -Uri "$Url/health" -UseBasicParsing -TimeoutSec 5).Content -eq 'Healthy' } 60 `
     "The master did not answer $Url/health within a minute; see the Application event log."
 
+Copy-Program $CliSource $cliProgram
+Add-MachinePath $cliProgram
+
 foreach ($dependent in $dependents) {
     Start-Service $dependent
     Write-Host "Started $dependent again, which stopping NATS had stopped."
 }
 
 Write-Host "The master $(Get-ProgramVersion (Join-Path $masterProgram 'AgentSwarm.Master.exe')) is running: $Url/ (settings: $settings)."
+Write-Host 'Workers on other machines: agentswarm worker add user@host, in a new terminal, without administrator rights.'

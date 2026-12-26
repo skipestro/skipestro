@@ -12,6 +12,7 @@ copyright notices and license texts below come with the copies distributed in Ag
 | Microsoft.FluentUI.AspNetCore.Components.Icons (Fluent UI System Icons) | Copyright (c) Microsoft Corporation |
 | Microsoft.Data.Sqlite | Copyright (c) .NET Foundation and Contributors |
 | Microsoft.Extensions.Configuration.Json, Microsoft.Extensions.Hosting, Microsoft.Extensions.Hosting.WindowsServices | Copyright (c) .NET Foundation and Contributors |
+| System.CommandLine (used by the `agentswarm` command) | Copyright (c) .NET Foundation and Contributors |
 | Microsoft.Extensions.AI.Abstractions (used by the MCP SDK) | Copyright (c) .NET Foundation and Contributors |
 
 ```text

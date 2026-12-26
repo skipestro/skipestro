@@ -31,8 +31,7 @@ who they are, so whoever uses that machine can act as the master or any worker w
 
 ## Tunnels
 
-The master keeps these connections itself (`Tunnels/`), one `ssh` per tunnel; `deploy/connect-worker.ps1` does the same
-by hand, and the two cannot hold one machine's ports at once.
+The master keeps these connections itself (`Tunnels/`), one `ssh` per tunnel.
 
 - Tunnels are in the database, not in the settings, which only administrators can change and which take a restart. They
   are managed at `/tunnels`; like the whole API it asks nobody who they are, so any program on the master's machine can
@@ -41,12 +40,19 @@ by hand, and the two cannot hold one machine's ports at once.
   of them: a worker tells which repositories it serves only once it is connected. `ports` of a tunnel adds others.
 - A tunnel is named after its worker's id, by which the dashboard puts the two together.
 - The service's account sees no user's SSH files, so the master has a key of its own, in `tunnels` beside its database,
-  made when first needed. `GET /tunnel-key` gives its public half for the `authorized_keys` of the worker's user. There
-  it needs no more than
-  `restrict,port-forwarding,permitlisten="127.0.0.1:*",permitopen="127.0.0.1:1",command="exit 1"`.
+  made when first needed. The worker's machine lets it in for port forwarding alone (`RemoteScripts.KeyOptions`).
 - Nobody is there to be asked about an unknown machine, so a tunnel comes with the machine's host keys and accepts no
   other.
 - `ssh` tells that the ports are forwarded only with `-v`, so the state is read from its debug lines.
+
+## The `agentswarm` command
+
+`agentswarm worker add` runs as the person whose Herdr shows the worker: that person's ssh already gets into the machine,
+so it can hand over the master's key and the host keys, which the service could not do for itself. Its steps look at
+what is there instead of keeping a record of what was done.
+
+It refuses a user who is an administrator of the worker's machine: Windows' OpenSSH reads such a user's keys from another
+file, and a worker should not have those rights anyway.
 
 ## Configuration
 
@@ -57,9 +63,9 @@ what an installed node needs.
 ## Versions
 
 `NodeVersion` (in Messaging) is the build's informational version, which a worker sends in `RegisterRequest.Version` and
-the master keeps in `workers.version`. `deploy/publish.ps1` builds both nodes, stamped with the commit's version from
-GitVersion (`GitVersion.yml`: trunk-based, no tags, every commit on master raises it by its Conventional Commits type;
-the tool is pinned in `.config/dotnet-tools.json`); ordinary builds stay `1.0.0`.
+the master keeps in `workers.version`. `deploy/publish.ps1` builds both nodes and the command, stamped with the commit's
+version from GitVersion (`GitVersion.yml`: trunk-based, no tags, every commit on master raises it by its Conventional
+Commits type; the tool is pinned in `.config/dotnet-tools.json`); ordinary builds stay `1.0.0`.
 
 ## Install scripts
 

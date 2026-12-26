@@ -1,0 +1,74 @@
+using System.CommandLine;
+using AgentSwarm.Cli;
+
+var masterOption = new Option<Uri>("--master")
+{
+    Description = "Address of the master.",
+    DefaultValueFactory = _ => new Uri("http://localhost:5080/"),
+    Recursive = true,
+};
+var yesOption = new Option<bool>("--yes", "-y") { Description = "Answer yes to questions that need only a yes." };
+
+var target = new Argument<string>("target") { Description = "The worker's machine and user, as ssh takes it: user@host, or a Host of ~/.ssh/config." };
+var id = new Option<string?>("--id") { Description = "The worker's id on its first installation; by default the computer's name." };
+var repositories = new Option<string[]>("--repository", "-r") { Description = "A repository of the master's catalog it is to serve; may be repeated." };
+var agents = new Option<string[]>("--agent") { Description = "An agent to set up on it: claude or qwen; may be repeated." };
+var ports = new Option<int[]>("--port") { Description = "A further port of this machine's localhost its machine is to reach; may be repeated." };
+var docker = new Option<bool>("--docker") { Description = "Set up Docker for its sessions, in WSL." };
+var add = new Command("add", "Set up a worker on another machine: Herdr, the master's tunnel and the worker itself. Safe to run again.")
+{
+    target, id, repositories, agents, ports, docker, yesOption,
+};
+add.SetAction((parsed, ct) => RunAsync(
+    parsed,
+    commands => commands.AddAsync(
+        new AddWorker(
+            parsed.GetValue(target)!,
+            parsed.GetValue(id),
+            parsed.GetValue(repositories),
+            parsed.GetValue(agents),
+            parsed.GetValue(ports),
+            parsed.GetValue(docker),
+            parsed.GetValue(yesOption)),
+        ct)));
+
+var list = new Command("list", "List the workers and the master's tunnels to their machines.");
+list.SetAction((parsed, ct) => RunAsync(parsed, commands => commands.ListAsync(ct)));
+
+var name = new Argument<string>("name") { Description = "The worker's id, as worker list shows it." };
+var force = new Option<bool>("--force") { Description = "Remove the tunnel even if its machine cannot be reached; the master's key then stays there." };
+var remove = new Command("remove", "Close the tunnel to a worker's machine and take the master's key off it. The worker stays installed.")
+{
+    name, force, yesOption,
+};
+remove.SetAction((parsed, ct) => RunAsync(
+    parsed, commands => commands.RemoveAsync(parsed.GetValue(name)!, parsed.GetValue(yesOption), parsed.GetValue(force), ct)));
+
+var root = new RootCommand("Sets up AgentSwarm's workers. Run it as the user whose Herdr shows them.")
+{
+    new Command("worker", "Workers on other machines.") { add, list, remove },
+};
+root.Options.Add(masterOption);
+return await root.Parse(args).InvokeAsync();
+
+async Task<int> RunAsync(ParseResult parsed, Func<WorkerCommands, Task> run)
+{
+    var programs = new SystemPrograms();
+    using var master = new MasterClient(parsed.GetValue(masterOption)!);
+    try
+    {
+        await run(new WorkerCommands(
+            new SystemTerminal(), programs, master, new Herdr(programs, Herdr.DefaultCommand()), WorkerPackage.Beside(AppContext.BaseDirectory)));
+        return 0;
+    }
+    catch (CliException ex)
+    {
+        await Console.Error.WriteLineAsync(ex.Message);
+        return 1;
+    }
+    catch (OperationCanceledException)
+    {
+        await Console.Error.WriteLineAsync("Cancelled. Run the command again to go on.");
+        return 1;
+    }
+}

@@ -108,6 +108,30 @@ function Copy-Program([string]$Source, [string]$Target, [string[]]$Keep = @()) {
     $global:LASTEXITCODE = 0
 }
 
+# Changes the machine's PATH through the registry, where entries such as %SystemRoot% stay as they are written.
+function Edit-MachinePath([scriptblock]$Edit) {
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment', $true)
+    try {
+        $before = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+        $after = @(& $Edit @($before -split ';' | Where-Object { $_ })) -join ';'
+        if (-not $after) { throw 'The PATH of the machine would be empty; it is left as it was.' }
+        if ($after -eq $before) { return }
+        $key.SetValue('Path', $after, 'ExpandString')
+    }
+    finally { $key.Dispose() }
+
+    # Setting any variable tells running programs, such as the desktop, to read them again.
+    [Environment]::SetEnvironmentVariable('AGENTSWARM_PATH_CHANGED', $null, 'Machine')
+}
+
+function Add-MachinePath([string]$Folder) {
+    Edit-MachinePath { param($entries) $entries; if ($entries -notcontains $Folder) { $Folder } }
+}
+
+function Remove-MachinePath([string]$Folder) {
+    Edit-MachinePath { param($entries) $entries | Where-Object { $_ -ne $Folder } }
+}
+
 # The version deploy/publish.ps1 stamped on a program: its product version, the commit after a '+'.
 function Get-ProgramVersion([string]$Program) {
     (Get-Item $Program).VersionInfo.ProductVersion

@@ -1,0 +1,99 @@
+using System.Net;
+using System.Net.Http.Json;
+
+namespace AgentSwarm.Cli;
+
+/// <summary>A tunnel as the master shows it: all its ports, and those it was given besides the master's own.</summary>
+internal sealed record TunnelInfo(
+    string Name, string Target, IReadOnlyList<int> Ports, IReadOnlyList<int> FurtherPorts, string State, DateTimeOffset Since, string? Error);
+
+/// <summary>A registered worker, as far as the commands show it.</summary>
+internal sealed record WorkerInfo(string Id, bool Online, string State, string? Version, IReadOnlyList<string> Repositories);
+
+/// <summary>The master's API, as far as setting up workers needs it.</summary>
+internal interface IMaster
+{
+    /// <summary>The master's public SSH key; also tells whether the master is there and knows tunnels.</summary>
+    Task<string> GetKeyAsync(CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<TunnelInfo>> GetTunnelsAsync(CancellationToken cancellationToken);
+
+    Task SaveTunnelAsync(string name, string target, IReadOnlyList<string> hostKeys, IReadOnlyList<int> ports, CancellationToken cancellationToken);
+
+    Task RemoveTunnelAsync(string name, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<WorkerInfo>> GetWorkersAsync(CancellationToken cancellationToken);
+}
+
+internal sealed class MasterClient(Uri address) : IMaster, IDisposable
+{
+    private readonly HttpClient _http = new() { BaseAddress = address, Timeout = TimeSpan.FromSeconds(30) };
+
+    public async Task<string> GetKeyAsync(CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Get, "tunnel-key", null, cancellationToken);
+        await CheckAsync(response, cancellationToken);
+        return (await response.Content.ReadFromJsonAsync<KeyDto>(cancellationToken))!.PublicKey;
+    }
+
+    public Task<IReadOnlyList<TunnelInfo>> GetTunnelsAsync(CancellationToken cancellationToken) =>
+        ListAsync<TunnelInfo>("tunnels", cancellationToken);
+
+    public Task<IReadOnlyList<WorkerInfo>> GetWorkersAsync(CancellationToken cancellationToken) =>
+        ListAsync<WorkerInfo>("workers", cancellationToken);
+
+    public async Task SaveTunnelAsync(
+        string name, string target, IReadOnlyList<string> hostKeys, IReadOnlyList<int> ports, CancellationToken cancellationToken)
+    {
+        using var body = JsonContent.Create(new { target, hostKeys, ports });
+        using var response = await SendAsync(HttpMethod.Put, $"tunnels/{Uri.EscapeDataString(name)}", body, cancellationToken);
+        await CheckAsync(response, cancellationToken);
+    }
+
+    public async Task RemoveTunnelAsync(string name, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Delete, $"tunnels/{Uri.EscapeDataString(name)}", null, cancellationToken);
+        if (response.StatusCode != HttpStatusCode.NotFound)
+        {
+            await CheckAsync(response, cancellationToken);
+        }
+    }
+
+    public void Dispose() => _http.Dispose();
+
+    private async Task<IReadOnlyList<T>> ListAsync<T>(string path, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Get, path, null, cancellationToken);
+        await CheckAsync(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<List<T>>(cancellationToken) ?? [];
+    }
+
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, HttpContent? body, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, path) { Content = body };
+        try
+        {
+            return await _http.SendAsync(request, cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            throw new CliException($"The master does not answer at {address}: {ex.Message}");
+        }
+    }
+
+    private async Task CheckAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        // What a tunnel or a worker is missing from is told apart by the callers; here the address itself is unknown.
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            throw new CliException($"The master at {address} is too old to keep tunnels: upgrade it with deploy/install-master.ps1.");
+        }
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new CliException($"The master refused the request ({(int)response.StatusCode}): {await response.Content.ReadAsStringAsync(cancellationToken)}");
+        }
+    }
+
+    private sealed record KeyDto(string PublicKey);
+}

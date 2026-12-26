@@ -16,6 +16,7 @@ still to do is in the issues, ideas not yet decided on the
 | `src/AgentSwarm.Contracts` | Message envelope, message types and NATS subjects shared by master and worker |
 | `src/AgentSwarm.Messaging` | SQLite storage, transactional outbox and inbox, NATS publishing and consuming |
 | `src/AgentSwarm.Master` | Master: task API, worker registry, scheduler, worker event handling |
+| `src/AgentSwarm.Cli` | The `agentswarm` command, which sets up workers on other machines |
 | `src/AgentSwarm.Worker` | Worker: git worktrees, sessions in herdr terminals, task execution |
 | `tests/` | .NET tests, including full-cycle tests with a fake herdr-core |
 | `compose.yaml` | Local NATS server with JetStream |
@@ -361,11 +362,24 @@ A worker that runs its sessions in herdr terminals belongs to the user whose her
 administrator rights, on this machine or over SSH on another one, and is started and closed by hand. On the worker's
 machine that user needs Git for Windows, PowerShell 7, herdr-core and the agents to run: Claude Code as `claude.exe` (its
 own installer, not npm's), Qwen Code from npm with Node.js 22 or later; [Preparing a machine](#preparing-a-machine) installs the first two. For another Windows machine, reachable
-by SSH with a key and added with `hc machine add`:
+by SSH with a key, `agentswarm worker add` does all of it; the master's installer puts the command on the PATH:
 
 ```powershell
-pwsh deploy/publish.ps1                                                                       # if not built yet
-pwsh deploy/install-herdr-worker.ps1 -Target agent@laptop -Repositories test-repo             # without -Target: here
+agentswarm worker add agent@laptop --repository test-repo   # as the user whose Herdr shows the worker, no administrator
+agentswarm worker list                                      # the workers, and the master's tunnels to their machines
+agentswarm worker remove <id>                               # closes the tunnel; the worker stays installed there
+```
+
+It adds the machine to Herdr, lets the master's key in there for port forwarding alone, has the master open its tunnel to
+NATS and the forge (`--port` adds ports), installs the worker and offers to start it. Every step is skipped where it is
+done already, so run it again after a failure, or, with the worker closed, to upgrade it. The worker's user must not be an
+administrator there.
+
+On this machine, or to set further options, run the worker's installer itself:
+
+```powershell
+pwsh deploy/publish.ps1                                                   # if not built yet
+pwsh deploy/install-herdr-worker.ps1 -Repositories test-repo              # -Target agent@laptop: there
 ```
 
 The worker's settings are in `%LOCALAPPDATA%\AgentSwarm\Worker\appsettings.json` on its machine, its agents under `Agents`,
@@ -383,11 +397,10 @@ it `docker run` and `docker exec` show no output from Windows. In paths to mount
 listens on `127.0.0.1:2375` and asks for no password: any program on that machine can use it, and with it the files of
 the worker's user. Do not combine it with Docker Desktop exposing the same port.
 
-Start the tunnel in a terminal here and the worker in one there; `Ctrl+C` closes either:
+Start the worker in a terminal of its machine, best in Herdr; `Ctrl+C` closes it:
 
 ```powershell
-pwsh deploy/connect-worker.ps1 -Target agent@laptop                        # here: NATS and the forge's SSH, reconnects
-pwsh -NoProfile -File "$env:LOCALAPPDATA\AgentSwarm\Worker\start.ps1"      # there, in a herdr space of that machine
+pwsh -NoProfile -File "$env:LOCALAPPDATA\AgentSwarm\Worker\start.ps1"
 ```
 
 A task the worker was running when it closed goes on when it starts again. Running the installer again, with the worker

@@ -1,0 +1,175 @@
+namespace AgentSwarm.Cli.Tests;
+
+public sealed class WorkerCommandsTests : IDisposable
+{
+    private const string Tunnel = "tunnel laptop-7 agent@192.168.1.7:2200 [ssh-ed25519 AAAAhost] []";
+
+    private readonly FakeMachine _machine = new();
+    private readonly FakeTerminal _terminal = new();
+    private readonly FakeMaster _master;
+    private readonly WorkerCommands _commands;
+    private readonly string _folder = Directory.CreateTempSubdirectory("cli-tests").FullName;
+
+    public WorkerCommandsTests()
+    {
+        _master = new FakeMaster(_machine);
+        var script = Path.Combine(_folder, "install-herdr-worker.ps1");
+        File.WriteAllText(script, "");
+        _commands = new WorkerCommands(
+            _terminal, _machine, _master, new Herdr(_machine, "hc"), new WorkerPackage(script, _folder, "1.2.0+abc"), TimeSpan.FromMilliseconds(20));
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    [Fact]
+    public async Task New_worker_is_set_up_from_herdr_to_the_running_worker()
+    {
+        await _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app", "docs"], Agents: ["qwen"]), Ct);
+
+        Assert.Equal(
+            [
+                "add to herdr",
+                "let the key in",
+                Tunnel,
+                "install -Target agent@laptop -Source -WorkerId laptop-7 -Repositories app,docs -Agents qwen",
+                "start on lap",
+            ],
+            _machine.Steps);
+        Assert.Equal("The worker 'laptop-7' is online.", _terminal.Lines[^1]);
+    }
+
+    [Fact]
+    public async Task Repositories_not_given_are_asked_for()
+    {
+        _terminal.Answer = "app, docs";
+
+        await _commands.AddAsync(new AddWorker("agent@laptop"), Ct);
+
+        Assert.Contains("install -Target agent@laptop -Source -WorkerId laptop-7 -Repositories app,docs", _machine.Steps);
+    }
+
+    [Fact]
+    public async Task Run_again_it_does_only_what_is_missing()
+    {
+        _machine.InstallerFailure = "no claude.exe";
+        await Assert.ThrowsAsync<CliException>(() => _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app"], Ports: [5555]), Ct));
+        Assert.DoesNotContain("start on lap", _machine.Steps);
+        _machine.InstallerFailure = null;
+        _machine.Steps.Clear();
+
+        await _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app"]), Ct);
+
+        // The key and the tunnel are given again, which changes nothing; the port given before stays.
+        Assert.Equal(
+            ["let the key in", Tunnel.Replace("[]", "[5555]", StringComparison.Ordinal), "install -Target agent@laptop -Source -WorkerId laptop-7 -Repositories app", "start on lap"],
+            _machine.Steps);
+
+        _machine.Steps.Clear();
+        await _commands.AddAsync(new AddWorker("agent@laptop"), Ct);
+        Assert.Equal(2, _machine.Steps.Count);
+        Assert.Contains(_terminal.Lines, l => l.Contains("ssh-ed25519 AAAAworker", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Administrator_is_refused_before_anything_is_changed()
+    {
+        _machine.Administrator = true;
+
+        var refused = await Assert.ThrowsAsync<CliException>(() => _commands.AddAsync(new AddWorker("agent@laptop"), Ct));
+
+        Assert.Contains("administrator", refused.Message, StringComparison.Ordinal);
+        Assert.Empty(_machine.Steps);
+        Assert.Empty(_master.Tunnels);
+    }
+
+    [Theory]
+    [InlineData("-oProxyCommand=calc")]
+    [InlineData("agent@laptop:2200")]
+    public async Task Target_ssh_would_take_for_something_else_is_refused(string target)
+    {
+        await Assert.ThrowsAsync<CliException>(() => _commands.AddAsync(new AddWorker(target), Ct));
+
+        Assert.Empty(_machine.Steps);
+    }
+
+    [Fact]
+    public async Task Tunnel_that_does_not_come_up_stops_before_the_worker()
+    {
+        _master.TunnelError = "Error: remote port forwarding failed for listen port 4222";
+
+        var failed = await Assert.ThrowsAsync<CliException>(() => _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app"]), Ct));
+
+        Assert.Contains("listen port 4222", failed.Message, StringComparison.Ordinal);
+        Assert.Contains("a tunnel opened by hand", failed.Message, StringComparison.Ordinal);
+        Assert.Equal(Tunnel, _machine.Steps[^1]);
+    }
+
+    [Fact]
+    public async Task Running_worker_of_another_version_is_not_touched()
+    {
+        (_machine.InHerdr, _machine.Installed, _machine.Running, _machine.Version) = (true, true, true, "1.1.0+old");
+
+        await _commands.AddAsync(new AddWorker("agent@laptop"), Ct);
+
+        Assert.Equal(["let the key in", Tunnel], _machine.Steps);
+        Assert.Contains(_terminal.Lines, l => l.Contains("upgrade it to 1.2.0", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Worker_is_not_started_when_nobody_can_say_so()
+    {
+        _terminal.Interactive = false;
+        (_machine.InHerdr, _machine.Installed) = (true, true);
+
+        await _commands.AddAsync(new AddWorker("agent@laptop"), Ct);
+        Assert.DoesNotContain("start on lap", _machine.Steps);
+
+        await _commands.AddAsync(new AddWorker("agent@laptop", Yes: true), Ct);
+        Assert.Contains("start on lap", _machine.Steps);
+    }
+
+    [Fact]
+    public async Task Removed_worker_loses_its_tunnel_and_the_key()
+    {
+        await _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app"]), Ct);
+        _machine.Steps.Clear();
+
+        await _commands.RemoveAsync("laptop-7", yes: true, force: false, Ct);
+
+        Assert.Equal(["take the key off", "remove tunnel laptop-7"], _machine.Steps);
+        Assert.True(_machine.Installed);
+    }
+
+    [Fact]
+    public async Task Unreachable_worker_is_removed_only_by_force()
+    {
+        await _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app"]), Ct);
+        _machine.Reachable = false;
+
+        await Assert.ThrowsAsync<CliException>(() => _commands.RemoveAsync("laptop-7", yes: true, force: false, Ct));
+        Assert.Single(_master.Tunnels);
+
+        await _commands.RemoveAsync("laptop-7", yes: true, force: true, Ct);
+        Assert.Empty(_master.Tunnels);
+        Assert.Contains(_terminal.Lines, l => l.Contains("key is still in", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task List_has_workers_with_and_without_tunnels()
+    {
+        _machine.Installed = true;
+        _master.Tunnels["other"] = new TunnelInfo("other", "agent@other", [4222], [], "Down", DateTimeOffset.UtcNow, "Connection timed out");
+
+        await _commands.ListAsync(Ct);
+
+        Assert.Equal(
+            [
+                "WORKER    STATE           VERSION  TUNNEL",
+                "laptop-7  offline         1.2.0    -",
+                "other     not registered  -        Down, agent@other: Connection timed out",
+            ],
+            _terminal.Lines);
+    }
+}

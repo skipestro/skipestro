@@ -147,7 +147,7 @@ public sealed class TunnelService(
         var status = _runs.TryGetValue(tunnel.Name, out var run) && run.Fingerprint == Fingerprint(tunnel)
             ? run.Status
             : new Status(TunnelState.Connecting, timeProvider.GetUtcNow(), null);
-        return new TunnelView(tunnel.Name, tunnel.Target, TunnelPorts.For(options.Value, tunnel.Ports), status.State, status.Since, status.Error);
+        return new TunnelView(tunnel.Name, tunnel.Target, TunnelPorts.For(options.Value, tunnel.Ports), tunnel.Ports, status.State, status.Since, status.Error);
     }
 
     private static string Fingerprint(Tunnel tunnel) => JsonSerializer.Serialize(tunnel);
