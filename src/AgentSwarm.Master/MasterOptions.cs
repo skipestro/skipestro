@@ -32,6 +32,9 @@ public sealed class MasterOptions
     /// <summary>How the master brings those workers to its own version.</summary>
     public UpdateOptions Updates { get; set; } = new();
 
+    /// <summary>Where newer versions of the master itself come from.</summary>
+    public ReleaseOptions Releases { get; set; } = new();
+
     /// <summary>How often the scheduler looks for queued tasks.</summary>
     public TimeSpan SchedulerInterval { get; set; } = TimeSpan.FromSeconds(1);
 
@@ -151,6 +154,22 @@ public sealed class SupervisorOptions
 
     /// <summary>How long after a machine did not take the command the next is tried.</summary>
     public TimeSpan RetryDelay { get; set; } = TimeSpan.FromMinutes(1);
+}
+
+/// <summary>Where the master looks for its own next version. The updater reads the source from the same settings file.</summary>
+public sealed class ReleaseOptions
+{
+    /// <summary>
+    /// A folder or an https address with the files deploy/publish.ps1 writes to <c>release</c>; without one the master is
+    /// updated by its installer only.
+    /// </summary>
+    public string? Source { get; set; }
+
+    /// <summary>The file the updater tells its progress in; the installer sets it.</summary>
+    public string? StatusPath { get; set; }
+
+    /// <summary>How often it is looked for.</summary>
+    public TimeSpan CheckInterval { get; set; } = TimeSpan.FromMinutes(1);
 }
 
 /// <summary>How long the steps of a worker's change to another version may take.</summary>

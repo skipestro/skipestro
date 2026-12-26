@@ -331,5 +331,16 @@ internal static class MasterSchema
             -- 1 if the master is to keep the worker of that machine running.
             ALTER TABLE tunnels ADD COLUMN runs INTEGER NOT NULL DEFAULT 0;
             """),
+        new(
+            36,
+            "versions that began to work",
+            """
+            -- The versions of the master that got past the migrations. The updater reads it before it goes back to the
+            -- last version: one that is here may have sent messages the older database would know nothing of.
+            CREATE TABLE node_starts (
+                version    TEXT PRIMARY KEY,
+                started_at TEXT NOT NULL
+            );
+            """),
     ];
 }

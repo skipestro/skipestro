@@ -358,14 +358,31 @@ Both services listen on localhost only; a worker on another machine reaches them
 
 ### Signed releases
 
-The master brings its workers to its own version, as long as the build was signed. Once, on the machine that builds, make the key and commit its public half:
+An installed master can put a newer version in its own place, and brings its workers to it, as long as the build was signed.
+Once, on the machine that builds, make the key and commit its public half:
 
 ```powershell
 pwsh deploy/new-release-key.ps1
 ```
 
 The private half stays in `~\.agentswarm\release-key.pem`; keep a copy, since nodes accept nothing signed with another key.
-From then on `publish.ps1` signs what it builds.
+From then on `publish.ps1` signs what it builds and puts the whole of it into `artifacts/publish/release`. Tell the master
+where to look for that, in its settings: the folder itself, which the service has to be able to read, or an `https` address
+that serves its files.
+
+```json
+"Master": { "Releases": { "Source": "D:\\Repositories\\Agent-Swarm\\artifacts\\publish\\release" } }
+```
+
+The master looks there every minute. `GET /update` tells what it found, and `POST /update` installs it:
+
+```powershell
+Invoke-RestMethod -Method Post http://localhost:5080/update
+```
+
+The service `AgentSwarm-Updater` then replaces the master and the `agentswarm` command, which takes the master off for a
+moment; the workers go on meanwhile. A version that does not come up gives way to the last one. NATS and the services
+themselves are changed only by the installer, which also has to be run once for the updater to be there.
 
 ## Installing a worker on Windows
 

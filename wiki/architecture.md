@@ -6,7 +6,8 @@ title: Architecture
 
 `Contracts` (envelope, message records, subjects) ← `Messaging` (SQLite, outbox/inbox, NATS) ← `Master`
 (ASP.NET minimal API) and `Worker` (generic host). `Cli`, the `agentswarm` command, knows the master by its HTTP API
-alone.
+alone. `Updater` replaces the installed master ([deployment.md](deployment.md)) and shares only the releases and the
+database file with it.
 
 - How nodes talk: [messaging.md](messaging.md).
 - The master: [tasks.md](tasks.md), [forge.md](forge.md), [web-ui.md](web-ui.md), [mcp.md](mcp.md).

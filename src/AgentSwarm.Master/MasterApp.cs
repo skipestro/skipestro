@@ -9,6 +9,8 @@ using AgentSwarm.Master.Updates;
 using AgentSwarm.Master.Usage;
 using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging;
+using AgentSwarm.Messaging.Sqlite;
+using Dapper;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting.WindowsServices;
@@ -76,7 +78,7 @@ public static class MasterApp
         builder.Services.AddSingleton<IValidateOptions<MasterOptions>, CatalogValidator>();
         var options = section.Get<MasterOptions>() ?? new MasterOptions();
 
-        builder.Services.AddSwarmMessaging(options.NodeId, options.DatabasePath, options.NatsUrl, MasterSchema.Migrations);
+        builder.Services.AddSwarmMessaging(options.NodeId, options.DatabasePath, options.NatsUrl, MasterSchema.Migrations, NoteStartAsync);
         builder.Services.AddSingleton<TaskStore>();
         builder.Services.AddSingleton<TaskCreation>();
         builder.Services.AddSingleton<TaskDrafts>();
@@ -106,6 +108,9 @@ public static class MasterApp
         builder.Services.TryAddSingleton<WorkerRelease>();
         builder.Services.AddSingleton<WorkerUpdates>();
         builder.Services.AddHostedService<WorkerUpdateService>();
+        builder.Services.TryAddSingleton<IUpdaterService, WindowsUpdaterService>();
+        builder.Services.AddSingleton(services => ActivatorUtilities.CreateInstance<MasterUpdates>(services, new HttpClient()));
+        builder.Services.AddHostedService(services => services.GetRequiredService<MasterUpdates>());
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
         builder.Services.AddFluentUIComponents();
 
@@ -124,6 +129,11 @@ public static class MasterApp
         app.UseAntiforgery();
         app.MapHealthChecks("/health");
         app.MapGet("/version", () => new { Version = NodeVersion.Current });
+
+        // A newer version of the master, and having it installed. With a version named, only that one is.
+        app.MapGet("/update", (MasterUpdates updates) => updates.View());
+        app.MapPost("/update", async (string? version, MasterUpdates updates, CancellationToken ct) =>
+            await updates.StartAsync(version, ct) is { } problem ? Results.Conflict(new { error = problem }) : Results.Accepted());
         app.MapStaticAssets();
         // The pages live under /ui so that they never shadow an API route.
         app.MapGet("/", () => Results.Redirect("/ui")).ExcludeFromDescription();
@@ -137,6 +147,15 @@ public static class MasterApp
         }
 
         return app;
+    }
+
+    // Before anything else of the master starts: from here on it may do what an older database would not know of.
+    private static async Task NoteStartAsync(SqliteDatabase database, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        await connection.ExecuteAsync(
+            "INSERT OR IGNORE INTO node_starts (version, started_at) VALUES (@version, @now)",
+            new { version = NodeVersion.Current.Split('+')[0], now = DateTimeOffset.UtcNow.ToString("O") });
     }
 
     private static void MapWorkerApi(WebApplication app)

@@ -5,14 +5,15 @@
 
 .DESCRIPTION
     A self-contained build of the master, of the worker and of the agentswarm command for 64-bit Windows, so that a node
-    needs no .NET installed. This stands in for published releases: the installers' -Source points at what it writes.
+    needs no .NET installed. The installers' -Source points at what it writes.
     The command's folder holds the worker's build and installer too, which it sets up workers from.
 
     All carry the version GitVersion works out for the commit built (GitVersion.yml) as their product version, with
     the commit after a '+'. It needs the full history of the repository, not a shallow clone.
 
-    The worker's build also goes into the master's as a signed release, which the master updates the workers from. That
-    takes the key deploy/new-release-key.ps1 makes; without it, workers are upgraded by hand.
+    The worker's build also goes into the master's as a signed release, which the master updates the workers from, and all
+    of it into 'release', which an installed master updates itself from (Master:Releases:Source). That takes the key
+    deploy/new-release-key.ps1 makes; without it, everything is upgraded by hand.
 #>
 [CmdletBinding()]
 param(
@@ -57,19 +58,26 @@ foreach ($node in @('Master', 'Worker', 'Cli')) {
     Write-Host "$node built into $(Resolve-Path $target)."
 }
 
+# A single file, so that it can put its next version in its own place.
+$updater = Join-Path $Output 'updater'
+if (Test-Path $updater) { Remove-Item $updater -Recurse -Force }
+dotnet publish (Join-Path $root 'src' 'AgentSwarm.Updater') --configuration Release --runtime win-x64 --self-contained --output $updater "-p:Version=$($version.SemVer)" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=embedded
+if ($LASTEXITCODE -ne 0) {
+    throw "dotnet publish of the updater failed with exit code $LASTEXITCODE."
+}
+
 $cli = Join-Path $Output 'cli'
 Copy-Item (Join-Path $Output 'worker') (Join-Path $cli 'worker') -Recurse
 Copy-Item (Join-Path $PSScriptRoot 'install-herdr-worker.ps1') $cli
 
-$publicKey = Join-Path $root 'src' 'AgentSwarm.Messaging' 'release-key.pub.pem'
-if ((Test-Path $SigningKey) -and (Test-Path $publicKey)) {
-    $release = Join-Path $Output 'master' 'release'
-    New-Item -ItemType Directory -Path $release | Out-Null
-    $archive = Join-Path $release 'worker.zip'
-    [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path (Join-Path $Output 'worker')), [IO.Path]::GetFullPath($archive))
+# Writes the manifest of the files in a folder and signs it, the manifest last: a release without one is none yet.
+function Write-Release([string]$Folder, [string[]]$Files) {
     $manifest = [ordered]@{
         version = $version.SemVer
-        files = @([ordered]@{ name = 'worker.zip'; sha256 = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant(); size = (Get-Item $archive).Length })
+        files = @($Files | ForEach-Object {
+            $file = Join-Path $Folder $_
+            [ordered]@{ name = $_; sha256 = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant(); size = (Get-Item $file).Length }
+        })
     } | ConvertTo-Json -Depth 5
     $bytes = [Text.UTF8Encoding]::new($false).GetBytes($manifest)
     $private = [Security.Cryptography.ECDsa]::Create()
@@ -87,12 +95,31 @@ if ((Test-Path $SigningKey) -and (Test-Path $publicKey)) {
         $public.Dispose()
     }
 
-    [IO.File]::WriteAllBytes((Join-Path $release 'manifest.json'), $bytes)
-    Set-Content -Path (Join-Path $release 'manifest.json.sig') -Value ([Convert]::ToBase64String($signature)) -Encoding ascii
-    Write-Host 'Signed the release for the workers.'
+    Set-Content -Path (Join-Path $Folder 'manifest.json.sig') -Value ([Convert]::ToBase64String($signature)) -Encoding ascii
+    [IO.File]::WriteAllBytes((Join-Path $Folder 'manifest.json'), $bytes)
+}
+
+function Compress-Build([string]$Build, [string]$Archive) {
+    [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path (Join-Path $Output $Build)), [IO.Path]::GetFullPath($Archive))
+}
+
+$release = Join-Path $Output 'release'
+if (Test-Path $release) { Remove-Item $release -Recurse -Force }
+$publicKey = Join-Path $root 'src' 'AgentSwarm.Messaging' 'release-key.pub.pem'
+if ((Test-Path $SigningKey) -and (Test-Path $publicKey)) {
+    $forWorkers = Join-Path $Output 'master' 'release'
+    New-Item -ItemType Directory -Path $forWorkers, $release | Out-Null
+    Compress-Build 'worker' (Join-Path $forWorkers 'worker.zip')
+    Write-Release $forWorkers @('worker.zip')
+
+    Compress-Build 'master' (Join-Path $release 'master.zip')
+    Compress-Build 'cli' (Join-Path $release 'cli.zip')
+    Copy-Item (Join-Path $updater 'AgentSwarm.Updater.exe') $release
+    Write-Release $release @('master.zip', 'cli.zip', 'AgentSwarm.Updater.exe')
+    Write-Host "Signed the release: $(Resolve-Path $release)."
 }
 else {
-    Write-Warning "Not signed, so the master cannot update workers: it takes $SigningKey and $publicKey, which deploy/new-release-key.ps1 makes."
+    Write-Warning "Not signed, so neither the master nor its workers can be updated from it: it takes $SigningKey and $publicKey, which deploy/new-release-key.ps1 makes."
 }
 
 Write-Host "Version $($version.SemVer) built into $(Resolve-Path $Output)."

@@ -111,6 +111,26 @@ written before it is taken, and every command can be repeated, so the master goe
 - `start.ps1` and `control.ps1` come with each version and replace the installed ones when it is started.
 - NATS' client waits forever for the list of an empty object store.
 
+## Updates of the master
+
+The master is replaced by a service of its own, `AgentSwarm-Updater`, that runs only while it does so. It has the system's
+rights, which the master must not have: whoever got hold of the master could otherwise replace programs of the machine.
+So the master may start it and nothing more. What to install it reads from the master's settings, which only administrators
+write, and it checks the signature and that the version is newer by itself.
+
+- The new master is unpacked beside the old one and put in place by renaming folders, so there is no master for a moment
+  only. A machine that goes down in that moment needs the installer.
+- Going back is safe only while the new version has done nothing but change the database: later it may have sent messages and
+  opened pull requests the copy of the database knows nothing of. The master notes in `node_starts` that it got past the
+  migrations, before anything else of it starts (`MasterApp.NoteStartAsync`); the updater reads that. Whatever acts on the
+  world must therefore start after it.
+- Windows starts a crashed service again after some seconds, also in the middle of going back, so the service is disabled
+  for that time.
+- The updater tells its progress in a file, as the master is off in between. Nothing is decided by it.
+- The updater is a single file, since a running program can be renamed but its folder cannot.
+- NATS, the services' settings and rights stay with the installer. A release that needs any of them changed cannot be
+  installed this way.
+
 ## Install scripts
 
 `deploy/install-master.ps1` (helpers in `deploy/NodeSetup.ps1`, dot-sourced) and `deploy/install-prerequisites.ps1` need

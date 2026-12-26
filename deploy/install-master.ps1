@@ -13,10 +13,13 @@
     What goes where:
       <InstallRoot>\NATS, <InstallRoot>\Master   the programs, replaced on every upgrade
       <InstallRoot>\Cli                          the agentswarm command, on the machine's PATH, with the worker it installs
+      <InstallRoot>\Updater                      replaces the master and the command by a newer release, as a service with the
+                                                 system's rights that the master may start but not tell what to install
       <DataRoot>\NATS                            NATS configuration and JetStream storage
       <DataRoot>\Master\appsettings.json         the master's settings: catalog, forges, the bot's token;
                                                  readable only by the service and administrators
-      <DataRoot>\Master\data                     the master's database
+      <DataRoot>\Master\data                     the master's database; copies from before updates are in ..\backup
+      <DataRoot>\Updater                         how far an update has come
 
     NATS and the master listen on localhost only: workers on other machines reach them through the master's tunnels, which
     `agentswarm worker add` sets up.
@@ -32,6 +35,9 @@ param(
 
     # The agentswarm command's build, from the same place.
     [string]$CliSource = (Join-Path $PSScriptRoot '..' 'artifacts' 'publish' 'cli'),
+
+    # The updater's build, from the same place.
+    [string]$UpdaterSource = (Join-Path $PSScriptRoot '..' 'artifacts' 'publish' 'updater'),
 
     [string]$InstallRoot = (Join-Path $env:ProgramFiles 'AgentSwarm'),
 
@@ -53,6 +59,9 @@ $masterService = 'AgentSwarm-Master'
 $natsProgram = Join-Path $InstallRoot 'NATS'
 $masterProgram = Join-Path $InstallRoot 'Master'
 $cliProgram = Join-Path $InstallRoot 'Cli'
+$updaterService = 'AgentSwarm-Updater'
+$updaterProgram = Join-Path $InstallRoot 'Updater'
+$updaterData = Join-Path $DataRoot 'Updater'
 $natsData = Join-Path $DataRoot 'NATS'
 $masterData = Join-Path $DataRoot 'Master'
 $settings = Join-Path $masterData 'appsettings.json'
@@ -61,10 +70,18 @@ $eventSource = 'AgentSwarm.Master'
 
 . (Join-Path $PSScriptRoot 'NodeSetup.ps1')
 
+if ((Get-Service -Name $updaterService -ErrorAction SilentlyContinue).Status -eq 'Running') {
+    throw 'The master is being updated; wait for that to end.'
+}
+
+# What an update puts beside the programs until it is through.
+$leftovers = @($masterProgram, $cliProgram | ForEach-Object { "$_.new"; "$_.old"; "$_.failed" })
+
 if ($Uninstall) {
+    Remove-NodeService $updaterService
     Remove-NodeService $masterService
     Remove-NodeService $natsService
-    Remove-Folders @($masterProgram, $natsProgram, $cliProgram)
+    Remove-Folders (@($masterProgram, $natsProgram, $cliProgram, $updaterProgram, $updaterData) + $leftovers)
     Remove-MachinePath $cliProgram
     Remove-EventSource $eventSource
 
@@ -90,6 +107,10 @@ if (-not (Test-Path (Join-Path $Source 'AgentSwarm.Master.exe'))) {
 
 if (-not (Test-Path (Join-Path $CliSource 'agentswarm.exe'))) {
     throw "No agentswarm command in '$CliSource'. Run deploy/publish.ps1 first, or point -CliSource at a build."
+}
+
+if (-not (Test-Path (Join-Path $UpdaterSource 'AgentSwarm.Updater.exe'))) {
+    throw "No updater in '$UpdaterSource'. Run deploy/publish.ps1 first, or point -UpdaterSource at a build."
 }
 
 # NATS: the winget package, copied into the program folder so that the service does not move with winget.
@@ -144,6 +165,7 @@ if (-not (Test-Path $settings)) {
             Repositories = @{}
             Workspaces = @{}
             Forges = @{}
+            Releases = @{ Source = '' }
         }
     } | ConvertTo-Json -Depth 5 | Set-Content -Path $settings -Encoding utf8NoBOM
     Write-Host "Wrote the settings to fill in: $settings"
@@ -152,7 +174,13 @@ if (-not (Test-Path $settings)) {
 Set-NodeService $masterService 'AgentSwarm Master' "`"$(Join-Path $masterProgram 'AgentSwarm.Master.exe')`"" 'Schedules AgentSwarm tasks onto workers and serves the web UI.' @($natsService)
 Grant-ServiceAccess (Join-Path $masterData 'data') $masterService
 Protect-Secret $settings $masterService
-Set-NodeSettingsVariable $masterService $settings
+Set-NodeSettingsVariable $masterService $settings @{ Master__Releases__StatusPath = (Join-Path $updaterData 'status.json') }
+
+# The updater; its folder is closed to others, as it writes there with the system's rights.
+Copy-Program $UpdaterSource $updaterProgram
+New-Item -ItemType Directory -Force -Path $updaterData | Out-Null
+Protect-Secret $updaterData $masterService
+Set-OnDemandService $updaterService 'AgentSwarm Updater' "`"$(Join-Path $updaterProgram 'AgentSwarm.Updater.exe')`" --InstallRoot `"$InstallRoot`" --DataRoot `"$DataRoot`" --Url $Url" 'Installs a newer release of the AgentSwarm master; runs only while it does.' $masterService
 
 Start-Service $natsService
 Start-Service $masterService
@@ -161,6 +189,7 @@ Wait-Until { (Invoke-WebRequest -Uri "$Url/health" -UseBasicParsing -TimeoutSec 
     "The master did not answer $Url/health within a minute; see the Application event log."
 
 Copy-Program $CliSource $cliProgram
+Remove-Folders $leftovers
 Add-MachinePath $cliProgram
 
 foreach ($dependent in $dependents) {

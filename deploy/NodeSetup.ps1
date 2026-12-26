@@ -40,13 +40,36 @@ function Set-NodeService([string]$Name, [string]$DisplayName, [string]$Command, 
     sc.exe failure $Name reset= 86400 actions= restart/10000/restart/60000/restart/60000 | Out-Null
 }
 
+# Registers a service that does one thing with the system's rights and ends. Another service may start it and see whether
+# it runs, but not change it.
+function Set-OnDemandService([string]$Name, [string]$DisplayName, [string]$Command, [string]$Description, [string]$StartedBy) {
+    if ($null -eq (Get-Service -Name $Name -ErrorAction SilentlyContinue)) {
+        New-Service -Name $Name -DisplayName $DisplayName -BinaryPathName $Command -StartupType Manual | Out-Null
+        Write-Host "Registered the service $Name."
+    }
+    else {
+        sc.exe config $Name binPath= $Command start= demand obj= LocalSystem | Out-Null
+    }
+
+    sc.exe description $Name $Description | Out-Null
+    $sid = [regex]::Match((sc.exe showsid $StartedBy | Out-String), 'S-1-5-80-[\d-]+').Value
+    $rights = (sc.exe sdshow $Name | Out-String).Trim()
+    if (-not $sid -or $rights -notmatch '^D:') { throw "The rights to start $Name could not be read." }
+    if (-not $rights.Contains($sid)) {
+        # Query its status, start it.
+        sc.exe sdset $Name ($rights -replace '^D:([A-Z]*)', "D:`$1(A;;LCRP;;;$sid)") | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "$StartedBy could not be let start $Name (sc.exe exit code $LASTEXITCODE)." }
+    }
+}
+
 # Names the file the service reads its settings from, in the service's own environment. Any other variable set
 # there by hand (DOCKER_HOST, say) is kept, so installing again does not lose it.
-function Set-NodeSettingsVariable([string]$Service, [string]$Settings) {
+function Set-NodeSettingsVariable([string]$Service, [string]$Settings, [hashtable]$Further = @{}) {
     $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$Service"
     $others = @((Get-ItemProperty -Path $key -Name Environment -ErrorAction SilentlyContinue).Environment |
-        Where-Object { $_ -and $_ -notlike 'AGENTSWARM_CONFIG=*' })
-    Set-ItemProperty -Path $key -Name Environment -Type MultiString -Value (@("AGENTSWARM_CONFIG=$Settings") + $others)
+        Where-Object { $_ -and $_.Split('=')[0] -notin (@('AGENTSWARM_CONFIG') + $Further.Keys) })
+    $own = @("AGENTSWARM_CONFIG=$Settings") + @($Further.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" })
+    Set-ItemProperty -Path $key -Name Environment -Type MultiString -Value ($own + $others)
 }
 
 function Invoke-Icacls {

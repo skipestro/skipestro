@@ -16,12 +16,14 @@ public static class MessagingServiceCollectionExtensions
     /// Adds the node's database (migrated on start-up), outbox, inbox, outbox relay and
     /// the NATS connection.
     /// </summary>
+    /// <param name="migrated">Called with the migrated database before anything else of the node starts.</param>
     public static IServiceCollection AddSwarmMessaging(
         this IServiceCollection services,
         string nodeId,
         string databasePath,
         string natsUrl,
-        IEnumerable<Migration> migrations)
+        IEnumerable<Migration> migrations,
+        Func<SqliteDatabase, CancellationToken, Task>? migrated = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         var allMigrations = new List<Migration> { MessagingSchema.Migration };
@@ -29,7 +31,7 @@ public static class MessagingServiceCollectionExtensions
 
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(new SqliteDatabase(databasePath));
-        services.AddHostedService(sp => new DatabaseInitializer(sp.GetRequiredService<SqliteDatabase>(), allMigrations));
+        services.AddHostedService(sp => new DatabaseInitializer(sp.GetRequiredService<SqliteDatabase>(), allMigrations, migrated));
 
         services.AddSingleton(sp => new Outbox(nodeId, sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<Inbox>();
@@ -47,10 +49,17 @@ public static class MessagingServiceCollectionExtensions
 }
 
 /// <summary>Applies the node's migrations before any other hosted service starts.</summary>
-public sealed class DatabaseInitializer(SqliteDatabase database, IReadOnlyList<Migration> migrations) : IHostedService
+public sealed class DatabaseInitializer(
+    SqliteDatabase database, IReadOnlyList<Migration> migrations, Func<SqliteDatabase, CancellationToken, Task>? migrated = null) : IHostedService
 {
-    public Task StartAsync(CancellationToken cancellationToken) =>
-        SchemaMigrator.MigrateAsync(database, migrations, cancellationToken);
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        await SchemaMigrator.MigrateAsync(database, migrations, cancellationToken);
+        if (migrated is not null)
+        {
+            await migrated(database, cancellationToken);
+        }
+    }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
