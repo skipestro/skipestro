@@ -1,4 +1,4 @@
-// The dialogs of the overview: a new draft, the decisions on a task in review, and the steps with another task that need a word first.
+// The dialogs of the overview: the decisions on a task in review, and the steps with another task that need a word first.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState, Textarea, TextareaState } from "gpui-base";
 import { closeOverlay, notify, setShared, theme } from "herdr";
@@ -25,7 +25,6 @@ const DECISIONS = {
 export class Form {
   init(p, cx) {
     this.p = p;
-    this.repository = p.repositories?.[0];
     this.handle = cx.focus_handle();
     this.comments = p.id && !DECISIONS[p.form].step ? readComments(p.id) : [];
     this.long = Boolean(DECISIONS[p.form]?.long);
@@ -34,7 +33,7 @@ export class Form {
       this.input = TextareaState.new({ value: "", rows: 3 });
       this.input.set_auto_grow(3, 8);
       this.input.focus();
-    } else if (p.form === "draft" || DECISIONS[p.form].field) {
+    } else if (DECISIONS[p.form].field) {
       this.input = InputState.new({ value: "" });
       this.input.on("submit", (_e, cx) => this.send(cx));
       this.input.focus();
@@ -48,17 +47,14 @@ export class Form {
     const { form, id } = this.p;
     const typed = (this.input?.value() ?? "").trim();
     const text = form === "send-back" ? messageOf(this.comments, typed, this.p.commits ?? {}) : typed;
-    if (!text && (form === "draft" || DECISIONS[form].required)) return;
+    if (!text && DECISIONS[form].required) return;
     this.busy = true;
     this.error = null;
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        if (form === "draft") await post("/tasks", { repository: this.repository, title: text, draft: true });
-        else {
-          await post(`/tasks/${id}/${form}`, text ? { message: text } : {});
-          dropComments(id, this.comments.map((c) => c.id));
-        }
+        await post(`/tasks/${id}/${form}`, text ? { message: text } : {});
+        dropComments(id, this.comments.map((c) => c.id));
         setShared("agentswarm.changed", Date.now());
         closeOverlay(this.p.overlay);
         if (form === "accept") notify({ title: "Task accepted", body: this.p.title, level: "success" });
@@ -95,10 +91,8 @@ export class Form {
 
   render() {
     const t = theme();
-    const { form, title, repositories, overlay } = this.p;
-    const about = form === "draft"
-      ? { title: "New draft", text: "Kept on the board until its spec is worked out.", button: "Create", field: "Title" }
-      : { ...DECISIONS[form], ...(this.p.merges ? {} : WITHOUT[form]) };
+    const { form, title, overlay } = this.p;
+    const about = { ...DECISIONS[form], ...(this.p.merges ? {} : WITHOUT[form]) };
     return v_flex().id("overview-form").track_focus(this.handle).w_full().p(18).gap(10).rounded(11).bg(t.popover).text_color(t.foreground).text_size(12.8)
       .on_key_down((e, cx) => { if (e.key === "enter" && !this.input) this.send(cx); })
       .when(this.long, (el) => sendKeys(el, (cx) => this.send(cx)))
@@ -106,10 +100,6 @@ export class Form {
       .when(Boolean(title), (el) => el.child(div().font_medium().child(title ?? "")))
       .child(div().text_color(t.muted).child(about.text))
       .when(this.comments.length > 0, (el) => el.child(this.renderComments()))
-      .when(form === "draft", (el) => el.child(h_flex().flex_wrap().gap(6).children((repositories ?? []).map((name) =>
-        h_flex().id(`r-${name}`).h(24).px(9).items_center().rounded(12).text_size(11.5).border_1()
-          .border_color(name === this.repository ? t.accent : t.border).text_color(name === this.repository ? t.foreground : t.muted)
-          .on_click((_e, cx) => { this.repository = name; cx.notify(); }).child(name)))))
       .when(Boolean(this.input), (el) => el
         .child(div().text_size(11.5).text_color(t.dim).child(form === "send-back" && this.comments.length ? "Other remarks (optional)" : about.field ?? ""))
         .child((this.long ? Textarea.new(this.input).py(6) : Input.new(this.input).h(36)).px(10).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8).text_color(t.foreground)))

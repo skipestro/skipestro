@@ -94,12 +94,6 @@ export class Overview {
         .child(line.problem ? `${line.version} (!)` : line.version));
   }
 
-  /** The repositories a new draft can be for, the filtered project's first. */
-  repositories() {
-    const chosen = this.projects.filter((p) => p.name === this.filter);
-    return [...new Set([...chosen, ...this.projects].flatMap((p) => [...repositoriesOf(p)]))];
-  }
-
   // The tab is found by its name, as tab.new gives a mod no id.
   specTab(card) {
     const workspace = workspaceFor(this.projects, card.repository);
@@ -252,10 +246,7 @@ export class Overview {
     return v_flex().h_full().gap(8).flex_1().min_w(0)
       .child(h_flex().h(24).gap(6).items_center().text_size(11.5).font_semibold()
         .text_color(t.muted)
-        .child(column.title).child(div().text_color(t.dim).child(String(list.length)))
-        .when(column.id === "drafts", (el) => el.child(div().flex_1()).child(
-          h_flex().id("new-draft").size(20).items_center().justify_center().rounded(5).text_size(15).text_color(t.muted)
-            .hover((s) => s.bg(t.selected).text_color(t.foreground)).on_click(() => ask("draft", { repositories: this.repositories() })).child("+"))))
+        .child(column.title).child(div().text_color(t.dim).child(String(list.length))))
       .child(v_flex().id(`col-${column.id}`).flex_1().min_h(0).gap(7).overflow_y_scrollbar().children(list.map((card) => this.renderCard(card))));
   }
 

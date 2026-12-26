@@ -3,7 +3,7 @@
 export const COLUMNS = [
   { id: "drafts", title: "Drafts" },
   { id: "queued", title: "Queued" },
-  { id: "working", title: "Working" },
+  { id: "working", title: "In Progress" },
   { id: "done", title: "Done" },
 ];
 
