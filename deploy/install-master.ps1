@@ -171,7 +171,7 @@ if (-not (Test-Path $settings)) {
     Write-Host "Wrote the settings to fill in: $settings"
 }
 
-Set-NodeService $masterService 'AgentSwarm Master' "`"$(Join-Path $masterProgram 'AgentSwarm.Master.exe')`"" 'Schedules AgentSwarm tasks onto workers and serves the web UI.' @($natsService)
+Set-NodeService $masterService 'AgentSwarm Master' "`"$(Join-Path $masterProgram 'AgentSwarm.Master.exe')`"" 'Schedules AgentSwarm tasks onto workers and serves the API.' @($natsService)
 Grant-ServiceAccess (Join-Path $masterData 'data') $masterService
 Protect-Secret $settings $masterService
 Set-NodeSettingsVariable $masterService $settings @{ Master__Releases__StatusPath = (Join-Path $updaterData 'status.json') }

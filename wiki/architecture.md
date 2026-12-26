@@ -10,7 +10,7 @@ alone. `Updater` replaces the installed master ([deployment.md](deployment.md)) 
 database file with it.
 
 - How nodes talk: [messaging.md](messaging.md).
-- The master: [tasks.md](tasks.md), [forge.md](forge.md), [web-ui.md](web-ui.md), [mcp.md](mcp.md).
+- The master: [tasks.md](tasks.md), [forge.md](forge.md), [herdr-panel.md](herdr-panel.md), [mcp.md](mcp.md).
 - The worker: [worker.md](worker.md), [hc-runtime.md](hc-runtime.md).
 - Across both: [branch-names.md](branch-names.md), [usage.md](usage.md).
 

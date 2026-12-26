@@ -1,5 +1,5 @@
 // The AgentSwarm master on this computer.
-export const MASTER = "http://localhost:5080";
+const MASTER = "http://localhost:5080";
 
 /** The board's cards. */
 export async function cards() {

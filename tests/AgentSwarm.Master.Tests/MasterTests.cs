@@ -241,25 +241,6 @@ public sealed class MasterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Worker_offline_for_long_with_tasks_needs_attention()
-    {
-        var running = await RunningTaskAsync();
-        await _registry.RegisterAsync(new RegisterRequest("idle", Protocol.Version, ["docs"], [new WorkerAgent("claude")]), Ct);
-        var lastSeen = _clock.Now;
-
-        _clock.Now += _options.WorkerLostAfter - TimeSpan.FromSeconds(1);
-        Assert.Empty(await _attention.LostWorkersAsync(Ct));
-
-        _clock.Now += TimeSpan.FromSeconds(2);
-        var lost = Assert.Single(await _attention.LostWorkersAsync(Ct));
-        Assert.Equal(("w1", lastSeen), (lost.WorkerId, lost.LastSeenAt));
-        Assert.Equal([new HeldTask(running.Id, "Fix", SwarmTaskStatus.Running)], lost.Tasks);
-
-        await _registry.RecordHeartbeatAsync("w1", Ct);
-        Assert.Empty(await _attention.LostWorkersAsync(Ct));
-    }
-
-    [Fact]
     public async Task Task_on_a_repository_missing_from_the_catalog_stays_queued()
     {
         await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["gone"], [new WorkerAgent("claude")]), Ct);
@@ -414,9 +395,13 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.Equal(2000 + 1000 + 1, view.OutputTokens);
         // m1: 1000 × 0.1 + 100 × 0.125 + 10000 × 0.01 + 2000 × 0.5 = 1212.5 → 1213 µ$; m2: 1000 × 1 + 1000 × 5.
         Assert.Equal(0.007213m, view.CostUsd);
-        var responses = await _tasks.GetUsageAsync(task.Id, Ct);
-        Assert.Equal([2000L, 1000L, 1L], responses.Select(r => r.Usage.Output));
-        Assert.Equal([1213L, 6000L, null], responses.Select(r => r.Usage.CostMicroUsd));
+        await using (var connection = await _db.Database.OpenAsync(Ct))
+        {
+            var responses = await connection.QueryAsync<(long Output, long? Cost)>(
+                "SELECT output_tokens, cost_micro_usd FROM message_usage WHERE task_id = @id ORDER BY message_id", new { id = task.Id });
+            Assert.Equal([(2000L, 1213L), (1000L, 6000L), (1L, null)], responses);
+        }
+
         Assert.Equal(SwarmTaskStatus.Assigned, view.Status);
         Assert.Equal(["Assigned"], (await _tasks.GetEventsAsync(task.Id, Ct)).Select(e => e.Kind));
     }
@@ -528,7 +513,7 @@ public sealed class MasterTests : IAsyncLifetime
 
         Assert.Equal(SwarmTaskStatus.Stopped, (await _tasks.GetAsync(task.Id, Ct))!.Status);
         Assert.Empty(await OutboxAsync());
-        Assert.False(await _control.IsStoppingAsync(task.Id, Ct));
+        Assert.False(await IsStoppingAsync(task.Id));
 
         // Stopped, it is not assigned however many workers wait.
         await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
@@ -560,7 +545,7 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.Equal(SwarmTaskStatus.Assigned, (await _tasks.GetAsync(other.Id, Ct))!.Status);
 
         // Until the worker says the run ended, nothing more is done with the task.
-        Assert.True(await _control.IsStoppingAsync(task.Id, Ct));
+        Assert.True(await IsStoppingAsync(task.Id));
         Assert.Equal(ControlOutcome.StillStopping, await _control.ContinueAsync(task.Id, Ct));
         Assert.Equal(ControlOutcome.StillStopping, await _control.RequeueAsync(task.Id, Ct));
         Assert.Equal(ControlOutcome.StillStopping, await _control.CancelAsync(task.Id, Ct));
@@ -570,7 +555,7 @@ public sealed class MasterTests : IAsyncLifetime
         view = (await _tasks.GetAsync(task.Id, Ct))!;
         Assert.Equal(SwarmTaskStatus.Stopped, view.Status);
         Assert.Null(view.Error);
-        Assert.False(await _control.IsStoppingAsync(task.Id, Ct));
+        Assert.False(await IsStoppingAsync(task.Id));
         Assert.DoesNotContain(await OutboxAsync(), c => c.Envelope.Type == MessageTypes.ReleaseTask);
     }
 
@@ -670,7 +655,7 @@ public sealed class MasterTests : IAsyncLifetime
 
         await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/x", "abc123")], "s-1"));
         Assert.Equal(SwarmTaskStatus.InReview, (await _tasks.GetAsync(task.Id, Ct))!.Status);
-        Assert.False(await _control.IsStoppingAsync(task.Id, Ct));
+        Assert.False(await IsStoppingAsync(task.Id));
 
         await ApplyAsync("w1", task.Id, 4, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1"));
 
@@ -758,6 +743,13 @@ public sealed class MasterTests : IAsyncLifetime
 
         Assert.NotNull(await _tasks.GetAsync(task.Id, Ct));
         Assert.NotNull(await _tasks.GetAsync(inReview.Id, Ct));
+    }
+
+    /// <summary>True while the worker has not confirmed that the task's run ended.</summary>
+    private async Task<bool> IsStoppingAsync(string id)
+    {
+        await using var connection = await _db.Database.OpenAsync(Ct);
+        return await connection.ExecuteScalarAsync<bool>("SELECT stop_pending FROM tasks WHERE id = @id", new { id });
     }
 
     private async Task<TaskView> RunningTaskAsync()

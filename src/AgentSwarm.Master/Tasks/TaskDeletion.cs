@@ -7,7 +7,7 @@ namespace AgentSwarm.Master.Tasks;
 
 /// <summary>
 /// Deletes a finished task, or a draft of no issue, on a person's request, with its events, changes and repositories. The tokens it
-/// spent stay in <c>message_usage</c>, so the usage statistics do not change. The draft of an issue goes with the issue.
+/// spent stay in <c>message_usage</c>, so what was spent is still known. The draft of an issue goes with the issue.
 /// </summary>
 /// <remarks>
 /// A task that came from an issue is imported again while the issue is open and assigned to the master's user:

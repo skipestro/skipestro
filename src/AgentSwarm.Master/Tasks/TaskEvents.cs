@@ -15,7 +15,6 @@ public static class TaskEvents
 
     // Reported by the worker: its progress kinds, and its result as "Result:<outcome>".
     public static readonly string Started = nameof(ProgressKind.Started);
-    public static readonly string SessionStarted = nameof(ProgressKind.SessionStarted);
     public static readonly string ToolUse = nameof(ProgressKind.ToolUse);
     public const string ResultPrefix = "Result:";
 
@@ -53,20 +52,8 @@ public static class TaskEvents
     /// <summary>A worker's registration disagreed with the master's records of the task; the summary says what the master did.</summary>
     public const string Reconciled = "Reconciled";
 
-    /// <summary>Kinds that begin a new run of the task once the one before it has started.</summary>
-    public static readonly IReadOnlySet<string> RunOpeners = new HashSet<string>(StringComparer.Ordinal)
-    {
-        Assigned, Continued, Requeued, Retried, ReviewRequested, Started,
-    };
-
     /// <summary>Kinds after which a worker has the task: the scheduler gave it, or sent it back to its session.</summary>
     public static readonly IReadOnlyList<string> TakenUp = [Assigned, Continued, ReviewRequested];
-
-    public static bool IsResult(string kind) => kind.StartsWith(ResultPrefix, StringComparison.Ordinal);
-
-    /// <summary>True for an event the master wrote, not one its worker reported.</summary>
-    public static bool IsMasters(string kind) =>
-        kind is DraftQueued or Assigned or Stopped or Continued or Requeued or Retried or ReviewRequested or Done or Cancelled or BranchUnnamed or Reconciled;
 
     /// <summary>Records something the master did with a task.</summary>
     public static Task AddAsync(IDbTransaction transaction, string taskId, string kind, string? summary, DateTimeOffset at) =>

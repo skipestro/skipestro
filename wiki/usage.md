@@ -21,14 +21,3 @@ A `TaskUsage` (one model response's tokens, from any worker, since tokens spent 
 millionths of a dollar reckoned by `UsagePricing` from `Master:Pricing` (per model id, else the longest id it
 starts with; none, no cost). A task's tokens and cost are summed from there. Deleting a task keeps its rows
 ([tasks.md](tasks.md)).
-
-## Shown in the UI
-
-The task page shows each run with the tokens and cost of the model responses recorded since its worker started it
-(both stamped by the worker's clock).
-
-The usage page (`/ui/usage`) shows `UsageReport`'s summary of `message_usage` for a `UsagePeriod` (`?period=`) by
-hour or day (`?by=`): SQL sums per UTC hour and model, the hours land in the master's time zone, and `UsageChart`
-makes the stacked bars of tokens by kind with the cost as a line (round ticks on both axes; the cost axis takes no
-tick format in Fluent UI Charts 5.1.0, so below a dollar it reads in thousandths, `25m`, a known limitation left as
-is). Its period and grouping switches are plain links, since `FluentTabs` calls back while it is torn down.

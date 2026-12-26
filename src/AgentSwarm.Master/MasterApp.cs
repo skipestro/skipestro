@@ -1,4 +1,3 @@
-using AgentSwarm.Master.Components;
 using AgentSwarm.Master.Events;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Mcp;
@@ -15,7 +14,6 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Options;
-using Microsoft.FluentUI.AspNetCore.Components;
 
 namespace AgentSwarm.Master;
 
@@ -52,7 +50,7 @@ public sealed record TaskDetails(
     IReadOnlyList<TaskChangeView> Changes,
     IReadOnlyList<TaskEventView> Events);
 
-/// <summary>Builds the master's web application: the HTTP API and the web UI.</summary>
+/// <summary>Builds the master's web application: the HTTP API and the MCP server.</summary>
 public static class MasterApp
 {
     /// <summary>Name of the master's Windows service.</summary>
@@ -60,13 +58,10 @@ public static class MasterApp
 
     public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configure = null)
     {
-        // The application name picks the static assets manifest; pinned so that a host started from
-        // another assembly, such as a test, still finds the master's web UI assets. A Windows service
-        // starts in the system folder, so as one the master looks for its files next to itself.
+        // A Windows service starts in the system folder, so as one the master looks for its files next to itself.
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             Args = args,
-            ApplicationName = typeof(MasterApp).Assembly.GetName().Name,
             ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null,
         });
         builder.Services.AddWindowsService(service => service.ServiceName = ServiceName);
@@ -89,7 +84,6 @@ public static class MasterApp
         builder.Services.AddSingleton<Scheduler>();
         builder.Services.AddSingleton<WorkerEventApplier>();
         builder.Services.AddSingleton<UsagePricing>();
-        builder.Services.AddSingleton<UsageReport>();
         builder.Services.AddSingleton<WorkerRegistry>();
         builder.Services.AddSingleton<WorkerReconciler>();
         builder.Services.AddHostedService<MasterMessagingService>();
@@ -111,8 +105,6 @@ public static class MasterApp
         builder.Services.TryAddSingleton<IUpdaterService, WindowsUpdaterService>();
         builder.Services.AddSingleton(services => ActivatorUtilities.CreateInstance<MasterUpdates>(services, new HttpClient()));
         builder.Services.AddHostedService(services => services.GetRequiredService<MasterUpdates>());
-        builder.Services.AddRazorComponents().AddInteractiveServerComponents();
-        builder.Services.AddFluentUIComponents();
 
         // The API names enumerations, as it does the task states, rather than numbering them.
         builder.Services.ConfigureHttpJsonOptions(json => json.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
@@ -127,16 +119,6 @@ public static class MasterApp
 
         var app = builder.Build();
 
-        // A page cut off by the stop connects again at once, while the server still listens. Nothing closes that connection
-        // any more, and the server would wait for it until its time to stop is up, which ends a Windows service with an error.
-        app.Use(async (context, next) =>
-        {
-            using var stopping = context.Request.Path.StartsWithSegments("/_blazor", StringComparison.Ordinal)
-                ? app.Lifetime.ApplicationStopping.Register(context.Abort)
-                : default;
-            await next(context);
-        });
-        app.UseAntiforgery();
         app.MapHealthChecks("/health");
         app.MapGet("/version", () => new { Version = NodeVersion.Current });
 
@@ -144,10 +126,6 @@ public static class MasterApp
         app.MapGet("/update", (MasterUpdates updates) => updates.View());
         app.MapPost("/update", async (string? version, MasterUpdates updates, CancellationToken ct) =>
             await updates.StartAsync(version, ct) is { } problem ? Results.Conflict(new { error = problem }) : Results.Accepted());
-        app.MapStaticAssets();
-        // The pages live under /ui so that they never shadow an API route.
-        app.MapGet("/", () => Results.Redirect("/ui")).ExcludeFromDescription();
-        app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
         MapTaskApi(app);
         MapWorkerApi(app);
         MapTunnelApi(app);

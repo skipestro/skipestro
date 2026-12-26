@@ -100,27 +100,11 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             Assert.Equal(("claude", "haiku"), (task.Agent, task.Model));
             Assert.Contains("Done on haiku.", details.Events.Select(e => e.Summary));
 
-            // The web UI renders the task on the server before its interactive connection takes over.
-            var list = await client.GetStringAsync(new Uri("/ui/tasks", UriKind.Relative), TestContext.Current.CancellationToken);
-            Assert.Contains("Add a file", list, StringComparison.Ordinal);
-            Assert.Contains($"ui/task/{task.Id}", list, StringComparison.Ordinal);
-            var page = await client.GetStringAsync(new Uri($"/ui/task/{task.Id}", UriKind.Relative), TestContext.Current.CancellationToken);
-            Assert.Contains(change.Branch, page, StringComparison.Ordinal);
-            Assert.Contains("$0.25", page, StringComparison.Ordinal);
-            var usage = await client.GetStringAsync(new Uri("/ui/usage", UriKind.Relative), TestContext.Current.CancellationToken);
-            Assert.Contains("$0.25", usage, StringComparison.Ordinal);
-            Assert.Contains("fake-model", usage, StringComparison.Ordinal);
-            var dashboard = await client.GetStringAsync(new Uri("/ui", UriKind.Relative), TestContext.Current.CancellationToken);
-            Assert.Contains("worker-1", dashboard, StringComparison.Ordinal);
-            Assert.Contains("API key", dashboard, StringComparison.Ordinal);
-            Assert.Contains("Online", dashboard, StringComparison.Ordinal);
             var workerList = await client.GetStringAsync(new Uri("/workers", UriKind.Relative), TestContext.Current.CancellationToken);
             Assert.Contains("\"agents\":[{\"name\":\"claude\",\"signIn\":\"API key\"", workerList, StringComparison.Ordinal);
 
-            // The worker reports its build, which the dashboard shows beside the master's own.
+            // The worker reports its build.
             Assert.Contains($"\"version\":\"{NodeVersion.Current}\"", workerList, StringComparison.Ordinal);
-            Assert.Contains(System.Text.Encodings.Web.HtmlEncoder.Default.Encode($"v{NodeVersion.Brief(NodeVersion.Current)}"), dashboard, StringComparison.Ordinal);
-            Assert.DoesNotContain("version-differs", dashboard, StringComparison.Ordinal);
             var version = await client.GetStringAsync(new Uri("/version", UriKind.Relative), TestContext.Current.CancellationToken);
             Assert.Equal($"{{\"version\":\"{NodeVersion.Current}\"}}", version);
 
@@ -202,10 +186,6 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
 
             Assert.Throws<InvalidOperationException>(() => docs.Git("rev-parse", "--verify", branch));
             Assert.Contains("Not checked out for this task", api.Git("show", $"{branch}:fake-agent.txt"), StringComparison.Ordinal);
-
-            var page = await client.GetStringAsync(new Uri($"/ui/task/{created.Id}", UriKind.Relative), ct);
-            Assert.Contains("product", page, StringComparison.Ordinal);
-            Assert.Contains("services/api/", page, StringComparison.Ordinal);
         }
         finally
         {

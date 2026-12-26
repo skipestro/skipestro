@@ -9,16 +9,9 @@ namespace AgentSwarm.Master.Tasks;
 /// <summary>A task that waits for a person, and why.</summary>
 public sealed record AttentionItem(string TaskId, string Title, string Status, string Reason, DateTimeOffset UpdatedAt);
 
-/// <summary>A worker offline for long that still holds tasks, which wait for it.</summary>
-public sealed record LostWorker(string WorkerId, DateTimeOffset? LastSeenAt, IReadOnlyList<HeldTask> Tasks);
-
-/// <summary>A task a worker holds: one it runs or was given, or one whose working copy and session it keeps.</summary>
-public sealed record HeldTask(string Id, string Title, string Status);
-
 /// <summary>
 /// Finds what goes nowhere until a person acts: stopped tasks, tasks whose agent asks a person, recently failed ones, queued ones that no online
-/// worker can take, because none has their agent ready or serves all of their repositories, and workers offline
-/// for long with tasks that wait for them.
+/// worker can take, because none has their agent ready or serves all of their repositories.
 /// </summary>
 public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOptions> options, TimeProvider timeProvider)
 {
@@ -79,40 +72,6 @@ public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOption
 
         return items;
     }
-
-    /// <summary>
-    /// The workers offline for longer than <see cref="MasterOptions.WorkerLostAfter"/> that hold tasks, the
-    /// longest silent first, each with its tasks.
-    /// </summary>
-    public async Task<IReadOnlyList<LostWorker>> LostWorkersAsync(CancellationToken cancellationToken)
-    {
-        await using var connection = await database.OpenAsync(cancellationToken);
-        var rows = await connection.QueryAsync<(string WorkerId, string? LastSeenAt, string TaskId, string Title, string Status)>(
-            """
-            SELECT w.id, w.last_seen_at, t.id, t.title, t.status
-            FROM workers w JOIN tasks t ON t.worker_id = w.id
-            WHERE (w.last_seen_at IS NULL OR w.last_seen_at < @lostSince) AND t.status IN @held
-            ORDER BY w.last_seen_at, w.id, t.updated_at
-            """,
-            new
-            {
-                lostSince = (timeProvider.GetUtcNow() - options.Value.WorkerLostAfter).ToString("O"),
-                held = Held,
-            });
-        return rows
-            .GroupBy(r => (r.WorkerId, r.LastSeenAt))
-            .Select(g => new LostWorker(
-                g.Key.WorkerId,
-                g.Key.LastSeenAt is null ? null : Parse(g.Key.LastSeenAt),
-                g.Select(r => new HeldTask(r.TaskId, r.Title, r.Status)).ToList()))
-            .ToList();
-    }
-
-    /// <summary>States in which a task waits for its worker: given or running there, or kept there for later.</summary>
-    private static readonly string[] Held =
-    [
-        SwarmTaskStatus.Assigned, SwarmTaskStatus.Running, SwarmTaskStatus.Stopped, SwarmTaskStatus.InReview,
-    ];
 
     /// <summary>Why no worker can take a queued task with this agent and these repositories, or null if one can.</summary>
     private static string? NoWorkerFor(string agent, List<string> repositories, List<RegisteredWorker> workers)

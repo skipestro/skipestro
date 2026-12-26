@@ -11,7 +11,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace AgentSwarm.IntegrationTests;
 
-/// <summary>The master's API for its tunnels to workers' machines, and how the dashboard shows them.</summary>
+/// <summary>The master's API for its tunnels to workers' machines.</summary>
 public sealed class TunnelApiTests : IAsyncLifetime, IDisposable
 {
     private readonly NatsServer _nats = new();
@@ -62,11 +62,6 @@ public sealed class TunnelApiTests : IAsyncLifetime, IDisposable
             while (tunnel.GetProperty("state").GetString() != "Connected");
 
             Assert.Contains(5555, tunnel.GetProperty("ports").EnumerateArray().Select(p => p.GetInt32()));
-
-            // Its worker has not registered, which it could not do without the tunnel.
-            var dashboard = await http.GetStringAsync("/ui", ct);
-            Assert.Contains("No worker of this name has registered.", dashboard, StringComparison.Ordinal);
-            Assert.Contains("Tunnel up for", dashboard, StringComparison.Ordinal);
 
             // A caller that does not wait for the machine does not keep the worker from being stopped.
             var folder = Path.Combine(_repo.Root, "tunnels");

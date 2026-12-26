@@ -31,8 +31,7 @@
   events, the task log, stop/continue/requeue/cancel, retry, deletion
 - [branch-names.md](branch-names.md) — task branches: named from a template once for every run, refused or given a
   fallback name when it cannot name one
-- [usage.md](usage.md) — tokens and cost: final counts per model response, `message_usage`, pricing, the
-  usage page
+- [usage.md](usage.md) — tokens and cost: final counts per model response, `message_usage`, pricing
 - [worker.md](worker.md) — running a task on a worker: working copies, provisioning hooks, the session's
   turns, pushing, releasing
 - [hc-runtime.md](hc-runtime.md) — sessions of Claude Code and Qwen Code in herdr terminals (`hc`): hooks, startup dialogs, the
@@ -40,7 +39,6 @@
 - [herdr-panel.md](herdr-panel.md) — the panel of projects, workspaces and sessions in the Herdr app, the list of
   workers, and the overview with the task board
 - [forge.md](forge.md) — Forgejo: issues imported as tasks, pull requests, reviews, issue comments
-- [web-ui.md](web-ui.md) — the Blazor UI on Fluent UI: layout, live pages, dashboard, task pages
 - [mcp.md](mcp.md) — the `/mcp` server for agents such as Claude Code, `wait_for_task`
 - [deployment.md](deployment.md) — the master's service, workers on other machines and the tunnels to them, the
   `agentswarm` command, node configuration, versions from GitVersion, publish and install scripts

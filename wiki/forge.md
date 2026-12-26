@@ -39,7 +39,7 @@ closed while a review is worked in or while the task is stopped:
 ## Deciding from the master
 
 `TaskReview` decides on a task in review without going to the forge (`POST /tasks/{id}/accept|send-back|decline`,
-buttons on the task page, MCP tools): accept merges its pull requests and ends it `Done`, send back is a review
+buttons in Herdr, MCP tools): accept merges its pull requests and ends it `Done`, send back is a review
 whose remarks are also left as a comment, decline closes the pull requests and ends it `Cancelled`. The forge is
 called first and the task changed after, so a decision that failed halfway is made by asking again.
 
@@ -66,6 +66,6 @@ in its terminal ([hc-runtime.md](hc-runtime.md)).
 
 ## Where the state lives
 
-The state lives in SQLite only, no labels carry it; a failed or cancelled task is retried from the web UI, never
+The state lives in SQLite only, no labels carry it; a failed or cancelled task is retried from the master, never
 from the issue ([tasks.md](tasks.md)). Forge calls are outside transactions and repeatable;
 `tasks.issue_reported`, `task_changes.pr_number` and `task_changes.pr_body` record what is done.

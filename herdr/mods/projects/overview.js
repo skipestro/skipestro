@@ -5,10 +5,10 @@ import { appHome, notify, panes, readTextFile, run, setShared, shared, spaces, t
 import { parseProjects } from "./catalog.js";
 import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, reasonOf, repositoriesOf, reviewsOf, spent, stateOf, stepsOf, tabOf, timeOf, versionLine, versionOf, waitOf, workspaceFor } from "./board.js";
 import { dropComments } from "./comments.js";
-import { MASTER, cards, post, update } from "./master.js";
+import { cards, post, update } from "./master.js";
 import { action, ask } from "./ui.js";
 
-/** A card has room for the beginning of a note; the task's page has the rest. */
+/** A card has room for the beginning of a note; the task's log has the rest. */
 const short = (note) => note?.length > 140 ? `${note.slice(0, 139)}…` : note ?? "";
 
 export class Overview {
@@ -121,8 +121,9 @@ export class Overview {
 
   open(card, cx) {
     const tab = tabOf(card.id, panes(), terminals());
-    if (tab) run("tab.select", { id: tab });
-    else cx.open_url(card.changes?.find((change) => change.pullRequestUrl)?.pullRequestUrl || (card.status === "Draft" && card.issueUrl) || `${MASTER}/ui/task/${card.id}`);
+    if (tab) { run("tab.select", { id: tab }); return; }
+    const url = card.changes?.find((change) => change.pullRequestUrl)?.pullRequestUrl || card.issueUrl;
+    if (url) cx.open_url(url);
   }
 
   /** Takes a step with a task, after a dialog if it needs one. */

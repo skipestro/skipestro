@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using AgentSwarm.Master.Components;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Master.Workers;
@@ -29,7 +28,7 @@ public sealed record McpTaskLog(IReadOnlyList<TaskEventView> Events, long NextAf
 public sealed record McpTaskWait(TaskView Task, bool TimedOut, IReadOnlyList<TaskEventView> NewEvents, long NextAfterEventId, bool MoreEvents);
 
 /// <summary>
-/// The master's MCP tools: the same operations as the HTTP API and the web UI, over the same services, for an
+/// The master's MCP tools: the same operations as the HTTP API, over the same services, for an
 /// agent that drives tasks end to end. A refusal comes back as a tool error with the API's reason.
 /// </summary>
 [McpServerToolType]
@@ -224,7 +223,7 @@ public sealed class SwarmTools(
     }
 
     [McpServerTool(Name = "control_task", Destructive = true)]
-    [Description("Acts on a task as the buttons of its page do. stop: a queued, assigned or running task. continue, requeue, cancel: " +
+    [Description("Acts on a task as a person decided. stop: a queued, assigned or running task. continue, requeue, cancel: " +
         "a stopped task once its worker confirmed the stop. retry: a failed or cancelled task, with an optional note for the agent. " +
         "delete: a done, failed or cancelled task, or a draft of no issue, for good. Returns the task as it is afterwards; null after delete.")]
     public async Task<TaskView?> ControlTaskAsync(

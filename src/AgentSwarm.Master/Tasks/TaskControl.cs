@@ -221,15 +221,6 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
             new { status, reason, id },
             tx);
 
-    /// <summary>True for a stopped task whose worker has not yet confirmed that its run ended.</summary>
-    public async Task<bool> IsStoppingAsync(string id, CancellationToken cancellationToken)
-    {
-        await using var connection = await database.OpenAsync(cancellationToken);
-        return await connection.ExecuteScalarAsync<long>(
-            "SELECT COUNT(*) FROM tasks WHERE id = @id AND status = @stopped AND stop_pending = 1",
-            new { id, stopped = SwarmTaskStatus.Stopped }) > 0;
-    }
-
     private async Task QueueAsync(IDbTransaction tx, ControlRow task)
     {
         // What earlier runs pushed stays on the forge; the new session starts from there.

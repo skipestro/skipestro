@@ -176,7 +176,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Control_task_does_what_the_task_pages_buttons_do_and_says_why_it_cannot()
+    public async Task Control_task_does_what_a_person_decided_and_says_why_it_cannot()
     {
         var task = await _tools.CreateTaskAsync("app", "Fix", "", cancellationToken: Ct);
 

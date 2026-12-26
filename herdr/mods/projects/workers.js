@@ -3,7 +3,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, layout, openOverlay, panes, run, setShared, shared, terminals, theme } from "herdr";
 import { controlsOf, eventOf, stillFailed, tabOf, updateProblemOf, versionOf, workersOf } from "./board.js";
-import { MASTER, post, workers } from "./master.js";
+import { post, workers } from "./master.js";
 
 // The menu is gone once a choice is made, so the list sends it to the master and tells what came of it.
 const CHOICE = "agentswarm.worker-choice";
@@ -70,10 +70,9 @@ export class Workers {
     openOverlay({ mod: "projects", kind: "popup", width: 190, height: items.length * 31 + 12, props: { view: "worker-menu", worker: worker.id, items } });
   }
 
-  openTask(task, cx) {
+  openTask(task) {
     const tab = tabOf(task.id, panes(), terminals());
     if (tab) run("tab.select", { id: tab });
-    else cx.open_url(`${MASTER}/ui/task/${task.id}`);
   }
 
   dot(worker) {
@@ -103,7 +102,7 @@ export class Workers {
       .when(Boolean(problem) && !this.busy[id], (el) => el.child(div().id(`problem-${id}`).pl(22).pr(8).tooltip(problem ?? "").child(line(problem ?? "").text_color(t.blocked))))
       .child(task
         ? v_flex().id(`task-${id}`).ml(14).mr(4).px(8).py(3).gap(1).rounded(7).hover((s) => s.bg(t.hover)).tooltip(task.title)
-          .on_click((_e, cx) => this.openTask(task, cx))
+          .on_click(() => this.openTask(task))
           .child(div().min_w(0).truncate().text_size(12).child(task.title))
           .when(Boolean(task.lastEvent), (el) => el.child(line(eventOf(task.lastEvent))))
         : div().pl(22).pr(8).child(line("No task").text_color(t.dim)));

@@ -12,7 +12,7 @@ Windows) depends on who asks:
 
 - `POST /tasks`, `POST /tasks/{id}/queue` and the MCP tools refuse with the reason, since the caller, usually an agent that
   worked out the task with a person, can give a better name than any fallback.
-- An imported issue and a draft queued on its page (`nameAnyway`) have nobody to ask, so they get `BranchNames.Fallback`,
+- An imported issue (`nameAnyway`) has nobody to ask, so it gets `BranchNames.Fallback`,
   `agent/{issue}-{shortId}`, with a `BranchUnnamed` event that says why.
 
 The names of a draft are checked before its issue is assigned to the master's user: the import queues the draft of an

@@ -176,7 +176,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
     }
 }
 
-/// <summary>What a worker is doing, as the dashboard shows it.</summary>
+/// <summary>What a worker is doing, as a list of workers shows it.</summary>
 public enum WorkerState
 {
     /// <summary>No task, and ready for one.</summary>

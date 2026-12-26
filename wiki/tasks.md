@@ -12,7 +12,7 @@ workspaces point at nothing.
 ## Drafts
 
 A `Draft` is a task no worker gets: written by hand (`POST /tasks` with `draft`) or following a free issue
-([forge.md](forge.md)). `TaskDrafts.QueueAsync` (`POST /tasks/{id}/queue`, MCP `queue_draft`, a button on the task page)
+([forge.md](forge.md)). `TaskDrafts.QueueAsync` (`POST /tasks/{id}/queue`, MCP `queue_draft`)
 turns the same task into a queued one, with the spec given then. `task_repositories` is filled only at that moment,
 so that a draft reserves no branch name and its branch is named after the final title; the members it asks for wait in
 `tasks.draft_members`.
@@ -31,7 +31,7 @@ are names the default agent knows, so other agents do not get them.
 
 An assignment never expires: a task stays with its worker until it ends or a person takes it away, so a worker that
 drops off the network picks its tasks up where it left them. Heartbeats only show a worker online or offline; one
-offline past `Master:WorkerLostAfter` is listed on the dashboard for a person to wait out or remove, which re-plans
+that is gone for good is for a person to remove (`DELETE /workers/{id}`), which re-plans
 its tasks. Do not add a lease that re-plans on its own.
 
 ## Worker events
@@ -70,7 +70,7 @@ record.
 
 ## Stop, continue, requeue, cancel
 
-`TaskControl` (`POST /tasks/{id}/stop|continue|requeue|cancel`, buttons on the task page and in the overview in Herdr) stops a queued, assigned
+`TaskControl` (`POST /tasks/{id}/stop|continue|requeue|cancel`, buttons in the overview in Herdr) stops a queued, assigned
 or running task: it becomes `Stopped` at once and `CancelTask` goes to its worker, whose cancelled result
 (`stop_pending` until it arrives) says the run ended; the worker pushes nothing and keeps the working copy. Only then
 are Continue (`ContinueTask`; queued again if no session started), Back to the queue (`ReleaseTask`, `Queued`) and
@@ -80,12 +80,12 @@ Cancel (`ReleaseTask`, `Cancelled`) possible. A task in review is accepted, sent
 ## Retry
 
 A failed or cancelled task is queued again by `TaskStore.RetryAsync` (`POST /tasks/{id}/retry`, a button in the
-web UI and in the overview in Herdr), never from the issue; a note given with it goes into `tasks.pending_message`, which the scheduler appends
+overview in Herdr), never from the issue; a note given with it goes into `tasks.pending_message`, which the scheduler appends
 to the next session's prompt as it stands (a review for a task whose worker is gone goes there too).
 
 ## Deletion
 
-`TaskDeletion` (`DELETE /tasks/{id}`, a Delete button on the task page) removes a `Done`, `Failed` or `Cancelled`
+`TaskDeletion` (`DELETE /tasks/{id}`, `delete` of the MCP `control_task`) removes a `Done`, `Failed` or `Cancelled`
 task with its events, changes and repositories in one transaction, and sends `ReleaseTask` if it had a
-worker; its `message_usage` rows stay (no foreign key to `tasks`), so the usage statistics do not change. A task from
+worker; its `message_usage` rows stay (no foreign key to `tasks`), so what was spent is still known. A task from
 an issue that is still open and assigned to the master's user is imported again.

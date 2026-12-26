@@ -38,7 +38,7 @@ The master keeps these connections itself (`Tunnels/`), one `ssh` per tunnel.
   have its localhost ports forwarded to a machine of its choice.
 - The ports follow from `Master:NatsUrl` and the catalog's clone URLs, where they name localhost. Every tunnel gets all
   of them: a worker tells which repositories it serves only once it is connected. `ports` of a tunnel adds others.
-- A tunnel is named after its worker's id, by which the dashboard puts the two together.
+- A tunnel is named after its worker's id, by which the list of workers in Herdr puts the two together.
 - The service's account sees no user's SSH files, so the master has a key of its own, in `tunnels` beside its database,
   made when first needed. The worker's machine lets it in for port forwarding and for one script, `control.ps1`, which is
   run whatever command comes and only starts, stops and updates the worker (`RemoteScripts.KeyOptions`).

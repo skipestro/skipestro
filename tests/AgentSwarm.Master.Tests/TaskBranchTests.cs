@@ -80,7 +80,7 @@ public sealed class TaskBranchTests : IAsyncLifetime
         Assert.Equal(["branches"], refused.Errors.Keys);
         Assert.Equal(SwarmTaskStatus.Draft, (await _tasks.GetAsync(draft.Id, Ct))!.Status);
 
-        // Where nobody can give one, as from the draft's page, the task's id does.
+        // Where nobody can give one, as for an issue assigned on the forge, the task's id does.
         Assert.Equal(ControlOutcome.Done, (await drafts.QueueAsync(draft.Id, null, Ct, nameAnyway: true)).Outcome);
         Assert.Equal($"agent/{draft.Id[..8]}", Assert.Single(await _tasks.GetRepositoriesAsync(draft.Id, Ct)).Branch);
     }

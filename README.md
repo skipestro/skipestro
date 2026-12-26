@@ -3,7 +3,7 @@
 A master node schedules coding tasks onto worker nodes; each worker runs a session of a coding agent, such as Claude Code, for the task in a
 git worktree and reports its progress, result and cost back over NATS JetStream. What it does today: a master and
 workers on one machine, tasks from Forgejo issues or entered by hand, single repositories and workspaces of several,
-pull requests followed through review to the merge, questions from the agent answered in its terminal, a web UI that follows
+pull requests followed through review to the merge, questions from the agent answered in its terminal, a board in Herdr that follows
 the tasks and starts failed ones again, and scripts that install the master as a Windows service and workers for a user
 of theirs, with repositories provisioning workers through hooks. How it works and why is in [wiki/](wiki/INDEX.md); work
 still to do is in the issues, ideas not yet decided on the
@@ -31,7 +31,7 @@ still to do is in the issues, ideas not yet decided on the
   (`Agents__claude__Command=claude`), and a way for it to sign in to Claude: an API key in `ANTHROPIC_API_KEY`, a subscription
   token from `claude setup-token` in `CLAUDE_CODE_OAUTH_TOKEN`, or `claude` signed in to a subscription as the user
   the worker runs as. The worker tells the master its agents when it registers; one whose program or credentials
-  are missing is flagged on the dashboard and given no tasks. An API key wins over a token, which wins over a stored sign-in.
+  are missing says why in `GET /workers` and is given no tasks. An API key wins over a token, which wins over a stored sign-in.
 - For runs on a model of your own, Qwen Code 0.31 or later (`npm install -g @qwen-code/qwen-code`) as the agent `qwen`:
   `Agents__qwen__Command` with the path of its `cli-entry.js`, `Agents__qwen__Model` with the model's name and
   `Agents__qwen__Environment__OPENAI_BASE_URL` with the address of an OpenAI-compatible server, such as
@@ -62,7 +62,7 @@ characters), `{taskId}`, `{shortId}` (the id's first eight characters) and `{rep
 usable name (the task has no issue, the title is mostly not in Latin letters, the name is longer than 100
 characters, refused by git or another task's branch in the repository), the task is refused with the reason: give it a name of your
 own then, `branches` in `POST /tasks` or the MCP `create_task` and `queue_draft`. A task nobody is there to name a branch
-for, from an issue assigned to the master's user or a draft queued on its page, gets `agent/{issue}-{shortId}`, and its log says why.
+for, from an issue assigned to the master's user, gets `agent/{issue}-{shortId}`, and its log says why.
 
 ```powershell
 $env:Master__Repositories__app__BranchTemplate = "feature/{issue}-{slug}"
@@ -85,20 +85,14 @@ uncommitted, the worker asks it once more to commit them, and fails the task if 
 worker pushes the task branch, and only it: a history the agent rewrote, such as a rebase onto the base branch,
 replaces the pushed one with `--force-with-lease`, so a task branch someone else moved is never overwritten.
 
-Open `http://localhost:5080/` for the web UI: a dashboard with the tasks that wait for a person (stopped ones,
-ones failed in the last week, queued ones that no online worker can take, and workers
-offline for more than 10 minutes with the tasks that wait for them) and a card per registered worker (online while its heartbeats come, its state, the task
-it runs and for how long, that task's latest event, and the tasks in review or stopped it still holds), the task
-list, filtered to open, in review, finished or all tasks,
-each task's details with its pull requests, cost and events split by run, the latest shown first (a run of tool
-calls shows as one line, such as `Bash ×3, Read`, and the master's own steps, a review sent back or a retry with its
-note, show among them), and the token usage of the last 24 hours, 7 or 30 days by hour or day, with its cost and a
-breakdown by model. Tokens are counted per model response as the sessions run; their cost comes from the price table
+Follow and control tasks in the [overview in Herdr](#projects-panel-in-herdr), through the MCP server at
+`http://localhost:5080/mcp` from an agent such as Claude Code, or with the API; the master has no pages of its own. All
+of it listens on localhost only and has no sign-in. A task's log, with what the agent said, the tools it called and the
+master's own steps, comes with `GET /tasks/<id>` and the MCP tool `get_task_log`.
+
+Tokens are counted per model response as the sessions run; their cost comes from the price table
 in `Master:Pricing` (US dollars per million tokens of input, cache write, cache read and output, by model id), so
-on a subscription it shows what the tokens would have cost, and a model missing there counts its tokens only. It updates live, follows the system's
-light or dark theme until switched, and a task's page has its actions: stop a running task, then continue it, queue
-it again or cancel it, and start a failed or cancelled one again; like the API it listens on localhost only and has
-no sign-in.
+on a subscription it shows what the tokens would have cost, and a model missing there counts its tokens only.
 
 ### Tasks from Forgejo
 
@@ -116,12 +110,12 @@ $env:Master__Repositories__app__Project = "team/app"
 
 An open issue nobody is assigned to is listed as a draft (see *Drafts* below) and left alone until it is ready for an
 agent. An open issue assigned to the bot becomes a task, once: the task's state lives in the master and is shown in the
-web UI, and the master tells the issue by comments when it takes it, when the pull request waits for review, when
+overview in Herdr, and the master tells the issue by comments when it takes it, when the pull request waits for review, when
 a review is worked in, and why the task failed or was cancelled. The pull request says `Closes #<issue>`, so
 merging it closes the issue and ends the task. A review that requests changes sends its comments to the same agent session, which pushes to the
 same pull request; closing the pull request without merging cancels the task. A failed or cancelled task is
-started again from the master, with the button on its page or `curl -X POST http://localhost:5080/tasks/<id>/retry`,
-as a new session that starts from what earlier attempts pushed; a note typed next to the button (or
+started again from the master, with the button in the overview or `curl -X POST http://localhost:5080/tasks/<id>/retry`,
+as a new session that starts from what earlier attempts pushed; a note typed there (or
 `-H 'Content-Type: application/json' -d '{"message":"..."}'`) is added to that session's prompt. The issue stays
 assigned throughout. Issues are polled every minute and pull requests every two
 minutes (`Master:IssuePollInterval`, `Master:PullRequestPollInterval`).
@@ -141,7 +135,7 @@ merged, and the master then closes the issue itself. Reviews on any of them go b
 repository; one closed without merging cancels the task, and the issue's comment says which were merged already.
 
 A task runs on the agent `Master:DefaultAgent` names (`claude` unless set) or on the one it asks for: `agent` in
-`POST /tasks` and in the MCP tools `create_task` and `queue_draft`, or the choice on a draft's page. It waits for a worker
+`POST /tasks` and in the MCP tools `create_task` and `queue_draft`. It waits for a worker
 that has the agent, and stays with that agent afterwards, also when it is started again.
 
 A label such as `model:haiku` on the issue picks the model its task runs on (`Master:ModelLabelPrefix`): an alias
@@ -174,7 +168,7 @@ tokens, cost and the recorded events. `model` is optional, as for issues.
 ### Drafts
 
 A draft is a task not ready for an agent yet: no worker gets it. Add `"draft": true` when creating a task, which then
-needs no description, or leave an issue on the forge without an assignee. Queue it with the button on its page or with
+needs no description, or leave an issue on the forge without an assignee. Work out its spec with "Write spec" in the overview, or queue it with
 
 ```shell
 curl -X POST http://localhost:5080/tasks/<id>/queue -H "Content-Type: application/json" -d "{\"description\":\"The spec.\"}"
@@ -186,8 +180,8 @@ queues the draft as it stands; assigning it to a person or closing it removes th
 
 ### Reviewing a task
 
-A task in review is decided on with its pull requests on Forgejo, or without leaving the master, with the buttons on
-its page or the API:
+A task in review is decided on with its pull requests on Forgejo, or without leaving the master, beside its changes in
+Herdr or with the API:
 
 - **Accept** (`POST /tasks/<id>/accept`) merges its pull requests, each the way its repository merges by default, and
   the task is `Done`. If one cannot be merged, for a conflict say, the answer tells why and the task stays in review.
@@ -198,11 +192,11 @@ its page or the API:
 
 ### Stopping a task
 
-A queued, assigned or running task can be stopped with the **Stop** button on its page or
+A queued, assigned or running task can be stopped with the **Stop** button in the overview or
 `curl -X POST http://localhost:5080/tasks/<id>/stop`, without stopping the worker service and the other tasks on it.
 The worker cancels the session and pushes nothing: what the agent committed in that run stays in the worker's working
 copy. The task is `Stopped` (shown as stopping until the worker confirms), holds no slot and waits on its worker with
-no time limit; its issue is told. A stopped task has three ways out, each a button on its page:
+no time limit; its issue is told. A stopped task has three ways out, each a button in the overview:
 
 - **Continue** (`POST /tasks/<id>/continue`) carries on in the same session on the same worker, with the working copy
   as it was left; a task stopped before its session started is queued again.
@@ -269,12 +263,12 @@ List the projects in `~/.config/herdr-app/projects.json`, as in [herdr/projects.
 the file within seconds. It comes in a layout of its own, `projects`; `ctrl-shift-l` switches between layouts.
 
 "Workers", the last list of the side bar, shows for each worker whether it is online, its version, and its task with the latest event; a click on the
-task opens the agent's terminal, or the task's page once the terminal is gone. The menu beside the version starts and stops the worker, if the master
+task opens the agent's terminal while there is one. The menu beside the version starts and stops the worker, if the master
 knows its machine; a stopped worker's task waits until it is started again. A red `(!)` at
 the version tells of a failed update, with the reason in its tooltip, and the menu then offers to try again with "Update". The install script adds the list to a layout from before it too.
 
 "AgentSwarm Dashboard" at the top of the panel, which also tells of a newer version of the master, opens a tab with a
-board of the master's tasks. A click on a card opens the agent's terminal, or the pull request or the task's page once the terminal is gone. A card shows the task's agent, its tokens (in
+board of the master's tasks. A click on a card opens the agent's terminal, or the pull request or the issue once the terminal is gone. A card shows the task's agent, its tokens (in
 and out together, cache reads included) and their cost, if the model has a price, then for a task at work how
 long its run has been going on, for any other how long ago it changed. Tasks of any project that wait for you, stopped
 and failed ones included, are listed above the board with the reason, those in review last.
@@ -358,15 +352,13 @@ Every build carries a version of its own, which `publish.ps1` works out with Git
 it, `feat:` the minor number, `!:` or `BREAKING CHANGE:` the major one, any other type the patch number, and a build of
 another branch is a pre-release of the next version. It needs the full history, not a shallow clone. The nodes carry it
 as their product version, with the commit after a `+`; the installers print it, the master serves its own at
-`GET /version` and shows it in the web UI's header, and each worker's on its card, in red when it differs from the
-master's.
+`GET /version` and each worker's in `GET /workers`; Herdr shows both.
 
 The programs go to `C:\Program Files\AgentSwarm`, the data and the settings to `C:\ProgramData\AgentSwarm`. The
 master's settings are in `C:\ProgramData\AgentSwarm\Master\appsettings.json`, written once with an empty catalog and
 readable only by the service and administrators, since they hold the forge token: fill in `Repositories`,
 `Workspaces` and `Forges` as described above (as JSON rather than environment variables) and restart the service with
-`Restart-Service AgentSwarm-Master`. The installer waits for `http://localhost:5080/health`; the web UI is at
-`http://localhost:5080/`.
+`Restart-Service AgentSwarm-Master`. The installer waits for `http://localhost:5080/health`.
 
 Running the installer again upgrades the programs and keeps the data and the settings. `-Uninstall` removes the
 services and the programs, `-Uninstall -RemoveData` the data and the settings too; the NATS winget package stays.
@@ -462,9 +454,9 @@ pwsh -NoProfile -File "$env:LOCALAPPDATA\AgentSwarm\Worker\start.ps1"
 
 After an upgrade of the master it brings the workers it runs to its own version: the new one is fetched and tried on a copy
 of the worker's database while the worker works on, then the worker finishes its task and is started as the new version.
-While the task runs, the worker's card on the dashboard offers not to wait for it: it then goes on after the restart. If
+`POST /workers/<id>/update` has it not wait for the task, which then goes on after the restart. If
 the new version fails its check, the worker goes on as it was. If it does not come back after the change, it stays off; the
-card says why and offers another try, as does the list of workers in Herdr. A copy of the database from before is in `backup\<version>` in the worker's folder.
+list of workers in Herdr says why and offers another try. A copy of the database from before is in `backup\<version>` in the worker's folder.
 This takes a [signed release](#signed-releases).
 
 Running the installer again, with the worker stopped, upgrades it by hand and keeps the settings. `-Uninstall` removes the program and the settings, so that the next install
