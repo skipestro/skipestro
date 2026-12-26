@@ -321,7 +321,19 @@ powershell -ExecutionPolicy Bypass -File deploy/install-prerequisites.ps1   # on
 pwsh deploy/install-prerequisites.ps1 -Target admin@laptop                  # or from here, over SSH
 ```
 
-It restarts the machine's SSH server after installing programs; those already running there find the new ones only once
+A machine others reach over SSH, as the master does a worker's, its own included, needs an SSH server and a user to sign in as.
+This sets up both, in PowerShell 7 as administrator on that machine; it asks for the user (`agent`) and for the public key
+of the client:
+
+```powershell
+pwsh -ExecutionPolicy Bypass -File deploy/setup-ssh-server.ps1
+```
+
+From then on SSH lets in only the users it was run for, with a key and never with a password, from the local network. Run it
+again for another user, such as the administrator of `-Target`, or for another key. Where Windows Update is off it offers
+Microsoft's package from winget.
+
+`install-prerequisites.ps1` restarts the machine's SSH server after installing programs; those already running there find the new ones only once
 restarted. WSL may need a restart of the machine, which the script asks for and leaves to you. A user who already has a
 profile may have to sign in again to get winget, but not the rest.
 
@@ -390,7 +402,7 @@ themselves are changed only by the installer, which also has to be run once for 
 A worker that runs its sessions in herdr terminals belongs to the user whose herdr shows them. It installs without
 administrator rights, on this machine or over SSH on another one. On the worker's
 machine that user needs Git for Windows, PowerShell 7, herdr-core and the agents to run: Claude Code as `claude.exe` (its
-own installer, not npm's), Qwen Code from npm with Node.js 22 or later; [Preparing a machine](#preparing-a-machine) installs the first two. For a Windows machine reachable
+own installer, not npm's), Qwen Code from npm with Node.js 22 or later; [Preparing a machine](#preparing-a-machine) installs the first two and has a script for the SSH server. For a Windows machine reachable
 by SSH with a key, `agentswarm worker add` does all of it; the master's installer puts the command on the PATH:
 
 ```powershell
@@ -410,7 +422,8 @@ restart of its machine, though not after `worker stop` or Stop on its card. Clos
 that does not stay up after five starts is left alone, and its card says so. A task the worker was running goes on when it
 starts again.
 
-A worker on the master's own machine is set up the same way, for a user of its own and with OpenSSH's server running here:
+A worker on the master's own machine is set up the same way, for a user of its own and with an SSH server here
+(`deploy/setup-ssh-server.ps1`, [Preparing a machine](#preparing-a-machine)):
 `agentswarm worker add agent@localhost`. It gets no tunnel, as it reaches everything without one.
 
 To do without the master's hand on it, or to set further options, run the worker's installer itself:
