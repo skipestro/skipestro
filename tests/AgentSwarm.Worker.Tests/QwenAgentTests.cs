@@ -71,7 +71,7 @@ public sealed class QwenAgentTests : IDisposable
     public void Agent_needs_its_program_a_server_and_a_model()
     {
         // The address goes to the master, what it signs in with does not.
-        Assert.Equal(new WorkerAgent("qwen", "qwen-local at localhost:8080"), Agent().Check());
+        Assert.Equal(WorkerComponent.Agent("qwen", "qwen-local at localhost:8080"), Agent().Check());
 
         _options.Model = null;
         Assert.Contains("no model:", Agent().Check().Problem, StringComparison.Ordinal);

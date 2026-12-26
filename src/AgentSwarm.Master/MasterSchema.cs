@@ -342,5 +342,19 @@ internal static class MasterSchema
                 started_at TEXT NOT NULL
             );
             """),
+        new(
+            37,
+            "components of workers",
+            """
+            -- What a worker registered with, as JSON: its agents, tools and platform. It sends them again when it connects;
+            -- until then one that is off keeps the agents it had.
+            ALTER TABLE workers ADD COLUMN components TEXT NOT NULL DEFAULT '[]';
+            UPDATE workers SET components = (
+                SELECT json_group_array(json_object(
+                    'Name', json_extract(value, '$.Name'), 'Kind', 'agent',
+                    'Detail', json_extract(value, '$.SignIn'), 'Problem', json_extract(value, '$.Problem')))
+                FROM json_each(workers.agents));
+            ALTER TABLE workers DROP COLUMN agents;
+            """),
     ];
 }

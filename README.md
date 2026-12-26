@@ -240,6 +240,19 @@ and test; for anything not allowed there it asks in its terminal and waits. Noth
 it costs: stop its task if it runs away.
 What keeps it in bounds is the account it runs as, which should have no administrator rights.
 
+### Components
+
+A worker tells the master its components: its agents, the tools it has and its platform (`windows` or `linux`, `x64` or
+`arm64`). `GET /workers` lists them. A repository or a workspace names those its tasks need, and only a worker that has all of
+them ready gets such a task:
+
+```powershell
+$env:Master__Repositories__app__Requires__0 = "windows"           # any task with app in its working copy
+$env:Master__Workspaces__shop__Requires__0 = "docker"             # any task in the workspace, beyond what its repositories need
+```
+
+A task no worker is equipped for stays queued and is listed under "Needs your attention" with what each worker lacks.
+
 ### Sessions in herdr terminals
 
 Sessions run in terminals of [herdr](https://herdr.dev), in the space "Agent tasks" with a tab per task

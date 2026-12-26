@@ -73,7 +73,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
             options,
             TimeProvider.System,
             NullLogger<ForgeSynchronizer>.Instance);
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
     }
 
     public async ValueTask DisposeAsync()
@@ -269,7 +269,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         _forge.Pulls[0].ChangeRequests.Add(new ChangesRequested(41, "Rename it.", []));
 
         await _sync.CheckPullRequestsAsync(Ct);
-        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
         await _scheduler.AssignQueuedAsync(Ct);
 
         var view = (await _tasks.GetAsync(task.Id, Ct))!;
@@ -687,7 +687,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         await _sync.ImportIssuesAsync(Ct);
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         await ExecuteAsync("UPDATE task_repositories SET base_branch = 'release/2' WHERE task_id = @id AND repository = 'api'", new { id = task.Id });
-        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["shop", "api", "web"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["shop", "api", "web"], [WorkerComponent.Agent("claude")]), Ct);
         await _scheduler.AssignQueuedAsync(Ct);
         await _inbox.ProcessAsync(
             new Envelope(Guid.NewGuid(), "w2", task.Id, 1, MessageTypes.TaskResult, Protocol.Version, DateTimeOffset.UtcNow, ProtocolJson.ToElement(

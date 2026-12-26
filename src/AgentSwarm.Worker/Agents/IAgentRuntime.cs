@@ -48,7 +48,7 @@ public sealed record AgentEvent(
 public interface IAgentRuntime
 {
     /// <summary>The agents set up on this worker, each with what keeps it from running, if anything does.</summary>
-    IReadOnlyList<WorkerAgent> CheckAgents() => [];
+    IReadOnlyList<WorkerComponent> CheckAgents() => [];
 
     /// <summary>Ends sessions of this worker that outlived it, before any task runs.</summary>
     Task CloseLeftoversAsync(CancellationToken cancellationToken) => Task.CompletedTask;

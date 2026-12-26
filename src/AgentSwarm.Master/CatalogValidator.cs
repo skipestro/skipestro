@@ -1,8 +1,9 @@
+using AgentSwarm.Contracts;
 using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master;
 
-/// <summary>Refuses to start with a catalog whose workspaces refer to what is not there.</summary>
+/// <summary>Refuses to start with a catalog whose workspaces refer to what is not there, or that requires what no component can be called.</summary>
 public sealed class CatalogValidator : IValidateOptions<MasterOptions>
 {
     public ValidateOptionsResult Validate(string? name, MasterOptions options)
@@ -40,6 +41,7 @@ public sealed class CatalogValidator : IValidateOptions<MasterOptions>
                 }
             }
 
+            errors.AddRange(RequirementErrors(where, workspace.Requires));
             errors.AddRange(workspace.DefaultMembers
                 .Where(m => !workspace.Members.ContainsKey(m))
                 .Select(m => $"{where}: default member '{m}' is not a member."));
@@ -54,6 +56,7 @@ public sealed class CatalogValidator : IValidateOptions<MasterOptions>
         errors.AddRange(TemplateErrors("Master:BranchTemplate", options.BranchTemplate));
         foreach (var (repositoryName, repository) in options.Repositories)
         {
+            errors.AddRange(RequirementErrors($"Repository '{repositoryName}'", repository.Requires));
             if (!string.IsNullOrWhiteSpace(repository.BranchTemplate))
             {
                 errors.AddRange(TemplateErrors($"Repository '{repositoryName}': branch template", repository.BranchTemplate));
@@ -76,6 +79,11 @@ public sealed class CatalogValidator : IValidateOptions<MasterOptions>
 
         return errors.Count > 0 ? ValidateOptionsResult.Fail(errors) : ValidateOptionsResult.Success;
     }
+
+    private static IEnumerable<string> RequirementErrors(string where, List<string> requires) =>
+        requires
+            .Where(component => !ComponentName.IsValid(component))
+            .Select(component => $"{where}: '{component}' cannot be the name of a component; use lower-case letters, digits, '.', '_' and '-'.");
 
     private static IEnumerable<string> TemplateErrors(string where, string template)
     {

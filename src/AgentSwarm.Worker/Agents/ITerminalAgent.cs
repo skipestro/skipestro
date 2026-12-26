@@ -24,7 +24,7 @@ internal interface ITerminalAgent
     string QuestionTool { get; }
 
     /// <summary>Whether a session could start: the program is there and there is a way to sign in.</summary>
-    WorkerAgent Check();
+    WorkerComponent Check();
 
     /// <summary>Writes what the session needs to find and says how to start it.</summary>
     Task<AgentCommand> PrepareAsync(AgentRunRequest request, TurnFolders folders, CancellationToken cancellationToken);

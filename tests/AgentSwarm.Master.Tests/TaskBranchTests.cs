@@ -40,7 +40,7 @@ public sealed class TaskBranchTests : IAsyncLifetime
         _creation = new TaskCreation(_tasks, options);
         _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _registry = new WorkerRegistry(_db.Database, options, TimeProvider.System);
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app", "lib"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app", "lib"], [WorkerComponent.Agent("claude")]), Ct);
     }
 
     public async ValueTask DisposeAsync() => await _db.DisposeAsync();

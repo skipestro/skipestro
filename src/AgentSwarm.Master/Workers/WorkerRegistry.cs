@@ -22,12 +22,12 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
         await using var connection = await database.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
-            INSERT INTO workers (id, protocol_version, repositories, agents, version, registered_at, last_seen_at)
-            VALUES (@WorkerId, @ProtocolVersion, @repositories, @agents, @Version, @now, @now)
+            INSERT INTO workers (id, protocol_version, repositories, components, version, registered_at, last_seen_at)
+            VALUES (@WorkerId, @ProtocolVersion, @repositories, @components, @Version, @now, @now)
             ON CONFLICT (id) DO UPDATE SET
                 protocol_version = excluded.protocol_version,
                 repositories = excluded.repositories,
-                agents = excluded.agents,
+                components = excluded.components,
                 version = excluded.version,
                 last_seen_at = excluded.last_seen_at
             """,
@@ -37,7 +37,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
                 request.ProtocolVersion,
                 request.Version,
                 repositories = JsonSerializer.Serialize(request.Repositories),
-                agents = JsonSerializer.Serialize(request.Agents),
+                components = JsonSerializer.Serialize(request.Components),
                 now = timeProvider.GetUtcNow().ToString("O"),
             });
 
@@ -98,7 +98,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
         await using var connection = await database.OpenAsync(cancellationToken);
         var rows = await connection.QueryAsync<WorkerRow>(
             """
-            SELECT w.id AS Id, w.repositories AS Repositories, w.agents AS Agents, w.registered_at AS RegisteredAt,
+            SELECT w.id AS Id, w.repositories AS Repositories, w.components AS Components, w.registered_at AS RegisteredAt,
                    w.last_seen_at AS LastSeenAt, w.version AS Version,
                    u.version AS UpdateVersion, u.state AS UpdateState, u.forced AS UpdateForced, u.switched AS UpdateSwitched,
                    u.error AS UpdateError,
@@ -128,7 +128,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
             .Select(r => new WorkerView(
                 r.Id,
                 JsonSerializer.Deserialize<List<string>>(r.Repositories) ?? [],
-                JsonSerializer.Deserialize<List<WorkerAgent>>(r.Agents) ?? [],
+                JsonSerializer.Deserialize<List<WorkerComponent>>(r.Components) ?? [],
                 Parse(r.RegisteredAt),
                 r.TaskId is null
                     ? null
@@ -154,7 +154,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
     {
         public string Id { get; init; } = "";
         public string Repositories { get; init; } = "";
-        public string Agents { get; init; } = "[]";
+        public string Components { get; init; } = "[]";
         public string RegisteredAt { get; init; } = "";
         public string? LastSeenAt { get; init; }
         public string? Version { get; init; }
@@ -202,7 +202,7 @@ public enum WorkerState
 public sealed record WorkerView(
     string Id,
     IReadOnlyList<string> Repositories,
-    IReadOnlyList<WorkerAgent> Agents,
+    IReadOnlyList<WorkerComponent> Components,
     DateTimeOffset RegisteredAt,
     WorkerTaskView? CurrentTask,
     int TasksInReview,
@@ -216,7 +216,7 @@ public sealed record WorkerView(
     {
         SwarmTaskStatus.Running => WorkerState.Busy,
         SwarmTaskStatus.Assigned => WorkerState.Starting,
-        _ when !Agents.Any(a => a.Ready) => WorkerState.NoAgent,
+        _ when !Components.Any(c => c.Ready && c.Kind == WorkerComponent.AgentKind) => WorkerState.NoAgent,
         _ => WorkerState.Idle,
     };
 }

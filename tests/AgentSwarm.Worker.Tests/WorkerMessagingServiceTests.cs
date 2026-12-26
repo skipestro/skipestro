@@ -39,6 +39,7 @@ public sealed class WorkerMessagingServiceTests : IAsyncLifetime
         {
             var first = await NextRegistrationAsync(registrations, 1);
             Assert.Equal("worker-1", first.WorkerId);
+            Assert.Contains(first.Components, c => c is { Kind: WorkerComponent.PlatformKind, Ready: true } && c.Name == (OperatingSystem.IsWindows() ? "windows" : "linux"));
 
             // A task still being released is on its way out and not reported; the rest, with their numbers.
             Assert.Equal([new HeldAssignment("t1", 3)], first.Tasks);

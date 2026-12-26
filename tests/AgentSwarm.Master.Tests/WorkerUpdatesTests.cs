@@ -232,7 +232,7 @@ public sealed class WorkerUpdatesTests : IAsyncLifetime
     }
 
     private Task<RegisterReply> RegisterAsync(string id, string version) =>
-        _registry.RegisterAsync(new RegisterRequest(id, Protocol.Version, ["app"], [new WorkerAgent("claude")], version), Ct);
+        _registry.RegisterAsync(new RegisterRequest(id, Protocol.Version, ["app"], [WorkerComponent.Agent("claude")], version), Ct);
 
     private async Task SetStatusAsync(string task, string status, string worker)
     {

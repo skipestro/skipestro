@@ -10,7 +10,7 @@ the terminals. The label `agentswarm.task` carries the task's title for the [pan
 ## Agents
 
 The agents a worker can run are set up in its settings (`Agents`), which only a person or the installer changes, and
-reported to the master at registration, each with what keeps it from running. The names are the same on every worker, as
+reported to the master at registration among the worker's components, each with what keeps it from running. The names are the same on every worker, as
 tasks ask for them. What is the same for all, the terminal and the course of a turn, is in `HcAgentRuntime`; what an
 agent needs of its own, its command line, folder, credentials and transcript, is behind `ITerminalAgent`. This rests on the agent having Claude Code's
 hooks, by event names and fields. `Hc:Environment` goes to every agent's sessions, since these inherit herdr-core's environment and

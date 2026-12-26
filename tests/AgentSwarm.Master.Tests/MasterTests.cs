@@ -60,7 +60,7 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Worker_with_another_protocol_version_is_refused()
     {
-        var reply = await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version + 1, ["app"], [new WorkerAgent("claude")]), Ct);
+        var reply = await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version + 1, ["app"], [WorkerComponent.Agent("claude")]), Ct);
 
         Assert.False(reply.Accepted);
         Assert.Contains("not supported", reply.Reason, StringComparison.Ordinal);
@@ -69,9 +69,9 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Worker_list_shows_the_version_each_worker_registered_with()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")], "0.35.0+aaa"), Ct);
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")], "0.36.0+bbb"), Ct);
-        await _registry.RegisterAsync(new RegisterRequest("old", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")], "0.35.0+aaa"), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")], "0.36.0+bbb"), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("old", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
 
         var workers = await _registry.ListAsync(Ct);
 
@@ -82,8 +82,8 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Queued_task_goes_to_an_idle_worker_with_its_repository()
     {
-        await _registry.RegisterAsync(new RegisterRequest("other", Protocol.Version, ["docs"], [new WorkerAgent("claude")]), Ct);
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("other", Protocol.Version, ["docs"], [WorkerComponent.Agent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
         var first = await _tasks.CreateAsync("app", "First", "", Ct);
         var second = await _tasks.CreateAsync("app", "Second", "", Ct);
 
@@ -105,8 +105,8 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Worker_list_shows_the_task_each_worker_runs()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
-        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["docs"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["docs"], [WorkerComponent.Agent("claude")]), Ct);
         var task = await _tasks.CreateAsync("app", "First", "", Ct);
         await _scheduler.AssignQueuedAsync(Ct);
 
@@ -145,7 +145,7 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Worker_without_a_ready_agent_shows_as_such_while_idle()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude", Problem: "no credentials")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude", problem: "no credentials")]), Ct);
 
         Assert.Equal(WorkerState.NoAgent, Assert.Single(await _registry.ListAsync(Ct)).State);
     }
@@ -156,20 +156,68 @@ public sealed class MasterTests : IAsyncLifetime
         var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
         Assert.Contains("no worker has registered", Assert.Single(await _attention.ListAsync(Ct)).Reason, StringComparison.Ordinal);
 
-        await _registry.RegisterAsync(new RegisterRequest("other", Protocol.Version, ["app"], [new WorkerAgent("qwen")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("other", Protocol.Version, ["app"], [WorkerComponent.Agent("qwen")]), Ct);
         Assert.Contains("no worker has the agent claude", Assert.Single(await _attention.ListAsync(Ct)).Reason, StringComparison.Ordinal);
 
-        await _registry.RegisterAsync(new RegisterRequest("other", Protocol.Version, ["app"], [new WorkerAgent("claude", Problem: "no credentials")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("other", Protocol.Version, ["app"], [WorkerComponent.Agent("claude", problem: "no credentials")]), Ct);
         Assert.Contains("(other: no credentials)", Assert.Single(await _attention.ListAsync(Ct)).Reason, StringComparison.Ordinal);
 
-        await _registry.RegisterAsync(new RegisterRequest("docs-only", Protocol.Version, ["docs"], [new WorkerAgent("claude")]), Ct);
-        await _registry.RegisterAsync(new RegisterRequest("unsigned", Protocol.Version, ["app"], [new WorkerAgent("claude", Problem: "no credentials")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("docs-only", Protocol.Version, ["docs"], [WorkerComponent.Agent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("unsigned", Protocol.Version, ["app"], [WorkerComponent.Agent("claude", problem: "no credentials")]), Ct);
         var item = Assert.Single(await _attention.ListAsync(Ct));
         Assert.Equal((task.Id, SwarmTaskStatus.Queued), (item.TaskId, item.Status));
         Assert.Contains("serves app", item.Reason, StringComparison.Ordinal);
 
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app", "docs"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app", "docs"], [WorkerComponent.Agent("claude")]), Ct);
         Assert.Empty(await _attention.ListAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Task_waits_for_a_worker_with_the_components_its_repository_requires()
+    {
+        var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
+        await RegisterAsync("bare");
+        await RegisterAsync("broken", new WorkerComponent("docker", WorkerComponent.ToolKind, Problem: "the daemon does not answer"));
+
+        // Read anew each time, so it holds for tasks that wait already.
+        _options.Repositories["app"].Requires.Add("docker");
+
+        Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
+        Assert.Contains(
+            "(bare: no docker; broken: docker is not ready, the daemon does not answer)",
+            Assert.Single(await _attention.ListAsync(Ct)).Reason,
+            StringComparison.Ordinal);
+
+        await RegisterAsync("equipped", new WorkerComponent("docker", WorkerComponent.ToolKind));
+        Assert.Empty(await _attention.ListAsync(Ct));
+        Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
+        Assert.Equal("equipped", (await _tasks.GetAsync(task.Id, Ct))!.WorkerId);
+
+        Task<RegisterReply> RegisterAsync(string id, params WorkerComponent[] tools) =>
+            _registry.RegisterAsync(new RegisterRequest(id, Protocol.Version, ["app"], [WorkerComponent.Agent("claude"), .. tools]), Ct);
+    }
+
+    [Fact]
+    public async Task Task_that_only_an_offline_worker_is_equipped_for_says_so()
+    {
+        _options.Repositories["app"].Requires.Add("docker");
+        await _tasks.CreateAsync("app", "Fix", "", Ct);
+        await _registry.RegisterAsync(
+            new RegisterRequest("equipped", Protocol.Version, ["app"], [WorkerComponent.Agent("claude"), new WorkerComponent("docker", WorkerComponent.ToolKind)]), Ct);
+        _clock.Now += TimeSpan.FromHours(1);
+        await _registry.RegisterAsync(new RegisterRequest("bare", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
+
+        Assert.Contains("serves app and has docker is offline", Assert.Single(await _attention.ListAsync(Ct)).Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Tool_with_the_name_of_an_agent_runs_no_tasks()
+    {
+        await _tasks.CreateAsync("app", "Fix", "", Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerComponent("claude", WorkerComponent.ToolKind)]), Ct);
+
+        Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
+        Assert.Equal(WorkerState.NoAgent, Assert.Single(await _registry.ListAsync(Ct)).State);
     }
 
     [Fact]
@@ -200,7 +248,7 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Worker_is_online_while_its_heartbeats_come()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
         var registered = _clock.Now;
         Assert.True(Assert.Single(await _registry.ListAsync(Ct)).Online);
 
@@ -218,7 +266,7 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Heartbeat_of_a_worker_taken_out_of_the_swarm_does_not_bring_it_back()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
         await _registry.RemoveAsync("w1", Ct);
 
         Assert.False(await _registry.RecordHeartbeatAsync("w1", Ct));
@@ -228,7 +276,7 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Offline_worker_gets_no_task_until_its_heartbeats_come_again()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
         var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
         _clock.Now += _options.WorkerOfflineAfter + TimeSpan.FromSeconds(1);
 
@@ -243,7 +291,7 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Task_on_a_repository_missing_from_the_catalog_stays_queued()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["gone"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["gone"], [WorkerComponent.Agent("claude")]), Ct);
         var task = await _tasks.CreateAsync("gone", "Fix", "", Ct);
 
         Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
@@ -253,7 +301,7 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Task_without_a_capable_worker_stays_queued()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["docs"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["docs"], [WorkerComponent.Agent("claude")]), Ct);
         var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
 
         Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
@@ -263,24 +311,24 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Worker_whose_agent_is_not_ready_gets_no_tasks_until_it_registers_again_with_one_that_is()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude", Problem: "no credentials")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude", problem: "no credentials")]), Ct);
         var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
 
         Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
-        Assert.Equal("no credentials", Assert.Single(Assert.Single(await _registry.ListAsync(Ct)).Agents).Problem);
+        Assert.Equal("no credentials", Assert.Single(Assert.Single(await _registry.ListAsync(Ct)).Components).Problem);
 
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude", "subscription token")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude", "subscription token")]), Ct);
 
         Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
         Assert.Equal("w1", (await _tasks.GetAsync(task.Id, Ct))!.WorkerId);
-        Assert.Equal([new WorkerAgent("claude", "subscription token")], Assert.Single(await _registry.ListAsync(Ct)).Agents);
+        Assert.Equal([WorkerComponent.Agent("claude", "subscription token")], Assert.Single(await _registry.ListAsync(Ct)).Components);
     }
 
     [Fact]
     public async Task Task_runs_on_its_own_model_else_on_the_default()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
-        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
         var own = await _tasks.CreateAsync("app", "Own", "", Ct, model: "opus");
         var plain = await _tasks.CreateAsync("app", "Plain", "", Ct);
         _options.DefaultModel = "haiku";
@@ -296,13 +344,13 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Task_goes_to_a_worker_with_its_agent_and_stays_with_that_agent()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude"), new WorkerAgent("qwen", Problem: "no model")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude"), WorkerComponent.Agent("qwen", problem: "no model")]), Ct);
         var qwen = await _tasks.CreateAsync("app", "Local", "", Ct, agent: "qwen");
         _options.DefaultModel = "haiku";
 
         Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
 
-        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], [new WorkerAgent("qwen")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], [WorkerComponent.Agent("qwen")]), Ct);
         var plain = await _tasks.CreateAsync("app", "Plain", "", Ct);
         Assert.Equal(2, await _scheduler.AssignQueuedAsync(Ct));
 
@@ -496,7 +544,7 @@ public sealed class MasterTests : IAsyncLifetime
     public async Task Events_from_a_worker_that_does_not_own_the_task_are_ignored()
     {
         var task = await AssignedTaskAsync();
-        await _registry.RegisterAsync(new RegisterRequest("intruder", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("intruder", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
 
         await ApplyAsync("intruder", task.Id, 1, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded));
 
@@ -516,7 +564,7 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.False(await IsStoppingAsync(task.Id));
 
         // Stopped, it is not assigned however many workers wait.
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
         Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
 
         Assert.Equal(ControlOutcome.Done, await _control.ContinueAsync(task.Id, Ct));
@@ -595,7 +643,7 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.Equal((Subjects.WorkerCommands("w1"), MessageTypes.ReleaseTask), (release.Subject, release.Envelope.Type));
 
         // Planned anew, on any worker.
-        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
         await _registry.RemoveAsync("w1", Ct);
         Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
         Assert.Equal("w2", (await _tasks.GetAsync(task.Id, Ct))!.WorkerId);
@@ -724,7 +772,7 @@ public sealed class MasterTests : IAsyncLifetime
     public async Task Task_that_has_not_finished_is_not_deleted()
     {
         var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
         Assert.Equal(ControlOutcome.WrongState, await _deletion.DeleteAsync(task.Id, Ct));
 
         await _scheduler.AssignQueuedAsync(Ct);
@@ -780,7 +828,7 @@ public sealed class MasterTests : IAsyncLifetime
 
     private async Task<TaskView> AssignedTaskAsync()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
         var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
         await _scheduler.AssignQueuedAsync(Ct);
         return task;

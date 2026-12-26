@@ -35,7 +35,7 @@ internal sealed class HcAgentRuntime(
     // Of the one session that runs: its transcript as its hooks name it.
     private string? _transcript;
 
-    public IReadOnlyList<WorkerAgent> CheckAgents() => agents.Select(a => a.Check()).ToList();
+    public IReadOnlyList<WorkerComponent> CheckAgents() => agents.Select(a => a.Check()).ToList();
 
     public async Task CloseLeftoversAsync(CancellationToken cancellationToken)
     {

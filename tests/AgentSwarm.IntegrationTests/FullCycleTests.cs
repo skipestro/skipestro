@@ -101,7 +101,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             Assert.Contains("Done on haiku.", details.Events.Select(e => e.Summary));
 
             var workerList = await client.GetStringAsync(new Uri("/workers", UriKind.Relative), TestContext.Current.CancellationToken);
-            Assert.Contains("\"agents\":[{\"name\":\"claude\",\"signIn\":\"API key\"", workerList, StringComparison.Ordinal);
+            Assert.Contains("\"components\":[{\"name\":\"claude\",\"kind\":\"agent\",\"version\":null,\"detail\":\"API key\"", workerList, StringComparison.Ordinal);
 
             // The worker reports its build.
             Assert.Contains($"\"version\":\"{NodeVersion.Current}\"", workerList, StringComparison.Ordinal);

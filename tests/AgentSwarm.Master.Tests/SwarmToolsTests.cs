@@ -79,7 +79,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
         Assert.Equal(["draft"], early.Errors.Keys);
         var draft = (await creation.CreateAsync(new CreateTaskRequest("app", "Fix", null, Draft: true), Ct)).Task!;
 
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
         await _scheduler.AssignQueuedAsync(Ct);
         Assert.Equal((SwarmTaskStatus.Draft, "", null), ((await _store.GetAsync(draft.Id, Ct))!.Status, draft.Description, draft.WorkerId));
         Assert.Empty(await _tools.ListTasksAsync(cancellationToken: Ct));
@@ -264,7 +264,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
 
     private async Task<TaskView> RunningTaskAsync()
     {
-        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
         var task = await _tools.CreateTaskAsync("app", "Fix", "", cancellationToken: Ct);
         await _scheduler.AssignQueuedAsync(Ct);
         await ApplyAsync(task.Id, 1, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.Started));

@@ -27,7 +27,7 @@ internal sealed class QwenAgent(IOptions<AgentsOptions> agents, ILogger<QwenAgen
 
     public string QuestionTool => "ask_user_question";
 
-    public WorkerAgent Check()
+    public WorkerComponent Check()
     {
         var options = agents.Value.ByName[Name];
         var server = options.Environment.GetValueOrDefault(ServerVariable);
@@ -35,7 +35,7 @@ internal sealed class QwenAgent(IOptions<AgentsOptions> agents, ILogger<QwenAgen
         var problem = Program(options).Select(AgentProgram.Missing).FirstOrDefault(p => p is not null)
             ?? (address is null ? $"no model server: set {ServerVariable} to its address" : null)
             ?? (string.IsNullOrWhiteSpace(options.Model) ? "no model: set Model" : null);
-        return new WorkerAgent(Name, problem is null ? $"{options.Model} at {address}" : null, problem);
+        return WorkerComponent.Agent(Name, problem is null ? $"{options.Model} at {address}" : null, problem);
     }
 
     public async Task<AgentCommand> PrepareAsync(AgentRunRequest request, TurnFolders folders, CancellationToken cancellationToken)

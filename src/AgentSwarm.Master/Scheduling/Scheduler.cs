@@ -3,6 +3,7 @@ using System.Text;
 using AgentSwarm.Contracts;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Tasks;
+using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
@@ -11,8 +12,8 @@ using Microsoft.Extensions.Options;
 namespace AgentSwarm.Master.Scheduling;
 
 /// <summary>
-/// Gives queued tasks to registered workers that serve every repository of the task, have its agent ready and run no
-/// other task. One that is offline gets none, since its command would
+/// Gives queued tasks to registered workers that serve every repository of the task, have its agent and the components it
+/// needs ready and run no other task. One that is offline gets none, since its command would
 /// wait in its queue while another worker could take the task; nor does one that is about to change its version, or that
 /// has not done so since the master began to speak another protocol.
 /// The status change and the AssignTask command are written in one transaction.
@@ -36,7 +37,7 @@ public sealed class Scheduler(
 
         var workers = (await connection.QueryAsync<WorkerRow>(
             """
-            SELECT w.id AS Id, w.repositories AS Repositories, w.agents AS Agents,
+            SELECT w.id AS Id, w.repositories AS Repositories, w.components AS Components,
                    NOT EXISTS (SELECT 1 FROM tasks t
                                WHERE t.worker_id = w.id AND t.status IN @occupying) AS Idle
             FROM workers w
@@ -97,9 +98,11 @@ public sealed class Scheduler(
             }
 
             var agent = task.Agent ?? options.Value.DefaultAgent;
+            var names = repositories.Select(r => r.Name).ToList();
+            var needed = options.Value.RequiredComponents(task.Workspace, names);
             var worker = repositories.Count == 0
                 ? null
-                : workers.FirstOrDefault(w => w.Idle && w.Runs(agent) && repositories.All(r => w.Has(r.Name)));
+                : workers.FirstOrDefault(w => w.Idle && w.Offer.Runs(agent) && w.Offer.Serves(names) && w.Offer.Lacks(needed).Count == 0);
             if (worker is null)
             {
                 continue;
@@ -230,15 +233,11 @@ public sealed class Scheduler(
 
         public string Repositories { get; init; } = "[]";
 
-        public string Agents { get; init; } = "[]";
+        public string Components { get; init; } = "[]";
 
         public bool Idle { get; set; }
 
-        public bool Runs(string agent) =>
-            System.Text.Json.JsonSerializer.Deserialize<WorkerAgent[]>(Agents)?.Any(a => a.Ready && a.Name == agent) == true;
-
-        public bool Has(string repository) =>
-            System.Text.Json.JsonSerializer.Deserialize<string[]>(Repositories)?.Contains(repository, StringComparer.Ordinal) == true;
+        public WorkerOffer Offer => field ??= new WorkerOffer(Repositories, Components);
     }
 
     private sealed class QueuedRow

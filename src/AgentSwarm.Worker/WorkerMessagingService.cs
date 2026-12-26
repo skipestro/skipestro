@@ -4,6 +4,7 @@ using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Nats;
 using AgentSwarm.Messaging.Sqlite;
 using AgentSwarm.Worker.Agents;
+using AgentSwarm.Worker.Components;
 using AgentSwarm.Worker.Execution;
 using Dapper;
 using Microsoft.Extensions.Options;
@@ -70,7 +71,7 @@ public sealed class WorkerMessagingService(
     /// Applies the master's commands. One of another protocol version means that the master changed its version while the
     /// connection held: the worker registers anew, which goes on until the master takes it, and only then reads on.
     /// </summary>
-    private async Task ConsumeCommandsAsync(INatsJSConsumer consumer, WorkerOptions settings, IReadOnlyList<WorkerAgent> agents, CancellationToken stoppingToken)
+    private async Task ConsumeCommandsAsync(INatsJSConsumer consumer, WorkerOptions settings, IReadOnlyList<WorkerComponent> agents, CancellationToken stoppingToken)
     {
         while (true)
         {
@@ -85,7 +86,7 @@ public sealed class WorkerMessagingService(
     /// Registers again every time the connection to NATS is restored: the master may have lost track of the worker
     /// meanwhile, or have changed its tasks, and the worker may have lost some.
     /// </summary>
-    internal async Task RegisterOnReconnectAsync(WorkerOptions settings, IReadOnlyList<WorkerAgent> agents, ChannelReader<bool> reconnected, CancellationToken stoppingToken)
+    internal async Task RegisterOnReconnectAsync(WorkerOptions settings, IReadOnlyList<WorkerComponent> agents, ChannelReader<bool> reconnected, CancellationToken stoppingToken)
     {
         try
         {
@@ -133,7 +134,7 @@ public sealed class WorkerMessagingService(
         }
     }
 
-    private IReadOnlyList<WorkerAgent> CheckAgents()
+    private IReadOnlyList<WorkerComponent> CheckAgents()
     {
         var agents = runtime.CheckAgents();
         if (agents.Count == 0)
@@ -163,7 +164,7 @@ public sealed class WorkerMessagingService(
     /// Registers, however long it takes. A worker that is refused stays up without taking tasks until the master
     /// takes it in or changes its version.
     /// </summary>
-    private async Task RegisterAsync(WorkerOptions settings, IReadOnlyList<WorkerAgent> agents, CancellationToken stoppingToken)
+    private async Task RegisterAsync(WorkerOptions settings, IReadOnlyList<WorkerComponent> agents, CancellationToken stoppingToken)
     {
         string? refusal = null;
         while (true)
@@ -174,7 +175,7 @@ public sealed class WorkerMessagingService(
                     settings.Id,
                     Protocol.Version,
                     settings.Repositories.Keys.ToList(),
-                    agents,
+                    [.. agents, .. WorkerPlatform.Components],
                     NodeVersion.Current,
                     await HeldTasksAsync(stoppingToken));
                 var reply = await nats.RequestAsync(

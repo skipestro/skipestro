@@ -20,7 +20,7 @@ internal sealed class ClaudeAgent(IOptions<AgentsOptions> agents, ILogger<Claude
 
     public string QuestionTool => "AskUserQuestion";
 
-    public WorkerAgent Check()
+    public WorkerComponent Check()
     {
         var options = agents.Value.ByName[Name];
         var signIn = ClaudeCredentials.Detect(options, Environment.GetEnvironmentVariable, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
@@ -34,7 +34,7 @@ internal sealed class ClaudeAgent(IOptions<AgentsOptions> agents, ILogger<Claude
 
         var problem = AgentProgram.Missing(Command(options))
             ?? (signIn is null ? $"no credentials: set {ClaudeCredentials.ApiKeyVariable} or {ClaudeCredentials.TokenVariable}" : null);
-        return new WorkerAgent(Name, signIn, problem);
+        return WorkerComponent.Agent(Name, signIn, problem);
     }
 
     public async Task<AgentCommand> PrepareAsync(AgentRunRequest request, TurnFolders folders, CancellationToken cancellationToken)

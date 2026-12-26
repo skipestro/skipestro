@@ -8,22 +8,12 @@ public sealed record RegisterRequest(
     string WorkerId,
     int ProtocolVersion,
     IReadOnlyList<string> Repositories,
-    IReadOnlyList<WorkerAgent> Agents,
+    IReadOnlyList<WorkerComponent> Components,
     string? Version = null,
     IReadOnlyList<HeldAssignment>? Tasks = null);
 
 /// <summary>A task a worker holds, with the number of the assignment it holds it under.</summary>
 public sealed record HeldAssignment(string TaskId, int Assignment);
-
-/// <summary>
-/// An agent set up on a worker, by the name tasks ask for it. <paramref name="SignIn"/> says how it signs in to its model, and
-/// <paramref name="Problem"/> what keeps it from running a session, as far as the worker can tell from its settings; an
-/// agent with a problem is given no tasks.
-/// </summary>
-public sealed record WorkerAgent(string Name, string? SignIn = null, string? Problem = null)
-{
-    public bool Ready => Problem is null;
-}
 
 /// <summary>
 /// Published by a registered worker every few seconds, as a core NATS message on its own heartbeat subject, which

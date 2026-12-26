@@ -38,6 +38,14 @@ public sealed class MasterOptions
     /// <summary>Repositories worked on together, by name: a root repository with members inside it.</summary>
     public Dictionary<string, CatalogWorkspace> Workspaces { get; set; } = [];
 
+    /// <summary>The components a task needs: what its workspace, if any, and each of its repositories require, each once.</summary>
+    internal IReadOnlyList<string> RequiredComponents(string? workspace, IEnumerable<string> repositories) =>
+        (workspace is null ? [] : Workspaces.GetValueOrDefault(workspace)?.Requires ?? [])
+            .Concat(repositories.SelectMany(name => Repositories.GetValueOrDefault(name)?.Requires ?? []))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
     /// <summary>The forges the catalog refers to, by name.</summary>
     public Dictionary<string, ForgeOptions> Forges { get; set; } = [];
 
@@ -231,6 +239,9 @@ public sealed class CatalogRepository
     /// empty, the workspace whose root it is, if any. A repository with neither is worked on alone.
     /// </summary>
     public string? Workspace { get; set; }
+
+    /// <summary>Components a worker needs for tasks with this repository, by name, such as <c>docker</c> or <c>windows</c>.</summary>
+    public List<string> Requires { get; set; } = [];
 }
 
 /// <summary>
@@ -250,4 +261,7 @@ public sealed class CatalogWorkspace
 
     /// <summary>Per member, the members its tests need; a task on it gets those too.</summary>
     public Dictionary<string, List<string>> TestDependencies { get; set; } = [];
+
+    /// <summary>Components a worker needs for any task in this workspace, beyond those its repositories require.</summary>
+    public List<string> Requires { get; set; } = [];
 }

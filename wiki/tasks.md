@@ -20,7 +20,7 @@ so that a draft reserves no branch name and its branch is named after the final 
 ## Scheduling
 
 `Scheduler` (on a timer) picks a registered, online worker that serves every one of those repositories, runs no
-other task and registered the task's agent as ready, sets `Assigned` and enqueues `AssignTask` in one
+other task and registered the task's agent and the components it needs as ready, sets `Assigned` and enqueues `AssignTask` in one
 transaction. `AssignTask` carries the workspace layout appended to the prompt, and per repository its branch and the forge user the
 master acts as (`IForge.GetCommitAuthorAsync`) as the author of the agent's commits.
 
@@ -28,6 +28,10 @@ A task without an agent of its own gets `Master:DefaultAgent` when it is first a
 the agent that ran a session can resume it. The scheduler never falls back to another agent; `TaskAttention` says what
 the task waits for. The master takes any agent name, since a worker that has it may register later. Its default models
 are names the default agent knows, so other agents do not get them.
+
+What a task needs is the union of `Requires` of its workspace and of every repository in its working copy. It is read from
+the catalog in each round and never kept with the task, so a changed catalog holds for tasks that wait already. Components match by name alone:
+a version that matters belongs into the name. A task that has started stays with its worker whatever becomes of the components there.
 
 An assignment never expires: a task stays with its worker until it ends or a person takes it away, so a worker that
 drops off the network picks its tasks up where it left them. Heartbeats only show a worker online or offline; one

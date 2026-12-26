@@ -108,8 +108,8 @@ public sealed class WorkspaceTests : IAsyncLifetime
     [Fact]
     public async Task Workspace_task_goes_to_a_worker_serving_all_its_repositories_with_the_layout_in_the_prompt()
     {
-        await _registry.RegisterAsync(new RegisterRequest("partial", Protocol.Version, ["root", "backend"], [new WorkerAgent("claude")]), Ct);
-        await _registry.RegisterAsync(new RegisterRequest("full", Protocol.Version, ["root", "backend", "frontend", "deploy"], [new WorkerAgent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("partial", Protocol.Version, ["root", "backend"], [WorkerComponent.Agent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("full", Protocol.Version, ["root", "backend", "frontend", "deploy"], [WorkerComponent.Agent("claude")]), Ct);
         var task = await _tasks.CreateAsync("root", "Add a page", "Show the orders.", Ct, TaskTargets.Resolve(_options, "root").Target);
 
         Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
@@ -130,13 +130,39 @@ public sealed class WorkspaceTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Task_in_a_workspace_needs_what_the_workspace_and_its_repositories_require()
+    {
+        _options.Workspaces["shop"].Requires.Add("docker");
+        _options.Repositories["backend"].Requires.AddRange(["dotnet-sdk", "docker"]);
+        _options.Repositories["frontend"].Requires.Add("node");
+
+        Assert.Equal(["docker", "dotnet-sdk"], _options.RequiredComponents("shop", ["root", "backend"]));
+        Assert.Equal(["node"], _options.RequiredComponents(null, ["frontend"]));
+    }
+
+    [Theory]
+    [InlineData("Docker")]
+    [InlineData("my tool")]
+    [InlineData("")]
+    public void Catalog_that_requires_what_no_component_can_be_called_is_refused(string name)
+    {
+        _options.Workspaces["shop"].Requires.Add(name);
+        _options.Repositories["site"].Requires.Add(name);
+
+        var failures = new CatalogValidator().Validate(null, _options).Failures!.ToList();
+
+        Assert.Equal(2, failures.Count);
+        Assert.All(failures, f => Assert.Contains($"'{name}' cannot be the name of a component", f, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Task_across_a_workspace_runs_on_the_workspace_model_unless_it_names_one()
     {
         _options.DefaultModel = "sonnet";
         _options.WorkspaceModel = "opus";
         foreach (var worker in new[] { "full-1", "full-2", "full-3" })
         {
-            await _registry.RegisterAsync(new RegisterRequest(worker, Protocol.Version, ["root", "backend", "frontend", "deploy"], [new WorkerAgent("claude")]), Ct);
+            await _registry.RegisterAsync(new RegisterRequest(worker, Protocol.Version, ["root", "backend", "frontend", "deploy"], [WorkerComponent.Agent("claude")]), Ct);
         }
 
         var workspace = await _tasks.CreateAsync("root", "Add a page", "", Ct, TaskTargets.Resolve(_options, "root").Target);

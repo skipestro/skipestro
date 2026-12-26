@@ -298,8 +298,8 @@ public sealed class SwarmTools(
         DecidedAsync(id, review.DeclineAsync(id, reason, cancellationToken), cancellationToken);
 
     [McpServerTool(Name = "list_workers", ReadOnly = true)]
-    [Description("Lists the registered workers: online or not, their state, the repositories they serve, the task each runs " +
-        "and its latest event, and the version each registered with.")]
+    [Description("Lists the registered workers: online or not, their state, the repositories they serve, their components " +
+        "(agents, tools and platform, each with the problem that keeps it from being used), the task each runs and its latest event, and the version each registered with.")]
     public Task<IReadOnlyList<WorkerView>> ListWorkersAsync(CancellationToken cancellationToken = default) =>
         workers.ListAsync(cancellationToken);
 

@@ -175,7 +175,7 @@ public sealed class HcAgentRuntimeTests : IDisposable
         Assert.Contains("no credentials", agent.Check().Problem, StringComparison.Ordinal);
 
         claude.Environment["CLAUDE_CODE_OAUTH_TOKEN"] = "t";
-        Assert.Equal(new WorkerAgent("claude", "subscription token"), agent.Check());
+        Assert.Equal(WorkerComponent.Agent("claude", "subscription token"), agent.Check());
     }
 
     private async Task<List<AgentEvent>> RunAsync(string mode, AgentRunRequest request)
