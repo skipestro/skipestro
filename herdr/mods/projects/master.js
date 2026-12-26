@@ -8,6 +8,12 @@ export async function cards() {
   return response.json();
 }
 
+/** The master's version and its update, or null from a master too old to tell. */
+export async function update() {
+  const response = await fetch(`${MASTER}/update`);
+  return response.ok ? response.json() : null;
+}
+
 /** Posts to the master; throws an Error with its reason if it refuses. */
 export async function post(path, body) {
   const response = await fetch(MASTER + path, {

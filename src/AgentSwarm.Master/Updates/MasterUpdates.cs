@@ -29,13 +29,19 @@ public sealed class MasterUpdates(
         var found = _found;
         var updating = updater.IsRunning;
         var status = string.IsNullOrWhiteSpace(options.Value.Releases.StatusPath) ? null : UpdaterStatus.Read(options.Value.Releases.StatusPath);
-        var error = !updating && status is not null && found.Version is not null
-            // Without a version it failed before it had read the release.
-            && (status.Version.Length == 0 || SemVersion.AreSame(status.Version, found.Version))
-            ? status.Error ?? (status.Step == "Done" ? null : $"It was cut short: {status.Step}.")
-            : null;
+        var failure = updating || status is null or { Step: "Done" } ? null : status.Error ?? $"It was cut short: {status.Step}.";
+
+        // Without a version it failed before it had read the release.
+        var error = found.Version is not null && (status?.Version.Length == 0 || SemVersion.AreSame(status?.Version, found.Version)) ? failure : null;
+        var unfinished = SemVersion.AreSame(status?.Version, Current) && failure is not null ? $"The last update did not go through to its end: {failure}" : null;
         return new MasterUpdateView(
-            Current, found.Version, updating, updating && status?.Step is not ("Failed" or "Done") ? status?.Step : null, error ?? found.Problem);
+            Current,
+            found.Version,
+            updating,
+            updating && status?.Step is not ("Failed" or "Done") ? status?.Step : null,
+            error,
+            found.Problem ?? unfinished,
+            HerdrMod.Revision);
     }
 
     /// <summary>Has the release there now installed; null once that has begun, or why it cannot.</summary>
@@ -121,10 +127,13 @@ public sealed class MasterUpdates(
 }
 
 /// <summary>
-/// The master's version, the newer one there is, whether it is being installed and at which step, and what went wrong
-/// last with that or with looking for it.
+/// The master's version, the newer one there is, whether it is being installed and at which step.
 /// </summary>
-public sealed record MasterUpdateView(string Current, string? Available, bool Updating, string? Step, string? Error);
+/// <param name="Error">Why the available version could not be installed.</param>
+/// <param name="Problem">What else is wrong: with looking for a newer version, or with what the last update left.</param>
+/// <param name="ModRevision">What the mod in Herdr is to be at.</param>
+public sealed record MasterUpdateView(
+    string Current, string? Available, bool Updating, string? Step, string? Error, string? Problem, string ModRevision);
 
 /// <summary>The updater's service.</summary>
 public interface IUpdaterService

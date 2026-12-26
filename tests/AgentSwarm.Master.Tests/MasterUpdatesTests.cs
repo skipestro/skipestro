@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using AgentSwarm.Master.Updates;
 using AgentSwarm.Messaging.Releases;
 using AgentSwarm.Tests.Shared;
@@ -30,7 +31,7 @@ public sealed class MasterUpdatesTests : IDisposable
     {
         using var updates = Create("1.0.0+abc");
         await updates.LookAsync(Ct);
-        Assert.Equal(new MasterUpdateView("1.0.0+abc", "2.0.0", false, null, null), updates.View());
+        Assert.Equal(new MasterUpdateView("1.0.0+abc", "2.0.0", false, null, null, null, HerdrMod.Revision), updates.View());
 
         Assert.Contains("not 1.5.0", await updates.StartAsync("1.5.0", Ct), StringComparison.Ordinal);
         Assert.Equal(0, _updater.Starts);
@@ -39,7 +40,7 @@ public sealed class MasterUpdatesTests : IDisposable
         Assert.Equal(1, _updater.Starts);
 
         new UpdaterStatus("2.0.0", "Installing", null, DateTimeOffset.UtcNow).Write(_status);
-        Assert.Equal(new MasterUpdateView("1.0.0+abc", "2.0.0", true, "Installing", null), updates.View());
+        Assert.Equal(new MasterUpdateView("1.0.0+abc", "2.0.0", true, "Installing", null, null, HerdrMod.Revision), updates.View());
     }
 
     [Theory]
@@ -55,6 +56,47 @@ public sealed class MasterUpdatesTests : IDisposable
         await updates.LookAsync(Ct);
 
         Assert.Equal(told, updates.View().Error);
+    }
+
+    [Fact]
+    public async Task What_an_update_left_undone_is_told_by_the_new_version()
+    {
+        using var updates = Create("2.0.0+abc");
+        new UpdaterStatus("2.0.0", "Failed", "The command is in use.", DateTimeOffset.UtcNow).Write(_status);
+        await updates.LookAsync(Ct);
+
+        Assert.Null(updates.View().Error);
+        Assert.Contains("The command is in use.", updates.View().Problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Installed_mod_has_the_revision_of_its_files()
+    {
+        var home = Directory.CreateTempSubdirectory("agentswarm-herdr-").FullName;
+        try
+        {
+            // With the layout there, the script needs no Herdr.
+            Directory.CreateDirectory(Path.Combine(home, "mods"));
+            Directory.CreateDirectory(Path.Combine(home, "layouts"));
+            await File.WriteAllTextAsync(Path.Combine(home, "layouts", "projects.json"), "{}", Ct);
+            var root = new DirectoryInfo(AppContext.BaseDirectory);
+            while (!File.Exists(Path.Combine(root!.FullName, "AgentSwarm.slnx")))
+            {
+                root = root.Parent;
+            }
+
+            using var process = Process.Start(new ProcessStartInfo(
+                "pwsh", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(root.FullName, "deploy", "install-herdr-mod.ps1"), "-AppHome", home])
+            { RedirectStandardOutput = true })!;
+            await process.StandardOutput.ReadToEndAsync(Ct);
+            await process.WaitForExitAsync(Ct);
+
+            Assert.Equal(HerdrMod.Revision, (await File.ReadAllTextAsync(Path.Combine(home, "mods", "projects", "revision.txt"), Ct)).Trim());
+        }
+        finally
+        {
+            Directory.Delete(home, recursive: true);
+        }
     }
 
     [Fact]

@@ -3,9 +3,9 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, notify, panes, readTextFile, run, shared, spaces, terminals, theme } from "herdr";
 import { parseProjects } from "./catalog.js";
-import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, reasonOf, repositoriesOf, reviewsOf, spent, stateOf, tabOf, timeOf, waitOf, workspaceFor } from "./board.js";
+import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, reasonOf, repositoriesOf, reviewsOf, spent, stateOf, tabOf, timeOf, versionLine, versionOf, waitOf, workspaceFor } from "./board.js";
 import { dropComments } from "./comments.js";
-import { MASTER, cards } from "./master.js";
+import { MASTER, cards, post, update } from "./master.js";
 import { action, ask } from "./ui.js";
 
 /** A card has room for the beginning of a note; the task's page has the rest. */
@@ -16,6 +16,9 @@ export class Overview {
     this.projects = [];
     this.cards = [];
     this.error = null;
+    this.update = null;
+    this.asked = null;
+    this.revision = null;
     this.filter = localStorage.getItem("filter") || null;
     this.reload(cx);
     cx.timer.every(3000, (cx) => this.reload(cx));
@@ -28,8 +31,13 @@ export class Overview {
     this.changed = shared("agentswarm.changed");
     cx.spawn(async (cx) => {
       try { this.projects = parseProjects(await readTextFile(`${appHome()}/projects.json`) ?? ""); } catch { /* the panel says what is wrong */ }
+      try { this.revision = (await readTextFile(`${appHome()}/mods/projects/revision.txt`))?.trim() ?? null; } catch { this.revision = null; }
       try {
         this.cards = await cards();
+        this.update = await update();
+        // Kept while the update goes on, and dropped with the first answer after it.
+        if (this.update?.updating) this.asked = Date.now();
+        else if (!this.starting) this.asked = null;
         // Comments never sent have nobody to read them once their task has ended.
         for (const card of this.cards) if (card.status === "Done" || card.status === "Cancelled") dropComments(card.id);
         this.error = null;
@@ -52,6 +60,37 @@ export class Overview {
     this.filter = name;
     if (name) localStorage.setItem("filter", name); else localStorage.removeItem("filter");
     cx.notify();
+  }
+
+  startUpdate(version, cx) {
+    if (this.starting) return;
+    this.starting = true;
+    this.asked = Date.now();
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await post(`/update?version=${encodeURIComponent(version)}`);
+      } catch (e) {
+        this.asked = null;
+        notify({ title: "The master was not updated", body: String(e?.message ?? e), level: "warning" });
+      }
+      this.starting = false;
+      this.reload(cx);
+      cx.notify();
+    });
+  }
+
+  /** The master's version at the right edge, with the button to update it. */
+  renderVersion(line) {
+    const t = theme();
+    return h_flex().flex_none().h(24).gap(8).items_center().text_size(11.5).text_color(t.dim)
+      .when(line.modBehind, (el) => el.child(div().id("mod-behind").text_color(t.muted)
+        .tooltip("This panel is not the one that came with the master: run deploy/install-herdr-mod.ps1").child("Panel is outdated")))
+      .when(Boolean(line.going), (el) => el.child(div().text_color(t.muted).child(line.going ?? "")))
+      .when(Boolean(line.offer), (el) => el.child(action("update", `Update to ${versionOf(line.offer ?? "")}`, this.starting ? null : (cx) => this.startUpdate(line.offer, cx))
+        .tooltip("Replaces the master, which is away for a moment. Running tasks go on; workers change after their task.")))
+      .child(div().id("version").text_color(line.problem ? t.muted : t.dim).tooltip(line.problem ?? "The master's version")
+        .child(line.problem ? `${line.version} (!)` : line.version));
   }
 
   /** The repositories a new draft can be for, the filtered project's first. */
@@ -199,14 +238,18 @@ export class Overview {
     const attention = attentionOf(this.cards);
     const reviews = reviewsOf(this.cards);
     const shown = repositories ? this.cards.filter((card) => repositories.has(card.repository)) : this.cards;
+    const line = versionLine(this.update, this.asked, this.error, this.revision, Date.now());
     const chip = (id, text, on, name) => h_flex().id(id).h(24).px(10).items_center().rounded(12).text_size(11.5)
       .bg(on ? t.selected : t.background).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.choose(name, cx)).child(text);
     return v_flex().id("overview").size_full().px(14).pb(14).pt(2).gap(10).bg(t.background).text_color(t.foreground).text_size(12.8)
       .when(attention.length + reviews.length > 0, (el) => el.child(this.renderAttention(attention, reviews)))
-      .child(h_flex().gap(5).flex_wrap().child(chip("f-all", "All projects", !project, null))
-        .children(this.projects.map((p) => chip(`f-${p.name}`, p.name, p === project, p.name))))
-      .when(Boolean(this.error), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.error ?? "")))
+      .child(h_flex().gap(10).items_start()
+        .child(h_flex().flex_1().min_w(0).gap(5).flex_wrap().child(chip("f-all", "All projects", !project, null))
+          .children(this.projects.map((p) => chip(`f-${p.name}`, p.name, p === project, p.name))))
+        .when(Boolean(line), (el) => el.child(this.renderVersion(line))))
+      .when(Boolean(line?.failed), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(line?.failed ?? "")))
+      .when(Boolean(this.error) && !line?.away, (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.error ?? "")))
       .child(h_flex().id("board").flex_1().min_h(0).gap(12).items_start()
         .children(COLUMNS.map((column) => this.renderColumn(column, shown.filter((card) => columnOf(card) === column.id)))));
   }

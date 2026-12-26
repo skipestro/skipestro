@@ -26,6 +26,13 @@ $source = Join-Path $PSScriptRoot '../herdr/mods/projects'
 $target = Join-Path $AppHome 'mods/projects'
 New-Item -ItemType Directory -Force -Path $target | Out-Null
 Copy-Item -Path (Join-Path $source '*') -Destination $target -Force
+
+# By which the overview tells that it is behind the master, whose build makes the same of the same files (HerdrMod.cs).
+$names = [string[]]@(Get-ChildItem $source -File | Where-Object Extension -In '.js', '.svg' | ForEach-Object Name)
+[Array]::Sort($names, [StringComparer]::Ordinal)
+$all = ($names | ForEach-Object { "$_`n$([IO.File]::ReadAllText((Join-Path $source $_)).Replace("`r`n", "`n"))`n" }) -join ''
+$hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($all)))
+Set-Content -LiteralPath (Join-Path $target 'revision.txt') -Value $hash.Substring(0, 12).ToLowerInvariant()
 Write-Host "Installed the projects panel and the overview into $target"
 
 $projects = Join-Path $AppHome 'projects.json'

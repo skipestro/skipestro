@@ -374,7 +374,8 @@ that serves its files.
 "Master": { "Releases": { "Source": "D:\\Repositories\\Agent-Swarm\\artifacts\\publish\\release" } }
 ```
 
-The master looks there every minute. `GET /update` tells what it found, and `POST /update` installs it:
+The master looks there every minute. The overview in Herdr shows its version and offers a newer one with a button; without
+Herdr, `GET /update` tells what was found, and `POST /update` installs it:
 
 ```powershell
 Invoke-RestMethod -Method Post http://localhost:5080/update

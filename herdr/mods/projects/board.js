@@ -109,6 +109,32 @@ export function iconOf(agent) {
   return agent ? ICONS[agent] ?? { path: "icons/agent.svg", tint: true } : null;
 }
 
+/** A version without its commit. */
+export const versionOf = (version) => `v${version.split("+")[0]}`;
+
+/** How long the master may be away while it is replaced before that is an error, in milliseconds. */
+const AWAY = 5 * 60000;
+
+/**
+ * What the overview says of the master's version. `update` is the master's last word on it, `asked` when an update was
+ * asked for here or last seen under way, and `error` why the master does not answer now, if it does not.
+ */
+export function versionLine(update, asked, error, revision, now) {
+  if (!update) return null;
+  const away = Boolean(error) && asked != null && now - asked < AWAY;
+  const going = update.updating || away;
+  return {
+    version: versionOf(update.current),
+    going: !going ? null : `Updating to ${update.available ? versionOf(update.available) : "the next version"}${update.step && !away ? `: ${update.step.toLowerCase()}` : ""}…`,
+    offer: !going && !error && update.available ? update.available : null,
+    failed: !going && !error && update.error ? `The update to ${versionOf(update.available)} failed. ${update.error}` : null,
+    problem: update.problem ?? null,
+    // Older installers wrote none, so without a revision the mod is behind as well.
+    modBehind: Boolean(update.modRevision) && update.modRevision !== revision,
+    away,
+  };
+}
+
 /** A count in thousands or millions with one decimal at most: 950, 12.3k, 2M. */
 export function tokens(count) {
   if (count < 1000) return String(count);
