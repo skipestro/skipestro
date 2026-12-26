@@ -67,6 +67,27 @@ the master keeps in `workers.version`. `deploy/publish.ps1` builds both nodes an
 version from GitVersion (`GitVersion.yml`: trunk-based, no tags, every commit on master raises it by its Conventional
 Commits type; the tool is pinned in `.config/dotnet-tools.json`); ordinary builds stay `1.0.0`.
 
+## Updates of workers
+
+A worker follows the master: the version it is to run is always the master's own, whose build brings the worker's along
+(`release/` in its program folder). The master hands it to NATS' object store, which reaches a worker through the tunnel it
+has anyway, and the worker fetches it. So one that was off catches up when it starts, and the master needs no right to run
+anything on its machine.
+
+- Neither NATS nor the API asks anybody who they are, so a worker takes only what is signed with the key its own build
+  has embedded (`release-key.pub.pem`), and nothing older than itself. A build without the key updates nothing.
+- The question on `Subjects.Update` stands apart from the registration and from `Protocol.Version`: a worker refused for
+  its protocol must still learn what to change to. Only add optional members to its records, and keep the object names and
+  the manifest readable to workers of any age. A refused worker stays up, without tasks, for the same reason.
+- All workers change at once, each after its running task, and go back on their own if it fails. A version that failed is
+  not tried again until a person asks or the master has another one.
+- `start.ps1` supervises: a version on trial has to be taken in by the master, before which it takes no commands and no
+  tasks. So going back may restore the database from before the trial without losing anything. Once `accepted` is written
+  there is no way back but by hand.
+- `start.ps1` comes with each version and replaces the installed one after a trial, for the next start. Nothing goes back
+  from a broken one by itself, and an older one starts newer workers: keep the files they share (`Launcher`) compatible.
+- NATS' client waits forever for the list of an empty object store.
+
 ## Install scripts
 
 `deploy/install-master.ps1` (helpers in `deploy/NodeSetup.ps1`, dot-sourced) and `deploy/install-prerequisites.ps1` need

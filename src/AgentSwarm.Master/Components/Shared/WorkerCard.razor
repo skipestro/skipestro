@@ -1,4 +1,6 @@
+@using AgentSwarm.Master.Updates
 @inject TimeProvider Clock
+@inject WorkerUpdates Updates
 
 @* A worker on the dashboard: what it does now, and what it reported last. *@
 <FluentCard Class="@(Worker.Online ? "worker-card" : "worker-card worker-offline")">
@@ -49,6 +51,26 @@
         <TunnelStatus Tunnel="Tunnel" />
     }
 
+    @if (Worker.Update is { } update)
+    {
+        <div class="worker-event">
+            @if (update.Error is { } error)
+            {
+                <span class="agent-problem">The update to v@(update.Version) failed; it went back. @error</span>
+                <FluentButton OnClick="UpdateNowAsync">Try again</FluentButton>
+            }
+            else if (update.Now || Worker.CurrentTask is null)
+            {
+                <span class="muted">Updating to v@(update.Version)…</span>
+            }
+            else
+            {
+                <span class="muted">Updates to v@(update.Version) after this task.</span>
+                <FluentButton Title="Restarts the worker now; the task goes on afterwards." OnClick="UpdateNowAsync">Update now</FluentButton>
+            }
+        </div>
+    }
+
     <footer class="worker-facts muted">
         <span>@string.Join(", ", Worker.Repositories)</span>
         @foreach (var agent in Worker.Agents)
@@ -79,6 +101,9 @@
     /// <summary>The master's tunnel to the worker's machine, if it has one.</summary>
     [Parameter]
     public TunnelView? Tunnel { get; set; }
+
+    // The dashboard shows what came of it on its next look.
+    private Task UpdateNowAsync() => Updates.ForceAsync(Worker.Id, CancellationToken.None);
 
     private string Holds() => string.Join(", ", new[]
     {

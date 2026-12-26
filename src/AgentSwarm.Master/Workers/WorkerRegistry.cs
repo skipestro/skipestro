@@ -2,6 +2,7 @@ using System.Text.Json;
 using AgentSwarm.Contracts;
 using AgentSwarm.Messaging.Sqlite;
 using AgentSwarm.Master.Tasks;
+using AgentSwarm.Master.Updates;
 using Dapper;
 using Microsoft.Extensions.Options;
 
@@ -79,6 +80,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
             """,
             new { holding = SwarmTaskStatus.OccupyingWorker, queued = SwarmTaskStatus.Queued, workerId, now },
             transaction);
+        await connection.ExecuteAsync("DELETE FROM worker_updates WHERE worker_id = @workerId", new { workerId }, transaction);
         var removed = await connection.ExecuteAsync("DELETE FROM workers WHERE id = @workerId", new { workerId }, transaction);
         await transaction.CommitAsync(cancellationToken);
         return removed > 0;
@@ -95,6 +97,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
             """
             SELECT w.id AS Id, w.repositories AS Repositories, w.agents AS Agents, w.registered_at AS RegisteredAt,
                    w.last_seen_at AS LastSeenAt, w.version AS Version,
+                   u.version AS UpdateVersion, u.forced AS UpdateForced, u.error AS UpdateError,
                    t.id AS TaskId, t.title AS TaskTitle, t.status AS TaskStatus,
                    (SELECT occurred_at FROM task_events
                     WHERE task_id = t.id AND kind IN @takenUp ORDER BY id DESC LIMIT 1) AS TaskTakenAt,
@@ -102,6 +105,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
                    (SELECT COUNT(*) FROM tasks WHERE worker_id = w.id AND status = @inReview) AS InReview,
                    (SELECT COUNT(*) FROM tasks WHERE worker_id = w.id AND status = @stopped) AS Stopped
             FROM workers w
+            LEFT JOIN worker_updates u ON u.worker_id = w.id
             LEFT JOIN tasks t ON t.id = (SELECT id FROM tasks
                                          WHERE worker_id = w.id AND status IN @occupying
                                          ORDER BY updated_at DESC LIMIT 1)
@@ -134,7 +138,8 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
                 (int)r.Stopped,
                 r.LastSeenAt is null ? null : Parse(r.LastSeenAt),
                 r.LastSeenAt is not null && Parse(r.LastSeenAt) >= onlineSince,
-                r.Version))
+                r.Version,
+                r.UpdateVersion is null ? null : new WorkerUpdateView(r.UpdateVersion, r.UpdateForced == 1, r.UpdateError)))
             .ToList();
     }
 
@@ -148,6 +153,9 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
         public string RegisteredAt { get; init; } = "";
         public string? LastSeenAt { get; init; }
         public string? Version { get; init; }
+        public string? UpdateVersion { get; init; }
+        public long? UpdateForced { get; init; }
+        public string? UpdateError { get; init; }
         public string? TaskId { get; init; }
         public string? TaskTitle { get; init; }
         public string? TaskStatus { get; init; }
@@ -182,7 +190,7 @@ public enum WorkerState
 /// given no tasks. Its tasks in review or stopped are not running but keep their working copies, and their
 /// sessions, on it. It is online while its heartbeats come; one that stopped sending them may be down or cut off
 /// from NATS, and keeps its tasks all the same. Its version is that of the build it registered with; none for a worker
-/// that registered before workers reported one.
+/// that registered before workers reported one. While it changes to another version it is given no tasks.
 /// </summary>
 public sealed record WorkerView(
     string Id,
@@ -194,7 +202,8 @@ public sealed record WorkerView(
     int TasksStopped,
     DateTimeOffset? LastSeenAt,
     bool Online,
-    string? Version = null)
+    string? Version = null,
+    WorkerUpdateView? Update = null)
 {
     public WorkerState State => CurrentTask?.Status switch
     {

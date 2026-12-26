@@ -5,6 +5,7 @@ using AgentSwarm.Messaging.Nats;
 using AgentSwarm.Messaging.Sqlite;
 using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Execution;
+using AgentSwarm.Worker.Updates;
 using Dapper;
 using Microsoft.Extensions.Options;
 using NATS.Client.Core;
@@ -26,10 +27,14 @@ public sealed class WorkerMessagingService(
     IOptions<WorkerOptions> options,
     IAgentRuntime runtime,
     TimeProvider timeProvider,
-    ILogger<WorkerMessagingService> logger) : BackgroundService
+    ILogger<WorkerMessagingService> logger,
+    WorkerGate? gate = null) : BackgroundService
 {
+    private readonly WorkerGate _gate = gate ?? new WorkerGate();
+
     private static readonly TimeSpan RegisterTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan RegisterRetryDelay = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan RefusedRetryDelay = TimeSpan.FromSeconds(15);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -64,8 +69,7 @@ public sealed class WorkerMessagingService(
 
     /// <summary>
     /// Registers again every time the connection to NATS is restored: the master may have lost track of the worker
-    /// meanwhile, or have changed its tasks, and the worker may have lost some. A refusal is only logged: the worker
-    /// is registered, and the next reconnection tries again.
+    /// meanwhile, or have changed its tasks, and the worker may have lost some.
     /// </summary>
     internal async Task RegisterOnReconnectAsync(WorkerOptions settings, IReadOnlyList<WorkerAgent> agents, ChannelReader<bool> reconnected, CancellationToken stoppingToken)
     {
@@ -74,14 +78,7 @@ public sealed class WorkerMessagingService(
             await foreach (var _ in reconnected.ReadAllAsync(stoppingToken))
             {
                 logger.LogInformation("The connection to NATS is restored; registering again.");
-                try
-                {
-                    await RegisterAsync(settings, agents, stoppingToken);
-                }
-                catch (InvalidOperationException ex)
-                {
-                    logger.LogError(ex, "The master refused the worker's registration.");
-                }
+                await RegisterAsync(settings, agents, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -148,8 +145,13 @@ public sealed class WorkerMessagingService(
         return rows.Select(r => new HeldAssignment(r.TaskId, r.Assignment)).ToList();
     }
 
+    /// <summary>
+    /// Registers, however long it takes. A worker that is refused stays up without taking tasks, since the master may have a
+    /// version for it that it would accept (<see cref="UpdateService"/>).
+    /// </summary>
     private async Task RegisterAsync(WorkerOptions settings, IReadOnlyList<WorkerAgent> agents, CancellationToken stoppingToken)
     {
+        string? refusal = null;
         while (true)
         {
             try
@@ -171,9 +173,18 @@ public sealed class WorkerMessagingService(
                 var result = ProtocolJson.Deserialize<RegisterReply>(reply.Data ?? []);
                 if (!result.Accepted)
                 {
-                    throw new InvalidOperationException($"The master refused worker {settings.Id}: {result.Reason}");
+                    _gate.Refuse();
+                    if (refusal != result.Reason)
+                    {
+                        refusal = result.Reason;
+                        logger.LogError("The master refused worker {WorkerId}: {Reason} It is asked again every {Seconds} s.", settings.Id, refusal, RefusedRetryDelay.TotalSeconds);
+                    }
+
+                    await Task.Delay(RefusedRetryDelay, timeProvider, stoppingToken);
+                    continue;
                 }
 
+                _gate.Accept();
                 logger.LogInformation("Registered with the master as {WorkerId}; agents: {Agents}.", settings.Id, string.Join(", ", agents.Where(a => a.Ready).Select(a => a.Name)));
                 return;
             }

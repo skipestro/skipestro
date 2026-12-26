@@ -12,4 +12,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="AgentSwarm.Messaging.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Whose releases a node installs (deploy/new-release-key.ps1). -->
+    <EmbeddedResource Include="release-key.pub.pem" LogicalName="release-key.pub.pem" Condition="Exists('release-key.pub.pem')" />
+  </ItemGroup>
 </Project>

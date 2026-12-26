@@ -6,6 +6,7 @@ using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Sqlite;
 using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Hooks;
+using AgentSwarm.Worker.Updates;
 using AgentSwarm.Worker.Workspaces;
 using Dapper;
 using Microsoft.Extensions.Options;
@@ -27,8 +28,11 @@ public sealed class TaskExecutor(
     IAgentRuntime runtime,
     IOptions<WorkerOptions> options,
     TimeProvider timeProvider,
-    ILogger<TaskExecutor> logger) : BackgroundService
+    ILogger<TaskExecutor> logger,
+    WorkerGate? gate = null) : BackgroundService
 {
+    private readonly WorkerGate _gate = gate ?? new WorkerGate();
+
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
 
     /// <summary>How long a working copy that could not be removed waits before the next attempt.</summary>
@@ -48,6 +52,7 @@ public sealed class TaskExecutor(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await _gate.WaitUntilOpenAsync(stoppingToken);
         try
         {
             await runtime.CloseLeftoversAsync(stoppingToken);
@@ -75,11 +80,13 @@ public sealed class TaskExecutor(
                     {
                         current = null;
                         // Claimed first: a stop that comes in before the run starts must find it running.
-                        if (await NextPendingAsync(stoppingToken) is { } task && await ClaimAsync(task, stoppingToken))
+                        if (_gate.TakesTasks && await NextPendingAsync(stoppingToken) is { } task && await ClaimAsync(task, stoppingToken))
                         {
                             current = RunGuardedAsync(task, stoppingToken);
                         }
                     }
+
+                    _gate.Report(running: current is not null);
                 }
                 catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
                 {

@@ -13,7 +13,8 @@ namespace AgentSwarm.Master.Scheduling;
 /// <summary>
 /// Gives queued tasks to registered workers that serve every repository of the task, have its agent ready and run no
 /// other task. One that is offline gets none, since its command would
-/// wait in its queue while another worker could take the task.
+/// wait in its queue while another worker could take the task; nor does one that is changing its version, or that
+/// has not done so since the master began to speak another protocol.
 /// The status change and the AssignTask command are written in one transaction.
 /// </summary>
 public sealed class Scheduler(
@@ -39,12 +40,15 @@ public sealed class Scheduler(
                    NOT EXISTS (SELECT 1 FROM tasks t
                                WHERE t.worker_id = w.id AND t.status IN @occupying) AS Idle
             FROM workers w
-            WHERE w.last_seen_at >= @onlineSince
+            WHERE w.last_seen_at >= @onlineSince AND w.protocol_version = @protocol
+                  AND NOT EXISTS (SELECT 1 FROM worker_updates u
+                                  WHERE u.worker_id = w.id AND u.error IS NULL)
             ORDER BY w.registered_at
             """,
             new
             {
                 occupying = SwarmTaskStatus.OccupyingWorker,
+                protocol = Protocol.Version,
                 onlineSince = (timeProvider.GetUtcNow() - options.Value.WorkerOfflineAfter).ToString("O"),
             },
             transaction)).ToList();

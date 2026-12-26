@@ -14,6 +14,10 @@
     <InternalsVisibleTo Include="AgentSwarm.IntegrationTests" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Starts an installed worker; the installer puts it beside the versions. -->
+    <None Include="start.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- The licenses of the packages a build ships with travel with it. -->
     <None Include="..\..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

@@ -356,6 +356,18 @@ Both services listen on localhost only; a worker on another machine reaches them
 ([Installing a worker on Windows](#installing-a-worker-on-windows)). NATS logs to
 `C:\ProgramData\AgentSwarm\NATS\nats.log`, the master to the Application event log (warnings and errors).
 
+### Signed releases
+
+Installed workers change to the master's version by themselves, as long as the build was signed. Once, on the machine that
+builds, make the key and commit its public half:
+
+```powershell
+pwsh deploy/new-release-key.ps1
+```
+
+The private half stays in `~\.agentswarm\release-key.pem`; keep a copy, since nodes accept nothing signed with another key.
+From then on `publish.ps1` signs what it builds.
+
 ## Installing a worker on Windows
 
 A worker that runs its sessions in herdr terminals belongs to the user whose herdr shows them. It installs without
@@ -372,7 +384,7 @@ agentswarm worker remove <id>                               # closes the tunnel;
 
 It adds the machine to Herdr, lets the master's key in there for port forwarding alone, has the master open its tunnel to
 NATS and the forge (`--port` adds ports), installs the worker and offers to start it. Every step is skipped where it is
-done already, so run it again after a failure, or, with the worker closed, to upgrade it. The worker's user must not be an
+done already, so run it again after a failure, or, with the worker closed, to change its settings. The worker's user must not be an
 administrator there.
 
 On this machine, or to set further options, run the worker's installer itself:
@@ -403,8 +415,15 @@ Start the worker in a terminal of its machine, best in Herdr; `Ctrl+C` closes it
 pwsh -NoProfile -File "$env:LOCALAPPDATA\AgentSwarm\Worker\start.ps1"
 ```
 
-A task the worker was running when it closed goes on when it starts again. Running the installer again, with the worker
-closed, upgrades it and keeps the settings. `-Uninstall` removes the program and the settings, so that the next install
+A task the worker was running when it closed goes on when it starts again.
+
+After an upgrade of the master a running worker finishes its task, fetches the new version and restarts as that; one that
+was off does so when it starts. If the master has not taken the new version in after three minutes, the last one comes back,
+and the worker's card on the dashboard says why and offers another try. While a task runs, the card also offers not to wait
+for it: the task then goes on after the restart. This takes a [signed release](#signed-releases) and a worker installed since
+there are any.
+
+Running the installer again, with the worker closed, upgrades it by hand and keeps the settings. `-Uninstall` removes the program and the settings, so that the next install
 asks for a token again and needs `-Repositories`; the SSH key and the data go only with `-Uninstall -RemoveData`,
 and Ubuntu with its Docker stays.
 

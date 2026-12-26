@@ -256,8 +256,11 @@ internal sealed partial class WorkerCommands(
         {
             // Never closed from here: it may be in the middle of a task.
             var running = $"The worker is running, {Brief(machine.WorkerVersion)}, so it was not changed";
-            terminal.Write(current
+            var asksForSettings = repositories.Count > 0 || agents.Count > 0 || request.Docker;
+            terminal.Write(current || (machine.UpdatesItself && asksForSettings)
                 ? $"{running}. Close it with Ctrl+C in its terminal and run this again to change its settings."
+                : machine.UpdatesItself
+                ? $"The worker is running, {Brief(machine.WorkerVersion)}; it changes to the master's version by itself."
                 : $"{running}. Close it with Ctrl+C in its terminal and run this again to upgrade it to {Brief(package.Version)}.");
             return machine;
         }

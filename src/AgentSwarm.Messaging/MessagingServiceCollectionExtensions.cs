@@ -1,6 +1,8 @@
 using AgentSwarm.Messaging.Nats;
+using AgentSwarm.Messaging.Releases;
 using AgentSwarm.Messaging.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
@@ -38,6 +40,8 @@ public static class MessagingServiceCollectionExtensions
         services.AddSingleton<INatsJSContext>(sp => new NatsJSContext(sp.GetRequiredService<NatsConnection>()));
         services.AddSingleton<IMessagePublisher, NatsPublisher>();
         services.AddHostedService<OutboxRelay>();
+        services.TryAddSingleton(ReleaseTrust.BuiltIn);
+        services.AddSingleton<ReleaseStore>();
         return services;
     }
 

@@ -309,5 +309,19 @@ internal static class MasterSchema
                 ports     TEXT NOT NULL
             );
             """),
+        new(
+            34,
+            "workers change their version",
+            """
+            -- A row per worker told to change to a version. failed_at is the last failure heard of, error that of the
+            -- present try.
+            CREATE TABLE worker_updates (
+                worker_id TEXT PRIMARY KEY,
+                version   TEXT NOT NULL,
+                forced    INTEGER NOT NULL DEFAULT 0,
+                failed_at TEXT,
+                error     TEXT
+            );
+            """),
     ];
 }

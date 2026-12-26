@@ -18,7 +18,11 @@ internal static class RemoteScripts
     public const string Inspect =
         """
         $root = Join-Path $env:LOCALAPPDATA 'AgentSwarm' 'Worker'
-        $program = Join-Path $root 'app' 'AgentSwarm.Worker.exe'
+        # Without this file the worker is from before it could change its version by itself.
+        $current = Join-Path $root 'current'
+        $updates = Test-Path $current
+        $folder = $updates ? (Join-Path $root 'versions' (Get-Content $current -Raw).Trim()) : (Join-Path $root 'app')
+        $program = Join-Path $folder 'AgentSwarm.Worker.exe'
         $settings = Join-Path $root 'appsettings.json'
         $key = Join-Path $root 'ssh' 'id_ed25519.pub'
         $installed = (Test-Path $program) -and (Test-Path $settings)
@@ -29,7 +33,8 @@ internal static class RemoteScripts
             ComputerName = $env:COMPUTERNAME
             WorkerId = $installed ? (Get-Content $settings -Raw | ConvertFrom-Json).Worker.Id : $null
             WorkerVersion = $installed ? (Get-Item $program).VersionInfo.ProductVersion : $null
-            WorkerRunning = [bool](Get-Process AgentSwarm.Worker -ErrorAction SilentlyContinue | Where-Object Path -eq $program)
+            WorkerRunning = [bool](Get-Process AgentSwarm.Worker -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) })
+            UpdatesItself = $updates
             WorkerKey = (Test-Path $key) ? (Get-Content $key -Raw).Trim() : $null
             StartScript = Join-Path $root 'start.ps1'
         } | ConvertTo-Json -Compress
@@ -79,4 +84,5 @@ internal sealed record RemoteMachine(
     string? WorkerVersion,
     bool WorkerRunning,
     string? WorkerKey,
-    string StartScript);
+    string StartScript,
+    bool UpdatesItself = false);

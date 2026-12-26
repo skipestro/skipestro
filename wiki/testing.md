@@ -24,6 +24,10 @@ test output.
 `tests/AgentSwarm.FakeSsh` stands in for `ssh` and `ssh-keygen`; the host in the tunnel's target picks how a connection
 goes.
 
+## The start script
+
+`StartScriptTests` runs the real `start.ps1` with batch files in place of workers.
+
 ## The fake herdr-core
 
 `tests/AgentSwarm.FakeHc` stands in for `hc connect`: one terminal whose session (`FAKE_HC_MODE`) runs the hooks it

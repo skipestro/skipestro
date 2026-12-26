@@ -25,8 +25,9 @@
     password, so any program on the machine can use it.
 
     What goes where, under %LOCALAPPDATA%\AgentSwarm\Worker of that user:
-      app\               the worker, replaced on every upgrade
-      start.ps1          starts it; Ctrl+C closes it
+      versions\          the worker, a folder per version; it fetches newer ones from the master by itself
+      current            the version in use
+      start.ps1          starts it and changes its version; Ctrl+C closes it
       appsettings.json   its settings: the repositories it serves, its agents with their credentials
       ssh\               its SSH key, whose public half goes to the forge account it pushes as
       data\              its database, and the agents' configuration for its sessions
@@ -157,25 +158,34 @@ finally { Remove-Item `$folder -Recurse -Force }
 }
 
 $root = Join-Path $env:LOCALAPPDATA 'AgentSwarm' 'Worker'
+$versions = Join-Path $root 'versions'
+$current = Join-Path $root 'current'
+# Where the one version was before a worker could change it by itself.
 $app = Join-Path $root 'app'
+# start.ps1 and the worker talk through these.
+$updateFiles = 'trial', 'next', 'accepted', 'failed.json', 'backup'
 $start = Join-Path $root 'start.ps1'
 $settings = Join-Path $root 'appsettings.json'
 $sshKey = Join-Path $root 'ssh' 'id_ed25519'
 
 $running = Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($program)) -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -eq (Join-Path $app $program) }
+    Where-Object { $_.Path -and $_.Path.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) }
 if ($running) {
     throw 'The worker is running: close it first with Ctrl+C in its terminal.'
 }
 
-if ($Uninstall) {
-    foreach ($path in ($RemoveData ? @($root) : @($app, $start, $settings))) {
-        if (Test-Path $path) { Remove-Item $path -Recurse -Force }
-    }
+function Remove-Paths([string[]]$Paths) {
+    foreach ($path in $Paths) { if (Test-Path $path) { Remove-Item $path -Recurse -Force } }
+}
 
+if ($Uninstall) {
+    $programs = @($app, $versions, $current, $start, $settings) + @($updateFiles | ForEach-Object { Join-Path $root $_ })
+    Remove-Paths ($RemoveData ? @($root) : $programs)
     Write-Host ($RemoveData ? 'The worker is removed, with its settings, SSH key and data.' : "The worker is removed with its settings; its SSH key and data stay in $root.")
     return
 }
+
+$version = (Get-Item (Join-Path $Source $program)).VersionInfo.ProductVersion.Split('+')[0]
 
 function Find-Program([string]$Name, [string]$Hint, [string[]]$Folders = @()) {
     $found = Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
@@ -279,55 +289,20 @@ foreach ($folder in @('data', 'workspaces', 'ssh')) {
     New-Item -ItemType Directory -Force -Path (Join-Path $root $folder) | Out-Null
 }
 
-robocopy $Source $app /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+# Whole before it is named as the one to start.
+$folder = Join-Path $versions $version
+robocopy $Source $folder /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) {
-    throw "Copying the worker to $app failed (robocopy exit code $LASTEXITCODE)."
+    throw "Copying the worker to $folder failed (robocopy exit code $LASTEXITCODE)."
 }
 
 $global:LASTEXITCODE = 0
-
-@'
-# Starts the worker in this terminal. Ctrl+C closes it; a task it was running goes on when it starts again.
-$env:AGENTSWARM_CONFIG = Join-Path $PSScriptRoot 'appsettings.json'
-$settings = Get-Content $env:AGENTSWARM_CONFIG -Raw | ConvertFrom-Json
-
-# The sessions get this from the settings, the repositories' hooks from the worker.
-$dockerHost = $settings.Hc.Environment.DOCKER_HOST
-if ($dockerHost) { $env:DOCKER_HOST = $dockerHost }
-
-# WSL stops a distribution, and Docker with it, once nothing started from Windows runs in it. This cat does until its
-# input is closed, which happens however this terminal ends.
-$wsl = $null
-if ($settings.Docker.WslDistribution) {
-    $info = [Diagnostics.ProcessStartInfo]::new((Join-Path $env:ProgramFiles 'WSL' 'wsl.exe'))
-    foreach ($argument in '--distribution', $settings.Docker.WslDistribution, '--exec', 'cat') { $info.ArgumentList.Add($argument) }
-    $info.RedirectStandardInput = $true
-    # A console of its own, out of reach of the Ctrl+C that closes the worker.
-    $info.CreateNoWindow = $true
-    $wsl = [Diagnostics.Process]::Start($info)
-
-    Write-Host 'Waiting for Docker in WSL...'
-    $deadline = (Get-Date).AddSeconds(60)
-    $version = $null
-    while (-not $version -and -not $wsl.HasExited -and (Get-Date) -lt $deadline) {
-        try { $version = (Invoke-RestMethod "$($dockerHost -replace '^tcp:', 'http:')/version" -TimeoutSec 3).Version }
-        catch { Start-Sleep -Seconds 1 }
-    }
-
-    if ($version) { Write-Host "Docker $version is running." }
-    else { Write-Warning 'Docker in WSL does not answer: the worker starts without it.' }
-}
-
-try {
-    Set-Location (Join-Path $PSScriptRoot 'app')
-    & (Join-Path $PSScriptRoot 'app' 'AgentSwarm.Worker.exe')
-}
-finally {
-    if ($wsl -and -not $wsl.HasExited) { $wsl.StandardInput.Close() }
-}
-
-exit $LASTEXITCODE
-'@ | Set-Content -Path $start -Encoding utf8NoBOM
+Copy-Item (Join-Path $folder 'start.ps1') $start -Force
+# What is left of a trial would be taken up again and undo this.
+Remove-Paths @($updateFiles | ForEach-Object { Join-Path $root $_ })
+Set-Content -Path $current -Value $version
+Remove-Paths @($app)
+Get-ChildItem $versions -Directory | Where-Object Name -NE $version | ForEach-Object { Remove-Item $_.FullName -Recurse -Force }
 
 if (-not (Test-Path $sshKey)) {
     ssh-keygen -q -t ed25519 -N '' -C "agentswarm-worker@$($env:COMPUTERNAME.ToLowerInvariant())" -f $sshKey
@@ -422,7 +397,6 @@ if ($qwen) {
 
 $values | ConvertTo-Json -Depth 10 | Set-Content -Path $settings -Encoding utf8NoBOM
 
-$version = (Get-Item (Join-Path $app $program)).VersionInfo.ProductVersion
 Write-Host "Installed the worker '$($values.Worker.Id)' $version; start it with: pwsh -NoProfile -File `"$start`""
 Write-Host "Its settings: $settings"
 if ($values.Worker.Repositories.Count -eq 0) {

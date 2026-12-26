@@ -20,6 +20,9 @@ public static partial class Subjects
     /// <summary>Core request/reply subject for worker registration.</summary>
     public const string Register = "swarm.master.register";
 
+    /// <summary>Core request/reply subject on which a worker asks for the version it is to run.</summary>
+    public const string Update = "swarm.master.update";
+
     /// <summary>All heartbeat subjects, which core NATS carries.</summary>
     public const string AllHeartbeats = "swarm.worker.*.hb";
 

@@ -5,10 +5,12 @@ using AgentSwarm.Master.Mcp;
 using AgentSwarm.Master.Scheduling;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Master.Tunnels;
+using AgentSwarm.Master.Updates;
 using AgentSwarm.Master.Usage;
 using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Options;
 using Microsoft.FluentUI.AspNetCore.Components;
@@ -99,6 +101,9 @@ public static class MasterApp
         builder.Services.AddSingleton<TunnelConnection>();
         builder.Services.AddSingleton<TunnelService>();
         builder.Services.AddHostedService(services => services.GetRequiredService<TunnelService>());
+        builder.Services.TryAddSingleton<WorkerRelease>();
+        builder.Services.AddSingleton<WorkerUpdates>();
+        builder.Services.AddHostedService<WorkerUpdateService>();
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
         builder.Services.AddFluentUIComponents();
 
@@ -140,6 +145,12 @@ public static class MasterApp
         // Takes a worker out of the swarm for good; its tasks move to other workers.
         workers.MapDelete("/{id}", async (string id, WorkerRegistry registry, CancellationToken ct) =>
             await registry.RemoveAsync(id, ct) ? Results.NoContent() : Results.NotFound());
+
+        // Changes an outdated worker's version at once, whatever it is doing, or tries again after a failure.
+        workers.MapPost("/{id}/update", async (string id, WorkerUpdates updates, CancellationToken ct) =>
+            await updates.ForceAsync(id, ct)
+                ? Results.Accepted()
+                : Results.Conflict(new { error = "The worker has no other version to change to, or cannot do so by itself." }));
     }
 
     private static void MapTunnelApi(WebApplication app)

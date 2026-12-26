@@ -38,5 +38,6 @@ would need NATS anyway.
 
 ## Protocol version
 
-Raise `Protocol.Version` with a change that master and worker must make together: workers on other machines are upgraded
-apart from the master, which refuses the registration of one that speaks another version.
+Raise `Protocol.Version` with a change that master and worker must make together: workers change their
+version after the master ([deployment.md](deployment.md)), which refuses the registration of one that speaks another version
+and gives it no tasks.
