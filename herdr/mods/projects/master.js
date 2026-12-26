@@ -23,13 +23,19 @@ export async function update() {
   return response.ok ? response.json() : null;
 }
 
-/** Posts to the master; throws an Error with its reason if it refuses. */
+/** Posts to the master; throws an Error with its reason if it refuses, or saying that no answer came. */
 export async function post(path, body) {
-  const response = await fetch(MASTER + path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body ?? {}),
-  });
+  let response;
+  try {
+    response = await fetch(MASTER + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body ?? {}),
+    });
+  } catch {
+    // Herdr's own words for it are only the address. It may also have given up on a master that is still at it.
+    throw new Error("The master has not answered yet.");
+  }
   if (response.ok) return;
   let reason = `The master answered ${response.status}.`;
   try {

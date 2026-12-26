@@ -60,6 +60,7 @@ The master starts the workers it is told to run (`tunnels.runs`) and starts them
   up again comes online each time. The count is kept in memory, so a restart of the master gives another round.
 - A machine that cannot be reached is tried forever and counts as no start.
 - A tunnel is saved before its worker is installed, so `runs` is off until the first start.
+- A caller of the API that gives up does not cut the command short: Herdr gives up before a machine that sleeps has had its time.
 
 ## The `agentswarm` command
 

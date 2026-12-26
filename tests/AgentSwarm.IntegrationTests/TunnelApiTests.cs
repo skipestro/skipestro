@@ -68,6 +68,20 @@ public sealed class TunnelApiTests : IAsyncLifetime, IDisposable
             Assert.Contains("No worker of this name has registered.", dashboard, StringComparison.Ordinal);
             Assert.Contains("Tunnel up for", dashboard, StringComparison.Ordinal);
 
+            // A caller that does not wait for the machine does not keep the worker from being stopped.
+            var folder = Path.Combine(_repo.Root, "tunnels");
+            await File.WriteAllTextAsync(Path.Combine(folder, "hold"), "", ct);
+            using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var stop = http.PostAsync("/workers/laptop/stop", null, patience.Token);
+            await AppearsAsync(Path.Combine(folder, "commands.log"), ct);
+            await patience.CancelAsync();
+
+            // Time to be cut short in. The test server's client returns only once the request has been dealt with.
+            await Task.Delay(300, ct);
+            File.Delete(Path.Combine(folder, "hold"));
+            await AppearsAsync(Path.Combine(folder, "done.log"), ct);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stop);
+
             using var removed = await http.DeleteAsync("/tunnels/laptop", ct);
             using var gone = await http.DeleteAsync("/tunnels/laptop", ct);
             Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NotFound), (removed.StatusCode, gone.StatusCode));
@@ -75,6 +89,16 @@ public sealed class TunnelApiTests : IAsyncLifetime, IDisposable
         finally
         {
             await master.StopAsync(CancellationToken.None);
+        }
+    }
+
+    private static async Task AppearsAsync(string path, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!File.Exists(path))
+        {
+            await Task.Delay(20, limit.Token);
         }
     }
 }

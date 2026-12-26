@@ -2,7 +2,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, layout, openOverlay, panes, run, setShared, shared, terminals, theme } from "herdr";
-import { controlsOf, eventOf, tabOf, versionOf, workersOf } from "./board.js";
+import { controlsOf, eventOf, stillFailed, tabOf, versionOf, workersOf } from "./board.js";
 import { MASTER, post, workers } from "./master.js";
 
 // The menu is gone once a choice is made, so the list sends it to the master and tells what came of it.
@@ -29,6 +29,7 @@ export class Workers {
     cx.spawn(async (cx) => {
       try {
         this.workers = workersOf(...await workers());
+        this.failed = stillFailed(this.failed, this.workers);
         this.error = null;
       } catch (e) {
         // The last list stays, as the master is away for a moment while it is replaced.
@@ -52,7 +53,8 @@ export class Workers {
       try {
         await post(`/workers/${encodeURIComponent(worker)}/${command}`);
       } catch (e) {
-        this.failed[worker] = String(e?.message ?? e);
+        const online = Boolean(this.workers?.find(({ id }) => id === worker)?.online);
+        this.failed[worker] = { command, online, text: String(e?.message ?? e) };
       }
       delete this.busy[worker];
       cx.notify();
@@ -80,8 +82,8 @@ export class Workers {
     const t = theme();
     const { currentTask: task, id, tunnel } = worker;
     const line = (text) => div().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(text);
-    // A start that failed is told by the tunnel as well, for as long as it keeps the worker from running.
-    const problem = this.failed[id] ?? tunnel?.workerProblem;
+    // The master knows better why a worker does not run, and whether that still holds.
+    const problem = tunnel?.workerProblem ?? this.failed[id]?.text;
     return v_flex().pb(6)
       .child(h_flex().h(28).pl(8).pr(4).gap(7).items_center()
         .child(div().id(`online-${id}`).flex_none().tooltip(worker.online ? "Online" : "Offline").child(this.dot(worker)))

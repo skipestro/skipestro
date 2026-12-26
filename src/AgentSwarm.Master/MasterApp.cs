@@ -178,10 +178,11 @@ public static class MasterApp
             await registry.RemoveAsync(id, ct) ? Results.NoContent() : Results.NotFound());
 
         // Starts a worker on its machine and keeps it running, or closes it and leaves it so. These need its tunnel's entry.
-        workers.MapPost("/{id}/start", async (string id, WorkerSupervisor supervisor, CancellationToken ct) =>
-            Answer(await supervisor.StartWorkerAsync(id, ct)));
-        workers.MapPost("/{id}/stop", async (string id, WorkerSupervisor supervisor, CancellationToken ct) =>
-            Answer(await supervisor.StopWorkerAsync(id, ct)));
+        // A machine may take longer to answer than the caller waits, and what was asked for is to be done all the same.
+        workers.MapPost("/{id}/start", async (string id, WorkerSupervisor supervisor) =>
+            Answer(await supervisor.StartWorkerAsync(id, app.Lifetime.ApplicationStopping)));
+        workers.MapPost("/{id}/stop", async (string id, WorkerSupervisor supervisor) =>
+            Answer(await supervisor.StopWorkerAsync(id, app.Lifetime.ApplicationStopping)));
 
         // Has a worker that is to change its version not wait for its task, or tries again after a failure.
         workers.MapPost("/{id}/update", async (string id, WorkerUpdates updates, CancellationToken ct) =>

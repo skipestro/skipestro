@@ -170,6 +170,17 @@ export function controlsOf(worker) {
   return worker.online && !tunnel.workerProblem ? [stop] : [start, stop];
 }
 
+/**
+ * The failed commands still worth telling: not a start of a worker that is online by now, nor one whose worker has come or
+ * gone since. A stop that did not reach a machine that is off stays, as its worker may go on once the machine is back.
+ */
+export function stillFailed(failed, workers) {
+  return Object.fromEntries(Object.entries(failed).filter(([id, { command, online }]) => {
+    const now = Boolean(workers.find((worker) => worker.id === id)?.online);
+    return now === online && !(now && command === "start");
+  }));
+}
+
 /** Kinds of a task's events that read badly as they are. */
 const EVENTS = { SessionStarted: "Session started", ReviewRequested: "Review requested" };
 
