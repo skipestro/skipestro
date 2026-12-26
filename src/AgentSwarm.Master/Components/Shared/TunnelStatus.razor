@@ -27,7 +27,7 @@
         <FluentButton Title="Closes the worker until it is started again; its task goes on then." OnClick="() => ControlAsync(false)">Stop</FluentButton>
         @if ((_problem ?? Tunnel.WorkerProblem) is not null)
         {
-            <FluentButton Title="Tries at once and counts its failures anew." OnClick="() => ControlAsync(true)">Start again</FluentButton>
+            <FluentButton Title="Tries at once and counts its failures anew." OnClick="() => ControlAsync(true)">Start</FluentButton>
         }
     }
     else

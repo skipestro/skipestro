@@ -164,9 +164,10 @@ export function workersOf(workers, tunnels) {
 export function controlsOf(worker) {
   const { tunnel } = worker;
   if (!tunnel) return [];
-  if (!tunnel.runs) return [{ label: "Start", command: "start" }];
+  const start = { label: "Start", command: "start" };
+  if (!tunnel.runs) return [start];
   const stop = { label: worker.currentTask ? "Stop (its task waits)" : "Stop", command: "stop" };
-  return worker.online && !tunnel.workerProblem ? [stop] : [{ label: "Start again", command: "start" }, stop];
+  return worker.online && !tunnel.workerProblem ? [stop] : [start, stop];
 }
 
 /** Kinds of a task's events that read badly as they are. */
