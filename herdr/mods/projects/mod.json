@@ -1,1 +1,1 @@
-{ "place": "none", "title": "Projects", "palette": [{ "title": "Overview of tasks", "command": "projects.overview", "words": "board tasks agentswarm" }] }
+{ "place": "none", "title": "Projects", "palette": [{ "title": "AgentSwarm Dashboard", "command": "projects.overview", "words": "overview board tasks" }] }

@@ -2,17 +2,22 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, home, nextCommand, panes, readTextFile, run, spaces, terminals, theme } from "herdr";
+import { updateNote, versionOf } from "./board.js";
 import { namesForTasks, nameFromTitle, nextSessionName, parseProjects } from "./catalog.js";
+import { update } from "./master.js";
 
 /** The space and the tab the overview has to itself. */
-const OVERVIEW = "Overview";
+const OVERVIEW = "AgentSwarm Dashboard";
 
 export class Projects {
   init(_props, cx) {
     this.projects = [];
     this.error = null;
+    this.update = null;
     this.reload(cx);
+    this.askVersion(cx);
     cx.timer.every(3000, (cx) => this.reload(cx));
+    cx.timer.every(10000, (cx) => this.askVersion(cx));
     cx.spawn(async (cx) => { for (;;) if (await nextCommand() === "overview") this.openOverview(cx); });
     cx.timer.every(1000, () => {
       this.nameSessions();
@@ -34,6 +39,14 @@ export class Projects {
       } catch (e) {
         this.error = String(e?.message ?? e);
       }
+      cx.notify();
+    });
+  }
+
+  askVersion(cx) {
+    cx.spawn(async (cx) => {
+      // The master is away while it is replaced, so an update under way stays on show.
+      try { this.update = await update(); } catch { if (!this.update?.updating) this.update = null; }
       cx.notify();
     });
   }
@@ -116,10 +129,14 @@ export class Projects {
 
   render() {
     const t = theme();
+    const note = updateNote(this.update);
     return v_flex().id("projects").size_full().bg(t.chrome).text_color(t.foreground).text_size(12.8).p(8).gap(2).overflow_y_scrollbar()
       .child(h_flex().id("overview").h(28).px(8).mb(6).gap(7).rounded(7).items_center().font_medium()
         .when(spaces().some((s) => s.active && s.name === OVERVIEW), (el) => el.bg(t.raised)).hover((s) => s.bg(t.hover))
-        .on_click((_e, cx) => this.openOverview(cx)).child(OVERVIEW))
+        .on_click((_e, cx) => this.openOverview(cx))
+        .child(div().flex_1().min_w(0).truncate().child(OVERVIEW))
+        .when(Boolean(note), (el) => el.child(div().id("update-note").flex_none().text_size(11.5).text_color(t.done)
+          .tooltip(this.update?.available ? versionOf(this.update.available) : "").child(note ?? ""))))
       .when(Boolean(this.error), (el) => el.child(div().px(8).py(6).text_size(11.5).text_color(t.blocked).child(this.error)))
       .children(this.projects.map((project) => v_flex().pb(8)
         .child(div().px(8).py(5).text_size(11).font_semibold().text_color(t.dim).truncate().child(project.name))

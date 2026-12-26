@@ -268,8 +268,8 @@ List the projects in `~/.config/herdr-app/projects.json`, as in [herdr/projects.
 `folder` is where sessions start, `repository` and `members` are names from the master's catalog. The panel shows changes to
 the file within seconds. It comes in a layout of its own, `projects`; `ctrl-shift-l` switches between layouts.
 
-"Overview" at the top of the panel opens a tab with a board of the master's tasks. A click on a card opens the agent's
-terminal, or the pull request or the task's page once the terminal is gone. A card shows the task's agent, its tokens (in
+"AgentSwarm Dashboard" at the top of the panel, which also tells of a newer version of the master, opens a tab with a
+board of the master's tasks. A click on a card opens the agent's terminal, or the pull request or the task's page once the terminal is gone. A card shows the task's agent, its tokens (in
 and out together, cache reads included) and their cost, if the model has a price, then for a task at work how
 long its run has been going on, for any other how long ago it changed. Tasks of any project that wait for you, stopped
 and failed ones included, are listed above the board with the reason, those in review last. `+` adds a draft; "Write spec" on a draft opens a
@@ -374,7 +374,7 @@ that serves its files.
 "Master": { "Releases": { "Source": "D:\\Repositories\\Agent-Swarm\\artifacts\\publish\\release" } }
 ```
 
-The master looks there every minute. The overview in Herdr shows its version and offers a newer one with a button; without
+The master looks there every minute. The dashboard in Herdr shows its version and offers a newer one with a button; without
 Herdr, `GET /update` tells what was found, and `POST /update` installs it:
 
 ```powershell

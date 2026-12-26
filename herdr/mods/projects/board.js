@@ -112,6 +112,9 @@ export function iconOf(agent) {
 /** A version without its commit. */
 export const versionOf = (version) => `v${version.split("+")[0]}`;
 
+/** What the panel says beside the overview's name; the overview has the version, the button and what went wrong. */
+export const updateNote = (update) => (update?.updating ? "Updating…" : update?.available ? "Update available" : null);
+
 /** How long the master may be away while it is replaced before that is an error, in milliseconds. */
 const AWAY = 5 * 60000;
 

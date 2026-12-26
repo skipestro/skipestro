@@ -23,6 +23,8 @@ the session creates a task through [MCP](mcp.md).
 
 ## The overview
 
+In Herdr it is called "AgentSwarm Dashboard"; here and in the code it is the overview, as the web UI has a dashboard too.
+
 A tab with a board of the master's tasks; sessions are left to the side panels. It is the same mod, opened with
 `props: { view: "overview" }`, since a mod cannot import another one's files; its dialogs and the tabs with
 a task's changes are copies of it too.
