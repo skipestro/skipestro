@@ -17,6 +17,14 @@ export async function workers() {
   }));
 }
 
+/** The SVG of a component's icon by its hash, or null if the master has none. */
+export async function componentIcon(hash) {
+  const response = await fetch(`${MASTER}/component-icons/${hash}`);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`The master answered ${response.status}.`);
+  return response.text();
+}
+
 /** The master's version and its update, or null from a master too old to tell. */
 export async function update() {
   const response = await fetch(`${MASTER}/update`);

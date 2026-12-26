@@ -2,7 +2,8 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, layout, openOverlay, panes, run, setShared, shared, terminals, theme } from "herdr";
-import { controlsOf, eventOf, stillFailed, tabOf, updateProblemOf, versionOf, workersOf } from "./board.js";
+import { componentsOf, controlsOf, eventOf, stillFailed, tabOf, updateProblemOf, versionOf, workersOf } from "./board.js";
+import { Icons } from "./icons.js";
 import { post, workers } from "./master.js";
 
 // The menu is gone once a choice is made, so the list sends it to the master and tells what came of it.
@@ -20,6 +21,7 @@ export class Workers {
     this.error = null;
     this.busy = {};
     this.failed = {};
+    this.icons = new Icons();
     // Shared values outlive a restart; a choice made before this list was there is not carried out.
     this.chosen = shared(CHOICE)?.at;
     this.reload(cx);
@@ -38,6 +40,8 @@ export class Workers {
         // The last list stays, as the master is away for a moment while it is replaced.
         this.error = `Workers cannot be loaded: ${e?.message ?? e}`;
       }
+      cx.notify();
+      await this.icons.load((this.workers ?? []).flatMap(componentsOf).map(({ icon }) => icon).filter(Boolean));
       this.loading = false;
       cx.notify();
     });
@@ -80,6 +84,13 @@ export class Workers {
     return div().size(7).rounded(4).flex_none().bg(worker.online ? t.ansi2 : t.border);
   }
 
+  // Of a worker that is off nobody knows whether they work.
+  componentIcon(worker, { name, icon, otherIcon, problem, about }) {
+    const t = theme();
+    return div().id(`component-${worker.id}-${name}`).flex_none().tooltip(about)
+      .child(svg(this.icons.path(icon) ?? otherIcon).size(14).text_color(!worker.online ? t.dim : problem ? t.blocked : t.muted));
+  }
+
   renderWorker(worker) {
     const t = theme();
     const { currentTask: task, id, tunnel } = worker;
@@ -87,6 +98,7 @@ export class Workers {
     // The master knows better why a worker does not run, and whether that still holds.
     const problem = tunnel?.workerProblem ?? this.failed[id]?.text;
     const notUpdated = updateProblemOf(worker);
+    const components = componentsOf(worker);
     return v_flex().pb(6)
       .child(h_flex().h(28).pl(8).pr(4).gap(7).items_center()
         .child(div().id(`online-${id}`).flex_none().tooltip(worker.online ? "Online" : "Offline").child(this.dot(worker)))
@@ -99,6 +111,7 @@ export class Workers {
           .text_color(t.muted).hover((s) => s.bg(t.selected).text_color(t.foreground)).tooltip("What to do with the worker")
           .on_click(() => this.openMenu(worker))
           .child(svg("mods/workspace-chrome/chevron-down.svg").size(13).flex_none()))))
+      .when(components.length > 0, (el) => el.child(h_flex().flex_wrap().pl(22).pr(8).pb(3).gap(7).children(components.map((component) => this.componentIcon(worker, component)))))
       .when(Boolean(problem) && !this.busy[id], (el) => el.child(div().id(`problem-${id}`).pl(22).pr(8).tooltip(problem ?? "").child(line(problem ?? "").text_color(t.blocked))))
       .child(task
         ? v_flex().id(`task-${id}`).ml(14).mr(4).px(8).py(3).gap(1).rounded(7).hover((s) => s.bg(t.hover)).tooltip(task.title)

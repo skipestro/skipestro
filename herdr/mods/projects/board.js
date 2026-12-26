@@ -177,6 +177,18 @@ export function workersOf(workers, tunnels) {
   return [...known.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
+/** What a worker was equipped with, and so not the platform it runs on, each with what to say of it. */
+export function componentsOf(worker) {
+  return (worker.components ?? []).filter(({ kind }) => kind !== "platform").map(({ name, kind, version, detail, problem, icon }) => ({
+    name,
+    icon,
+    // Until it is there, or for one that brings none.
+    otherIcon: kind === "agent" ? iconOf(name).path : "icons/program.svg",
+    problem: Boolean(problem),
+    about: problem ? `${name}: ${problem}` : [[name, version].filter(Boolean).join(" "), detail].filter(Boolean).join(" · "),
+  }));
+}
+
 /** Why a worker's update failed and what became of the worker, or null. The master leaves the next try to a person. */
 export function updateProblemOf({ update }) {
   if (!update?.error) return null;
