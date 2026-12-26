@@ -135,10 +135,10 @@ public sealed class SupervisorOptions
     public TimeSpan CommandTimeout { get; set; } = TimeSpan.FromSeconds(75);
 
     /// <summary>
-    /// How long a worker has to register after a start, waiting for Docker included; doubled with every start after
-    /// which it did not stay.
+    /// How long a worker has to register after a start; doubled with every start after which it did not stay. One that
+    /// waits longer for Docker is not started twice, but is told of as not reaching the master until it registers.
     /// </summary>
-    public TimeSpan StartDelay { get; set; } = TimeSpan.FromSeconds(90);
+    public TimeSpan StartDelay { get; set; } = TimeSpan.FromSeconds(60);
 
     /// <summary>How long after a start a worker still online counts as staying.</summary>
     public TimeSpan StableAfter { get; set; } = TimeSpan.FromMinutes(10);

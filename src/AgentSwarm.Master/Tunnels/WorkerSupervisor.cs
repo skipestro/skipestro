@@ -127,9 +127,10 @@ public sealed class WorkerSupervisor(
         await watch.Lock.WaitAsync(cancellationToken);
         try
         {
-            // A person may have stopped it since.
+            // A person may have stopped it since, or started it: then it is given its time.
+            now = timeProvider.GetUtcNow();
             var standing = await StandingAsync(name, now, cancellationToken);
-            if (await FindAsync(name, cancellationToken) is not { Runs: true } tunnel || standing.Switched)
+            if (await FindAsync(name, cancellationToken) is not { Runs: true } tunnel || standing.Switched || standing.Online || now < watch.NextAt)
             {
                 return;
             }

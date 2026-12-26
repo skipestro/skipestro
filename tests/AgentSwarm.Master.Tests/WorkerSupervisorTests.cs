@@ -69,6 +69,29 @@ public sealed class WorkerSupervisorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Worker_that_a_person_is_starting_is_not_started_by_a_check_as_well()
+    {
+        await AddMachineAsync("up");
+        Answer("""{"state":"Started"}""");
+        var hold = Path.Combine(_key.Folder, "hold");
+        await File.WriteAllTextAsync(hold, "", Ct);
+        var start = _supervisor.StartWorkerAsync("w1", Ct);
+        while (Commands().Length == 0)
+        {
+            await Task.Delay(20, Ct);
+        }
+
+        var check = _supervisor.CheckAsync(Ct);
+        Assert.False(check.IsCompleted);
+
+        File.Delete(hold);
+        Assert.Equal(new ControlResult(true, null), await start);
+        await check;
+        Assert.Equal(["up start"], Commands());
+        Assert.Null(_supervisor.ProblemOf("w1"));
+    }
+
+    [Fact]
     public async Task Worker_that_never_stays_is_given_ever_more_time_and_then_left_to_a_person()
     {
         await AddMachineAsync("up");
@@ -76,7 +99,7 @@ public sealed class WorkerSupervisorTests : IAsyncLifetime
         await _supervisor.StartWorkerAsync("w1", Ct);
 
         // Not before it had its time.
-        _clock.Now += TimeSpan.FromSeconds(80);
+        _clock.Now += TimeSpan.FromSeconds(50);
         await _supervisor.CheckAsync(Ct);
         Assert.Single(Commands());
 
