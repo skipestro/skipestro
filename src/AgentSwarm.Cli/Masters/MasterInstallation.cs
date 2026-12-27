@@ -5,7 +5,6 @@ using AgentSwarm.Messaging.Releases;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Configuration;
 
 namespace AgentSwarm.Cli.Masters;
 
@@ -20,13 +19,11 @@ internal sealed class MasterInstallation(
     /// <summary>How long a folder is waited for that something still holds open.</summary>
     internal TimeSpan MoveTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
-    private string Staging => Path.Combine(place.InstallRoot, "Setup");
-
     private string Old => $"{place.Folder}.old";
 
     /// <param name="version">The version to install, that of this command.</param>
     /// <param name="user">Who may use the master, besides those let in before.</param>
-    public Task InstallAsync(string version, ReleaseSource source, string user) => StageAsync(async () =>
+    public Task InstallAsync(string version, ReleaseSource source, string user) => StageAsync(place, async staging =>
     {
         var current = place.Version;
         if (SemVersion.IsOlder(version, current))
@@ -34,7 +31,7 @@ internal sealed class MasterInstallation(
             throw new CliException($"The installed master, {Brief(current!)}, is newer than {version}. Nothing was changed.");
         }
 
-        var database = Database();
+        var database = place.Database;
         if (database is not null && await NewerThanAsync(database, version) is { } newer)
         {
             throw new CliException($"Version {newer} has worked with the database in {database}, which {version} may not understand. Nothing was changed.");
@@ -48,8 +45,8 @@ internal sealed class MasterInstallation(
             throw new CliException($"{source.Location} has version {manifest.Version}, not {version}. Nothing was changed.");
         }
 
-        var archive = await feed.DownloadAsync(manifest, ReleaseManifest.Master, Staging, CancellationToken.None);
-        var build = Path.Combine(Staging, "master");
+        var archive = await feed.DownloadAsync(manifest, ReleaseManifest.Master, staging, CancellationToken.None);
+        var build = Path.Combine(staging, "master");
         await ZipFile.ExtractToDirectoryAsync(archive, build);
         File.Delete(archive);
 
@@ -61,24 +58,26 @@ internal sealed class MasterInstallation(
 
         if (current is null)
         {
-            await script.RunAsync(Staging, arguments, report);
+            await script.RunAsync(staging, arguments, report);
         }
         else
         {
-            await ReplaceAsync(version, current, database, () => script.RunAsync(Staging, arguments, report));
+            await ReplaceAsync(version, current, database, () => script.RunAsync(staging, arguments, report));
         }
     });
 
     public Task UninstallAsync(bool removeData) =>
-        StageAsync(() => script.RunAsync(Staging, removeData ? ["-Uninstall", "-RemoveData"] : ["-Uninstall"], report));
+        StageAsync(place, staging => script.RunAsync(staging, removeData ? ["-Uninstall", "-RemoveData"] : ["-Uninstall"], report));
 
-    private async Task StageAsync(Func<Task> run)
+    /// <summary>Gives what runs as an administrator a folder that others cannot write to.</summary>
+    internal static async Task StageAsync(MasterPlace place, Func<string, Task> run)
     {
-        Delete(Staging);
-        Directory.CreateDirectory(Staging);
+        var staging = Path.Combine(place.InstallRoot, "Setup");
+        Delete(staging);
+        Directory.CreateDirectory(staging);
         try
         {
-            await run();
+            await run(staging);
         }
         catch (ReleaseException ex)
         {
@@ -86,7 +85,7 @@ internal sealed class MasterInstallation(
         }
         finally
         {
-            Delete(Staging);
+            Delete(staging);
             if (!Directory.EnumerateFileSystemEntries(place.InstallRoot).Any())
             {
                 Directory.Delete(place.InstallRoot);
@@ -104,7 +103,14 @@ internal sealed class MasterInstallation(
             service.Stop();
             if (database is not null)
             {
-                SaveDatabase(database, backup);
+                // What an earlier try left is out of date, as the last version went on since.
+                Delete(backup);
+                DatabaseFiles.Save(database, backup);
+                foreach (var old in new DirectoryInfo(Path.GetDirectoryName(backup)!).GetDirectories().OrderByDescending(d => d.CreationTimeUtc).Skip(2))
+                {
+                    old.Delete(recursive: true);
+                }
+
                 saved = true;
             }
 
@@ -143,24 +149,13 @@ internal sealed class MasterInstallation(
             await MoveAsync(Old, place.Folder);
             if (saved && !same)
             {
-                RestoreDatabase(database!, backup);
+                DatabaseFiles.Restore(database!, backup);
             }
 
             service.Start();
             Delete(failed);
             throw new CliException($"The last version, {Brief(current)}, is back: {ex.Message} The Application event log may say more.");
         }
-    }
-
-    private string? Database()
-    {
-        if (!File.Exists(place.Settings))
-        {
-            return null;
-        }
-
-        var path = new ConfigurationBuilder().AddJsonFile(place.Settings).Build()["Master:DatabasePath"];
-        return File.Exists(path) ? path : null;
     }
 
     /// <summary>A newer version than the given one that has worked with the database, if any has.</summary>
@@ -194,39 +189,6 @@ internal sealed class MasterInstallation(
         finally
         {
             SqliteConnection.ClearAllPools();
-        }
-    }
-
-    // The master is off, so its files are at rest; SQLite may have left a log beside the database.
-    private static void SaveDatabase(string database, string backup)
-    {
-        // What an earlier try left is out of date, as the last version went on since.
-        Delete(backup);
-        Directory.CreateDirectory(backup);
-        foreach (var suffix in (string[])["", "-wal", "-shm"])
-        {
-            if (File.Exists(database + suffix))
-            {
-                File.Copy(database + suffix, Path.Combine(backup, Path.GetFileName(database) + suffix));
-            }
-        }
-
-        foreach (var old in new DirectoryInfo(Path.GetDirectoryName(backup)!).GetDirectories().OrderByDescending(d => d.CreationTimeUtc).Skip(2))
-        {
-            old.Delete(recursive: true);
-        }
-    }
-
-    private static void RestoreDatabase(string database, string backup)
-    {
-        foreach (var suffix in (string[])["", "-wal", "-shm"])
-        {
-            File.Delete(database + suffix);
-            var saved = Path.Combine(backup, Path.GetFileName(database) + suffix);
-            if (File.Exists(saved))
-            {
-                File.Copy(saved, database + suffix);
-            }
         }
     }
 

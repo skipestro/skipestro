@@ -3,6 +3,7 @@ using AgentSwarm.Cli;
 using AgentSwarm.Cli.Catalog;
 using AgentSwarm.Cli.Components;
 using AgentSwarm.Cli.Masters;
+using AgentSwarm.Cli.RestorePoints;
 using AgentSwarm.Cli.Upgrades;
 using AgentSwarm.Contracts;
 using AgentSwarm.Messaging;
@@ -137,12 +138,35 @@ versions.SetAction((parsed, ct) => RunUpgradeAsync(parsed, async upgrades =>
     return 0;
 }));
 var version = new Argument<string?>("version") { Description = "The version to go to; by default the latest.", Arity = ArgumentArity.ZeroOrOne };
-var upgrade = new Command("upgrade", "Bring this command, and the master and the dashboard if they are installed, to another version. Safe to run again.") { version, source, appHome };
+var restorePoint = new Option<bool>("--restore-point")
+{
+    Description = "First keep the whole swarm as it is, databases and programs, so that agentswarm rollback can go back to it.",
+};
+var upgrade = new Command("upgrade", "Bring this command, and the master and the dashboard if they are installed, to another version. Safe to run again.")
+{
+    version, source, appHome, restorePoint, yesOption,
+};
 upgrade.SetAction((parsed, ct) => RunUpgradeAsync(parsed, upgrades => upgrades.UpgradeAsync(
     parsed.GetValue(version),
     parsed.GetValue(source),
-    ["--app-home", Path.GetFullPath(parsed.GetValue(appHome)!), "--master", parsed.GetValue(masterOption)!.ToString(), "--key-file", parsed.GetValue(keyOption)!],
-    ct)));
+    Further(parsed),
+    ct,
+    parsed.GetValue(restorePoint),
+    parsed.GetValue(yesOption))));
+var rollback = new Command("rollback", "Bring the master, its workers, this command and the dashboard back to the restore point. Safe to run again.") { appHome, yesOption };
+rollback.SetAction((parsed, ct) => RunRestorePointAsync(parsed, points => points.RollbackAsync(parsed.GetValue(yesOption), Further(parsed), ct)));
+var showPoint = new Command("show", "Show the restore point there is.");
+showPoint.SetAction((parsed, _) => RunRestorePointAsync(parsed, points =>
+{
+    points.Show();
+    return Task.FromResult(0);
+}));
+var removePoint = new Command("remove", "Remove the restore point from all machines.") { yesOption };
+removePoint.SetAction((parsed, ct) => RunRestorePointAsync(parsed, async points =>
+{
+    await points.RemoveAsync(parsed.GetValue(yesOption), ct);
+    return 0;
+}));
 var to = new Option<string>("--to") { Description = "The folder to install into.", Required = true };
 // For deploy/install-cli.ps1, which sees to the PATH.
 var installSelf = new Command("install", "Copy this command to where it is to stay.") { to, source };
@@ -164,7 +188,7 @@ var removeData = new Option<bool>("--remove-data") { Description = "Remove the d
 var uninstallMaster = new Command("uninstall", "Remove the master and NATS from this machine.") { removeData, yesOption };
 uninstallMaster.SetAction((parsed, ct) => GuardAsync(() => Master().UninstallAsync(parsed.GetValue(removeData), parsed.GetValue(yesOption), ct)));
 
-// The administrator's side of these two, which they start themselves.
+// The administrator's side of these and of restore points, which they start themselves.
 var pipe = new Option<string>(Elevation.PipeOption) { Required = true };
 var versionToInstall = new Option<string>("--version-to-install") { Required = true };
 var installElevated = new Command(MasterCommands.InstallCommand) { versionToInstall, source, user, pipe };
@@ -175,14 +199,36 @@ var uninstallElevated = new Command(MasterCommands.UninstallCommand) { removeDat
 uninstallElevated.Hidden = true;
 uninstallElevated.SetAction((parsed, _) => RunElevatedAsync(parsed, (installation, _) => installation.UninstallAsync(parsed.GetValue(removeData))));
 
+var point = new Option<string>("--point") { Required = true };
+var rollbackId = new Option<string>("--rollback") { Required = true };
+var savePointElevated = new Command(MasterCommands.SavePointCommand) { point, pipe };
+savePointElevated.Hidden = true;
+savePointElevated.SetAction((parsed, _) => RunRestoreElevatedAsync(parsed, restore => restore.SaveAsync(parsed.GetValue(point)!)));
+var restorePointElevated = new Command(MasterCommands.RestorePointCommand) { point, rollbackId, user, pipe };
+restorePointElevated.Hidden = true;
+restorePointElevated.SetAction((parsed, _) => RunRestoreElevatedAsync(
+    parsed, restore => restore.RestoreAsync(parsed.GetValue(point)!, parsed.GetValue(rollbackId)!, parsed.GetValue(user)!)));
+var removePointsElevated = new Command(MasterCommands.RemovePointsCommand) { pipe };
+removePointsElevated.Hidden = true;
+removePointsElevated.SetAction((parsed, _) => RunRestoreElevatedAsync(parsed, restore =>
+{
+    restore.Remove();
+    return Task.CompletedTask;
+}));
+
 var root = new RootCommand("Sets up AgentSwarm: the master, its catalog, its workers and its dashboard. Run it as the user whose Herdr shows them.")
 {
     new Command("worker", "Workers and their machines.") { add, list, edit, plan, apply, export, start, stop, remove },
     new Command("components", "What workers can be equipped with, such as agents and Docker.") { publish, published, prepare, trust },
     new Command("dashboard", "AgentSwarm in your Herdr app.") { install },
-    new Command("master", "The master on this machine.") { installMaster, uninstallMaster, installElevated, uninstallElevated },
+    new Command("master", "The master on this machine.")
+    {
+        installMaster, uninstallMaster, installElevated, uninstallElevated, savePointElevated, restorePointElevated, removePointsElevated,
+    },
     versions,
     upgrade,
+    rollback,
+    new Command("restore-point", "The state of the whole swarm that agentswarm upgrade --restore-point kept.") { showPoint, removePoint },
     installSelf,
 };
 foreach (var command in CatalogCommandLine.Create(RunCatalogAsync))
@@ -213,7 +259,17 @@ Task<int> RunAsync(ParseResult parsed, Func<WorkerCommands, Task> run) => Connec
 
 Task<int> RunSetupAsync(ParseResult parsed, Func<WorkerSetup, Task> run) => ConnectAsync(parsed, (_, setup) => run(setup));
 
-async Task<int> RunUpgradeAsync(ParseResult parsed, Func<UpgradeCommands, Task<int>> run)
+Task<int> RunUpgradeAsync(ParseResult parsed, Func<UpgradeCommands, Task<int>> run) => RunVersionsAsync(parsed, (upgrades, _) => run(upgrades));
+
+Task<int> RunRestorePointAsync(ParseResult parsed, Func<RestorePointCommands, Task<int>> run) => RunVersionsAsync(parsed, (_, points) => run(points));
+
+// For another version of this command, which goes on with what this one began.
+string[] Further(ParseResult parsed) =>
+[
+    "--app-home", Path.GetFullPath(parsed.GetValue(appHome)!), "--master", parsed.GetValue(masterOption)!.ToString(), "--key-file", parsed.GetValue(keyOption)!,
+];
+
+async Task<int> RunVersionsAsync(ParseResult parsed, Func<UpgradeCommands, RestorePointCommands, Task<int>> run)
 {
     using var master = new MasterClient(parsed.GetValue(masterOption)!, new MasterKey(parsed.GetValue(keyOption)!));
     using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
@@ -221,16 +277,23 @@ async Task<int> RunUpgradeAsync(ParseResult parsed, Func<UpgradeCommands, Task<i
     Environment.SetEnvironmentVariable(DashboardInstaller.HomeVariable, home);
     var (terminal, programs) = (new SystemTerminal(), new SystemPrograms());
     var exitCode = 0;
-    var failed = await GuardAsync(async () => exitCode = await run(new UpgradeCommands(
+    var command = new InstalledCommand(AppContext.BaseDirectory, NodeVersion.Current);
+    var dashboard = new DashboardInstaller(terminal, programs, DashboardInstaller.DefaultCommand(), home);
+    var points = new RestorePointCommands(
         terminal,
         programs,
-        new InstalledCommand(AppContext.BaseDirectory, NodeVersion.Current),
-        new CliSettings(UserFolder()),
-        ReleaseTrust.BuiltIn,
-        http,
-        master.GetVersionAsync,
+        command,
+        new RestorePointStore(Path.Combine(UserFolder(), "restore-point")),
+        master,
+        master,
         Master(),
-        new DashboardInstaller(terminal, programs, DashboardInstaller.DefaultCommand(), home))));
+        new WorkerRestore(programs, terminal),
+        dashboard,
+        master.GetVersionAsync,
+        TimeProvider.System);
+    var upgrades = new UpgradeCommands(
+        terminal, programs, command, new CliSettings(UserFolder()), ReleaseTrust.BuiltIn, http, master.GetVersionAsync, Master(), dashboard, points);
+    var failed = await GuardAsync(async () => exitCode = await run(upgrades, points));
     return failed != 0 ? failed : exitCode;
 }
 
@@ -271,6 +334,17 @@ static MasterCommands Master() => new(
     new SystemTerminal(), new Elevation(Environment.ProcessPath!), MasterPlace.Default, NodeVersion.Current, $"{Environment.UserDomainName}\\{Environment.UserName}");
 
 Task<int> RunElevatedAsync(ParseResult parsed, Func<MasterInstallation, HttpClient, Task> run) =>
+    AnswerAsync(parsed, async (service, script, report) =>
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+        await run(new MasterInstallation(MasterPlace.Default, ReleaseTrust.BuiltIn, service, script, report), http);
+    });
+
+Task<int> RunRestoreElevatedAsync(ParseResult parsed, Func<MasterRestore, Task> run) =>
+    AnswerAsync(parsed, (service, script, report) => run(
+        new MasterRestore(MasterPlace.Default, service, script, (url, keyPath) => new SwarmMessages(url, keyPath), report)));
+
+Task<int> AnswerAsync(ParseResult parsed, Func<IMasterService, IInstallScript, Action<string>, Task> run) =>
     Elevation.AnswerAsync(parsed.GetValue(pipe)!, async report =>
     {
         if (!OperatingSystem.IsWindows() || !Environment.IsPrivilegedProcess)
@@ -278,10 +352,7 @@ Task<int> RunElevatedAsync(ParseResult parsed, Func<MasterInstallation, HttpClie
             throw new CliException("This takes an administrator's rights on Windows.");
         }
 
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
-        await run(
-            new MasterInstallation(MasterPlace.Default, ReleaseTrust.BuiltIn, new WindowsMasterService(), new InstallScript(new SystemPrograms()), report),
-            http);
+        await run(new WindowsMasterService(), new InstallScript(new SystemPrograms()), report);
     });
 
 static string UserFolder() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agentswarm");

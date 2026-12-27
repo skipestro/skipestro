@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using AgentSwarm.Cli.Masters;
+using AgentSwarm.Cli.RestorePoints;
 using AgentSwarm.HerdrMods;
 using AgentSwarm.Messaging.Releases;
 
@@ -26,7 +27,8 @@ internal sealed class UpgradeCommands(
     HttpClient http,
     Func<CancellationToken, Task<string?>> masterVersion,
     MasterCommands master,
-    DashboardInstaller dashboard)
+    DashboardInstaller dashboard,
+    RestorePointCommands restorePoints)
 {
     /// <summary>Copies the command from the folder it runs from to where it is to stay.</summary>
     public void Install(string target, string? source)
@@ -41,14 +43,7 @@ internal sealed class UpgradeCommands(
         var folder = new ProgramFolder(full);
         using (folder.Lock())
         {
-            Clear(folder.Next);
-            foreach (var file in Directory.GetFiles(origin, "*", SearchOption.AllDirectories))
-            {
-                var copy = Path.Combine(folder.Next, Path.GetRelativePath(origin, file));
-                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
-                File.Copy(file, copy);
-            }
-
+            folder.Fill(origin);
             folder.Replace();
         }
 
@@ -76,9 +71,13 @@ internal sealed class UpgradeCommands(
         }
     }
 
+    /// <param name="restorePoint">Keep the whole swarm as it is first, to be able to go back.</param>
+    /// <param name="yes">Do not ask before that.</param>
     /// <returns>The exit code of the next version, which did the rest, or 0.</returns>
-    public async Task<int> UpgradeAsync(string? version, string? source, IReadOnlyList<string> further, CancellationToken cancellationToken)
+    public async Task<int> UpgradeAsync(
+        string? version, string? source, IReadOnlyList<string> further, CancellationToken cancellationToken, bool restorePoint = false, bool yes = false)
     {
+        restorePoints.CheckFinished();
         var from = Source(source);
         if (version is not null && !SemVersion.TryParse(version, out _))
         {
@@ -101,9 +100,23 @@ internal sealed class UpgradeCommands(
 
         if (!SemVersion.AreSame(next, command.Version))
         {
-            await ReplaceAsync(feed, manifest, cancellationToken);
-            terminal.Write($"The command is at version {next}.");
-            return await programs.RunHereAsync(command.Program, ["upgrade", next, "--source", from.Location, .. further], cancellationToken);
+            var closed = restorePoint ? await restorePoints.SaveAsync(yes, cancellationToken) : [];
+            try
+            {
+                await ReplaceAsync(feed, manifest, cancellationToken);
+                terminal.Write($"The command is at version {next}.");
+                return await programs.RunHereAsync(command.Program, ["upgrade", next, "--source", from.Location, .. further], cancellationToken);
+            }
+            finally
+            {
+                // Only now, as they follow the master's version by themselves.
+                await restorePoints.StartAsync(closed);
+            }
+        }
+
+        if (restorePoint)
+        {
+            throw new CliException($"This command is at version {next} already, so there is nothing to make a restore point for.");
         }
 
         terminal.Write($"The command is at version {next} already.");

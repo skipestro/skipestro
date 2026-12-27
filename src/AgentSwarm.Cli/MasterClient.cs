@@ -30,6 +30,9 @@ internal sealed record WorkerInfo(
     IReadOnlyList<WorkerComponent>? Components = null,
     IReadOnlyList<string>? Workspaces = null);
 
+/// <summary>A task, as far as the commands show it.</summary>
+internal sealed record TaskInfo(string Id, string Title, string Status, DateTimeOffset UpdatedAt, string? IssueUrl = null);
+
 /// <summary>The master's API, as far as setting up workers needs it.</summary>
 internal interface IMaster
 {
@@ -46,6 +49,8 @@ internal interface IMaster
     Task RemoveTunnelAsync(string name, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<WorkerInfo>> GetWorkersAsync(CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<TaskInfo>> GetTasksAsync(CancellationToken cancellationToken);
 
     /// <summary>The names of the repositories in the master's catalog.</summary>
     Task<IReadOnlyList<string>> GetRepositoriesAsync(CancellationToken cancellationToken);
@@ -87,6 +92,9 @@ internal sealed class MasterClient(Uri address, MasterKey key) : IMaster, ICatal
 
     public Task<IReadOnlyList<WorkerInfo>> GetWorkersAsync(CancellationToken cancellationToken) =>
         ListAsync<WorkerInfo>("workers", cancellationToken);
+
+    public Task<IReadOnlyList<TaskInfo>> GetTasksAsync(CancellationToken cancellationToken) =>
+        ListAsync<TaskInfo>("tasks", cancellationToken);
 
     public Task<IReadOnlyList<string>> GetRepositoriesAsync(CancellationToken cancellationToken) =>
         ListAsync<string>("repositories", cancellationToken);

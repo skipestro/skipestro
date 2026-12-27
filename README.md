@@ -512,6 +512,28 @@ agentswarm upgrade --source artifacts/publish/release   # to a build of your own
 If it is cut short, run it again and it goes on. Other people of the machine run it for their own command and dashboard. The master is upgraded only once, and only that
 takes an administrator, whom Windows asks for.
 
+### Going back
+
+To try a build and be able to leave it again, make a restore point of the whole swarm on the way. There is one at a time:
+
+```powershell
+agentswarm upgrade --restore-point   # keeps databases and programs of the master, its workers and this command, then upgrades
+agentswarm rollback                  # brings all of them, and the dashboard in Herdr, back to that
+agentswarm restore-point show        # what is kept
+agentswarm restore-point remove      # frees the space: some 320 MB on the master's machine and 85 MB for every worker
+```
+
+It is run on the master's machine by a person whose `ssh` gets to all workers without a password, as `agentswarm worker add` needs it. The installed version has to know
+restore points already, and master, workers and command have to be at the same one. Neither command begins while a worker has a task or cannot be reached. A rollback
+that is cut short goes on when it is run again. The databases it replaces are kept, as `undone-…` beside the restore point, until the next rollback.
+
+Everything since the restore point is lost: tasks, their logs and changes of the catalog. `rollback` lists the tasks before it asks. What does not go back:
+
+- The forge. Pull requests and comments stay, and an open issue that is assigned to the master's user is imported again if its task is lost, which costs tokens. Unassign it before.
+- Components and settings of workers, and components that were published.
+- Working copies of lost tasks, which may stay on the workers.
+- A worker added since is closed, and has to be added again.
+
 ## Installing the master on Windows
 
 The master node installs as two Windows services, NATS and the master, from a [signed release](#signed-releases) of the version of the

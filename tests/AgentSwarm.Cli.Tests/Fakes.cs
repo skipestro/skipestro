@@ -89,6 +89,8 @@ internal sealed class FakeMaster(FakeMachine machine) : IMaster
         Task.FromResult<IReadOnlyList<WorkerInfo>>(
             machine.Installed ? [new WorkerInfo("laptop-7", machine.Running, State, "1.2.0+abc", ["app"], machine.LastSeenAt, machine.Reported)] : []);
 
+    public Task<IReadOnlyList<TaskInfo>> GetTasksAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<TaskInfo>>([]);
+
     public Task<IReadOnlyList<string>> GetRepositoriesAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<string>>(["app", "docs"]);
 

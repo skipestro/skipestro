@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Net;
 using AgentSwarm.Cli.Masters;
+using AgentSwarm.Cli.RestorePoints;
 using AgentSwarm.Cli.Upgrades;
 using AgentSwarm.HerdrMods;
 using AgentSwarm.Messaging.Releases;
@@ -160,6 +161,23 @@ public sealed class UpgradeCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task Upgrade_waits_for_a_rollback_and_needs_its_restore_point()
+    {
+        using var release = Release("2.0.0");
+        // There is no master to keep.
+        await Assert.ThrowsAsync<CliException>(() => Create(release.Trust).UpgradeAsync(null, release.Folder, [], Ct, restorePoint: true, yes: true));
+        Assert.Equal("1.0.0", Read("Cli/program.txt"));
+
+        var point = new RestorePoint("id", DateTimeOffset.UtcNow, "0.9.0", Folder, [], [], "{}");
+        Store.Write(point with { Rollback = new Rollback("r", RollbackStep.Begun, new Dictionary<string, string>()) });
+        Assert.Contains("agentswarm rollback", (await RefusedAsync(release, release.Trust)).Message, StringComparison.Ordinal);
+
+        Store.Write(point);
+        await Create(release.Trust).UpgradeAsync(null, release.Folder, [], Ct);
+        Assert.Equal("2.0.0", Read("Cli/program.txt"));
+    }
+
+    [Fact]
     public async Task Package_of_Forgejo_has_several_versions()
     {
         using var latest = Release("2.0.0");
@@ -204,16 +222,20 @@ public sealed class UpgradeCommandsTests : IDisposable
         return refused;
     }
 
-    private UpgradeCommands Create(ReleaseTrust trust, string version = "1.0.0") => new(
-        _terminal,
-        _next,
-        new InstalledCommand(Folder, version),
-        new CliSettings(_root),
-        trust,
-        _forge.Http,
-        _ => Task.FromResult<string?>("1.0.0+abc"),
-        new MasterCommands(_terminal, _elevation, new MasterPlace(Path.Combine(_root, "programs"), Path.Combine(_root, "data")) { VersionOf = File.ReadAllText }, version, "me"),
-        new DashboardInstaller(_terminal, _next, "herdr-app", Home));
+    private UpgradeCommands Create(ReleaseTrust trust, string version = "1.0.0")
+    {
+        var command = new InstalledCommand(Folder, version);
+        var place = new MasterPlace(Path.Combine(_root, "programs"), Path.Combine(_root, "data")) { VersionOf = File.ReadAllText };
+        var master = new MasterCommands(_terminal, _elevation, place, version, "me");
+        var dashboard = new DashboardInstaller(_terminal, _next, "herdr-app", Home);
+        Task<string?> AnswerAsync(CancellationToken cancellationToken) => Task.FromResult<string?>("1.0.0+abc");
+        using var client = new MasterClient(new Uri("http://localhost:1"), new MasterKey(Path.Combine(_root, "none")));
+        var points = new RestorePointCommands(
+            _terminal, _next, command, Store, client, client, master, new WorkerRestore(_next, _terminal), dashboard, AnswerAsync, TimeProvider.System);
+        return new(_terminal, _next, command, new CliSettings(_root), trust, _forge.Http, AnswerAsync, master, dashboard, points);
+    }
+
+    private RestorePointStore Store => new(Path.Combine(_root, "restore-point"));
 
     private static TestRelease Release(string version)
     {

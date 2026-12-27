@@ -10,8 +10,25 @@ internal sealed class MasterCommands(ITerminal terminal, IElevation elevation, M
 {
     public const string InstallCommand = "elevated-install";
     public const string UninstallCommand = "elevated-uninstall";
+    public const string SavePointCommand = "elevated-save-point";
+    public const string RestorePointCommand = "elevated-restore-point";
+    public const string RemovePointsCommand = "elevated-remove-points";
 
     private readonly string _version = version.Split('+')[0];
+
+    /// <summary>The version of the master on this machine; null if there is none.</summary>
+    public string? InstalledVersion => place.Version;
+
+    /// <summary>Keeps the master as it is under this id. It is closed for a moment.</summary>
+    public Task SavePointAsync(string id, CancellationToken cancellationToken) =>
+        elevation.RunAsync(["master", SavePointCommand, "--point", id], terminal.Write, cancellationToken);
+
+    /// <summary>Puts the master back as it was kept. Safe to repeat for one rollback.</summary>
+    public Task RestorePointAsync(string id, string rollback, CancellationToken cancellationToken) =>
+        elevation.RunAsync(["master", RestorePointCommand, "--point", id, "--rollback", rollback, "--user", user], terminal.Write, cancellationToken);
+
+    public Task RemovePointsAsync(CancellationToken cancellationToken) =>
+        elevation.RunAsync(["master", RemovePointsCommand], terminal.Write, cancellationToken);
 
     /// <summary>Installs the master, over one there may be.</summary>
     /// <param name="other">Somebody else who is to use it.</param>

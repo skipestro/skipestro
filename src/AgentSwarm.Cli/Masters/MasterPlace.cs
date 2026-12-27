@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Configuration;
 
 namespace AgentSwarm.Cli.Masters;
 
@@ -20,4 +21,9 @@ internal sealed record MasterPlace(string InstallRoot, string DataRoot)
 
     /// <summary>The version of the master's program; null if there is none.</summary>
     public string? Version => File.Exists(Program) ? VersionOf(Program) : null;
+
+    /// <summary>The master's database, if there is one. Takes an administrator's rights, as <see cref="Setting"/> does.</summary>
+    public string? Database => Setting("Master:DatabasePath") is { } path && File.Exists(path) ? path : null;
+
+    public string? Setting(string name) => File.Exists(Settings) ? new ConfigurationBuilder().AddJsonFile(Settings).Build()[name] : null;
 }

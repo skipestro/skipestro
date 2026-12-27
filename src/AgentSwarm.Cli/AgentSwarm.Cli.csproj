@@ -18,6 +18,7 @@
   <ItemGroup>
     <!-- Sent to workers' machines. -->
     <EmbeddedResource Include="Components\worker-components.ps1" LogicalName="worker-components.ps1" />
+    <EmbeddedResource Include="RestorePoints\worker-restore.ps1" LogicalName="worker-restore.ps1" />
     <!-- Run as an administrator, for the master. -->
     <EmbeddedResource Include="..\..\deploy\install-master.ps1" LogicalName="install-master.ps1" />
     <EmbeddedResource Include="..\..\deploy\NodeSetup.ps1" LogicalName="NodeSetup.ps1" />

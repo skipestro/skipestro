@@ -29,6 +29,27 @@ internal sealed class ProgramFolder(string path)
         }
     }
 
+    /// <summary>Puts a copy of a folder into <see cref="Next"/>.</summary>
+    public void Fill(string source)
+    {
+        if (Directory.Exists(Next))
+        {
+            Directory.Delete(Next, recursive: true);
+        }
+
+        Copy(source, Next);
+    }
+
+    public static void Copy(string source, string target)
+    {
+        foreach (var file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var copy = Path.Combine(target, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.Copy(file, copy);
+        }
+    }
+
     /// <summary>Puts what is in <see cref="Next"/> in place of the folder's files, or leaves all as it was.</summary>
     public void Replace()
     {

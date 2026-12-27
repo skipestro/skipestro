@@ -14,6 +14,9 @@ internal interface IElevation
     Task RunAsync(IReadOnlyList<string> arguments, Action<string> report, CancellationToken cancellationToken);
 }
 
+/// <summary>The person did not give an administrator's rights, so nothing was begun with them.</summary>
+internal sealed class NotElevatedException(string message) : CliException(message);
+
 /// <summary>
 /// Windows asks the person and starts the command anew. That process has no terminal to write to, so what it tells comes through
 /// a pipe: a file would have an administrator write where the person says. It is a process of its own even for an administrator, so
@@ -125,7 +128,7 @@ internal sealed class Elevation(string program) : IElevation
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == Declined)
         {
-            throw new CliException("The master takes an administrator's rights, which were not given. Run the command again to go on.");
+            throw new NotElevatedException("The master takes an administrator's rights, which were not given. Run the command again to go on.");
         }
         catch (Win32Exception ex)
         {

@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 
 namespace AgentSwarm.Cli.Components;
@@ -32,23 +31,12 @@ internal sealed record ComponentToInstall(
     IReadOnlyList<string> Secrets,
     bool Found = false);
 
-/// <summary>Runs <c>worker-components.ps1</c> on machines, handing it everything through ssh's input: no secret gets onto a command line or a disk on the way.</summary>
+/// <summary>Runs <c>worker-components.ps1</c> on machines.</summary>
 internal sealed class WorkerMachine(IPrograms programs, ITerminal terminal)
 {
-    private const string AnswerMark = "##agentswarm ";
-
-    private const string Bootstrap =
-        """
-        $ProgressPreference = 'SilentlyContinue'
-        $ErrorActionPreference = 'Stop'
-        try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
-        $sent = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd())) | ConvertFrom-Json -AsHashtable
-        & ([scriptblock]::Create($sent.script)) $sent.request
-        """;
-
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private static readonly string Script = ReadScript();
+    private readonly RemoteScript _script = new(programs, terminal, "worker-components.ps1");
 
     public async Task<InstalledWorker> InspectAsync(string target, IEnumerable<string> values, IEnumerable<string> present, CancellationToken cancellationToken) =>
         (await AskAsync(target, new { action = "inspect", values, present }, batch: true, cancellationToken))
@@ -78,31 +66,7 @@ internal sealed class WorkerMachine(IPrograms programs, ITerminal terminal)
 
     private async Task<JsonElement> AskAsync(string target, object request, bool batch, CancellationToken cancellationToken)
     {
-        var sent = Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new { script = Script, request }, Json));
-        string? answer = null;
-        var result = await programs.RunWithInputAsync(
-            "ssh",
-            Ssh.PowerShellArguments(target, Bootstrap, batch),
-            sent,
-            line =>
-            {
-                if (line.StartsWith(AnswerMark, StringComparison.Ordinal))
-                {
-                    answer = line[AnswerMark.Length..];
-                }
-                else if (line.Length > 0)
-                {
-                    terminal.Write(line);
-                }
-            },
-            cancellationToken);
-        if (answer is null)
-        {
-            throw new CliException($"{target} gave no answer (exit code {result.ExitCode}): {result.Error.Trim()}");
-        }
-
-        using var document = JsonDocument.Parse(answer);
-        var told = document.RootElement.Clone();
+        var told = await _script.AskAsync(target, request, batch, cancellationToken);
         if (told.TryGetProperty("error", out var error))
         {
             var component = told.GetProperty("component").GetString();
@@ -112,13 +76,6 @@ internal sealed class WorkerMachine(IPrograms programs, ITerminal terminal)
         }
 
         return told;
-    }
-
-    private static string ReadScript()
-    {
-        using var resource = typeof(WorkerMachine).Assembly.GetManifestResourceStream("worker-components.ps1")!;
-        using var reader = new StreamReader(resource, Encoding.UTF8);
-        return reader.ReadToEnd();
     }
 }
 

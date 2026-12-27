@@ -222,6 +222,23 @@ only tells of newer versions. Whoever got hold of it could otherwise replace pro
 - The script removes the service `AgentSwarm-Updater` and the command in the program folder, which older installers put there: that folder is on the machine's PATH,
   before the person's.
 
+## Restore points
+
+`agentswarm upgrade --restore-point` keeps the whole swarm, `agentswarm rollback` brings it back (`RestorePoints/`, `Masters/MasterRestore.cs`). Master and workers
+number their messages for each other, so a database that goes back alone would have new messages taken for old ones. Hence all or nobody: both refuse before
+they change anything if one worker cannot go along.
+
+- A message sent by the one side and not yet taken by the other would be in neither database. So the workers are closed, then the master, and only then NATS is asked
+  whether all was taken. What still lies in an outbox is in the database and is sent again.
+- Going back deletes the streams instead of emptying them: an emptied one remembers the ids of the last ten minutes, and would drop what the old outboxes send again.
+- The workers are reached by the SSH of the person, not by the master's key: that way works with a master that does not start, and `control.ps1` is of whatever version the worker has.
+- The restore point's own copy of the command does the rollback, since it knows what it kept, and its embedded script sets up NATS, services and rights as that version wants them. So
+  only a version that has `rollback` can be gone back to.
+- The master's part is in `ProgramData`, not with the person's: what runs as a service must not lie where the person's programs can change it.
+- How far a rollback has come is in the person's `point.json`. Every step can be repeated, and until the last is done `upgrade` refuses.
+- The workers are closed through the master where it answers, which also takes `runs` from them: its supervisor would start them again in the middle.
+- A worker with a task holds up a rollback too: its session outlives the closed worker, and would work on with no database knowing of it.
+
 ## Install scripts
 
 `deploy/install-master.ps1` (helpers in `deploy/NodeSetup.ps1`, dot-sourced) and `deploy/install-prerequisites.ps1` need
