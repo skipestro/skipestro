@@ -358,8 +358,8 @@ Code session, whose tab is named after its first message. With the app running, 
 agentswarm dashboard install
 ```
 
-The command comes with the master's installer; from a clone it is `dotnet run --project src/AgentSwarm.Cli -- dashboard install`. Run it
-again to update the panel.
+The command comes with the master's installer; from a clone it is `dotnet run --project src/AgentSwarm.Cli -- dashboard install`. When the
+panel is not the one that came with the master, the dashboard shows "Update panel", which runs the same command.
 
 List the projects in `~/.config/herdr-app/projects.json`, as in [herdr/projects.example.json](herdr/projects.example.json):
 `folder` is where sessions start, `repository` and `members` are names from the master's catalog. The panel shows changes to

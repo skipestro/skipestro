@@ -1,7 +1,7 @@
 // A board of AgentSwarm's tasks.
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, notify, panes, readTextFile, run, setShared, shared, spaces, terminals, theme } from "herdr";
+import { appHome, exec, notify, panes, readTextFile, run, setShared, shared, spaces, terminals, theme } from "herdr";
 import { parseProjects } from "./catalog.js";
 import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, reasonOf, reportTab, repositoriesOf, reviewsOf, spent, stateOf, stepsOf, tabOf, timeOf, versionLine, versionOf, waitOf, workspaceFor } from "./board.js";
 import { dropComments } from "./comments.js";
@@ -82,12 +82,35 @@ export class Overview {
     });
   }
 
-  /** The master's version at the right edge, with the button to update it. */
+  /**
+   * Has the command that came with the master replace this mod's files. Herdr then starts the mod anew, so what follows the
+   * command matters only where it changed nothing.
+   */
+  updatePanel(cx) {
+    if (this.updatingPanel) return;
+    this.updatingPanel = true;
+    this.panelError = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const { code, stdout, stderr } = await exec("agentswarm", ["dashboard", "install", "--app-home", appHome()], { timeout: 60000 });
+        if (code !== 0) throw new Error(stderr.trim() || stdout.trim() || `agentswarm ended with ${code}.`);
+        const installed = (await readTextFile(`${appHome()}/mods/projects/revision.txt`))?.trim();
+        if (installed !== this.update?.modRevision) throw new Error("The agentswarm command is of another version than the master, and so is the panel it brings.");
+      } catch (e) {
+        this.panelError = `The panel was not updated. ${e?.message ?? e}`;
+      }
+      this.updatingPanel = false;
+      cx.notify();
+    });
+  }
+
+  /** The master's version at the right edge, with the buttons to update it and this panel. */
   renderVersion(line) {
     const t = theme();
     return h_flex().flex_none().h(24).gap(8).items_center().text_size(11.5).text_color(t.dim)
-      .when(line.modBehind, (el) => el.child(div().id("mod-behind").text_color(t.muted)
-        .tooltip("This panel is not the one that came with the master: run agentswarm dashboard install").child("Panel is outdated")))
+      .when(line.modBehind, (el) => el.child(action("update-panel", this.updatingPanel ? "Updating panel…" : "Update panel", this.updatingPanel ? null : (cx) => this.updatePanel(cx))
+        .tooltip("This panel is not the one that came with the master. All its open copies start anew: text not sent yet is lost.")))
       .when(Boolean(line.going), (el) => el.child(div().text_color(t.muted).child(line.going ?? "")))
       .when(Boolean(line.offer), (el) => el.child(action("update", `Update to ${versionOf(line.offer ?? "")}`, this.starting ? null : (cx) => this.startUpdate(line.offer, cx))
         .tooltip("Replaces the master, which is away for a moment. Running tasks go on; workers change after their task.")))
@@ -283,6 +306,7 @@ export class Overview {
           .children(this.projects.map((p) => chip(`f-${p.name}`, p.name, p === project, p.name))))
         .when(Boolean(line), (el) => el.child(this.renderVersion(line))))
       .when(Boolean(line?.failed), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(line?.failed ?? "")))
+      .when(Boolean(this.panelError) && Boolean(line?.modBehind), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.panelError ?? "")))
       .when(Boolean(this.error) && !line?.away, (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.error ?? "")))
       .child(h_flex().id("board").flex_1().min_h(0).gap(12).items_start()
         .children(COLUMNS.map((column) => this.renderColumn(column, shown.filter((card) => columnOf(card) === column.id)))));

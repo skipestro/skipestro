@@ -56,7 +56,8 @@ a task's changes are copies of it too.
   The overview takes an update for under way as long as the master is away after one was asked for, up to five minutes.
 - The mod is not part of the master's update, as it lies in the app's folder of a person whom the updater does not know.
   `agentswarm dashboard install` writes a hash of its files to `revision.txt`, the master's build makes the same (`HerdrMod`), and the
-  overview says when they differ. The command brings the mod along and is itself updated with the master, so the mod needs nobody's rights
+  overview offers to run the command when they differ. It does not do so by itself, as Herdr then starts all copies of the mod anew and text not
+  sent yet is lost: the person knows when that does no harm. The command brings the mod along and is itself updated with the master, so the mod needs nobody's rights
   but the person's: neither the master nor the updater may write to that folder, which any program of the person can turn into a link
   to elsewhere.
 - A card finds its terminal by the label `herdr.tab`, the name of the working copy's folder, which is the task's id. A
