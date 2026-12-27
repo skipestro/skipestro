@@ -153,7 +153,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         var requeued = await connection.ExecuteAsync(
             """
             UPDATE tasks
-            SET status = @queued, worker_id = NULL, session_id = NULL, error = NULL, review_cursor = 0,
+            SET status = @queued, worker_id = NULL, session_id = NULL, error = NULL,
                 pending_message = @message, issue_reported = NULL, updated_at = @now
             WHERE id = @id AND status IN (@failed, @cancelled)
             """,

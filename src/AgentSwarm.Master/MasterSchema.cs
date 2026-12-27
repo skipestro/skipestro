@@ -395,5 +395,14 @@ internal static class MasterSchema
                 PRIMARY KEY (task_id, number)
             );
             """),
+        new(
+            41,
+            "reviews read by pull request",
+            """
+            -- A task's pull requests may be on several forges, each numbering its reviews on its own.
+            ALTER TABLE task_changes ADD COLUMN review_cursor INTEGER NOT NULL DEFAULT 0;
+            UPDATE task_changes SET review_cursor = (SELECT t.review_cursor FROM tasks t WHERE t.id = task_changes.task_id);
+            ALTER TABLE tasks DROP COLUMN review_cursor;
+            """),
     ];
 }

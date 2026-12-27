@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 namespace AgentSwarm.Forges.Forgejo;
 
 /// <summary>Issues and pull requests of one Forgejo instance, through its REST API.</summary>
-public sealed class ForgejoAdapter : IIssueTracker, IForge, IForgeConnection
+public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
 {
     private const int PageSize = 50;
 
@@ -32,10 +32,6 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IForgeConnection
         _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("token", token);
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }
-
-    IIssueTracker IForgeConnection.Issues => this;
-
-    IForge IForgeConnection.Forge => this;
 
     public async Task<IReadOnlyList<SourceIssue>> FetchOpenAsync(string project, CancellationToken cancellationToken)
     {

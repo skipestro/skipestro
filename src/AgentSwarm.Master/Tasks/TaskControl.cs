@@ -121,9 +121,9 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
     /// </summary>
     /// <param name="id">The task.</param>
     /// <param name="message">What the session is told.</param>
-    /// <param name="reviewCursor">The last review on the forge the message covers, or null if it covers none.</param>
+    /// <param name="reviewCursors">By repository, the last review on its pull request the message covers, or null if it covers none.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
-    public Task<ControlOutcome> SendBackAsync(string id, string message, long? reviewCursor, CancellationToken cancellationToken) =>
+    public Task<ControlOutcome> SendBackAsync(string id, string message, IReadOnlyDictionary<string, long>? reviewCursors, CancellationToken cancellationToken) =>
         ControlAsync(
             id,
             [SwarmTaskStatus.InReview],
@@ -134,18 +134,20 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
                 var report = task.WorkerId is null ? await TaskRuns.ReportWithoutChangesAsync(tx, id) : null;
                 await tx.Connection!.ExecuteAsync(
                     """
-                    UPDATE tasks SET status = @status, pending_message = COALESCE(@pending, pending_message),
-                                     review_cursor = COALESCE(@reviewCursor, review_cursor), updated_at = @now
+                    UPDATE tasks SET status = @status, pending_message = COALESCE(@pending, pending_message), updated_at = @now
                     WHERE id = @id
                     """,
                     new
                     {
                         status = task.WorkerId is null ? SwarmTaskStatus.Queued : SwarmTaskStatus.Assigned,
                         pending = task.WorkerId is null ? ReviewForNewSession + message + (report is null ? "" : ReportForNewSession + report) : null,
-                        reviewCursor,
                         now = Now(),
                         id,
                     },
+                    tx);
+                await tx.Connection!.ExecuteAsync(
+                    "UPDATE task_changes SET review_cursor = @cursor WHERE task_id = @id AND repository = @repository",
+                    (reviewCursors ?? new Dictionary<string, long>()).Select(c => new { id, repository = c.Key, cursor = c.Value }),
                     tx);
                 if (task.WorkerId is not null)
                 {

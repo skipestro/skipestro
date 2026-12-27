@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using AgentSwarm.Contracts;
 using AgentSwarm.Forges;
 using AgentSwarm.Master.Events;
@@ -14,8 +15,9 @@ using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master.Tests;
 
-public sealed class ForgeSynchronizerTests : IAsyncLifetime
+public sealed class ForgeFlowTests : IAsyncLifetime
 {
+    /// <summary>By repository. That of <c>api</c> is on a forge of its own, so a task in the workspace is on two.</summary>
     private readonly Dictionary<string, InMemoryForge> _forges = new()
     {
         ["app"] = new("team/app"),
@@ -31,7 +33,9 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
     private Scheduler _scheduler = null!;
     private InboxProcessor _inbox = null!;
     private WorkerEventApplier _events = null!;
-    private ForgeSynchronizer _sync = null!;
+    private Rounds _sync = null!;
+    private ForgeObserver _observer = null!;
+    private ForgePublisher _publisher = null!;
     private TaskReview _review = null!;
     private TaskDrafts _drafts = null!;
 
@@ -51,7 +55,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         });
         foreach (var (name, forge) in _forges)
         {
-            options.Value.Repositories[name] = new CatalogRepository { Url = $"ssh://forge/{forge.Project}.git", BaseBranch = "main", Forge = "forge", Project = forge.Project };
+            options.Value.Repositories[name] = new CatalogRepository { Url = $"ssh://forge/{forge.Project}.git", BaseBranch = "main", Forge = name == "api" ? "other" : "forge", Project = forge.Project };
         }
 
         _options = options.Value;
@@ -66,14 +70,9 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         var control = new TaskControl(_db.Database, outbox, TimeProvider.System);
         _review = new TaskReview(_db.Database, forges, control, NullLogger<TaskReview>.Instance);
         _drafts = new TaskDrafts(_db.Database, forges, options, TimeProvider.System);
-        _sync = new ForgeSynchronizer(
-            _db.Database,
-            forges,
-            control,
-            _drafts,
-            options,
-            TimeProvider.System,
-            NullLogger<ForgeSynchronizer>.Instance);
+        _observer = new ForgeObserver(_db.Database, forges, control, _drafts, options, TimeProvider.System, NullLogger<ForgeObserver>.Instance);
+        _publisher = new ForgePublisher(_db.Database, NullLogger<ForgePublisher>.Instance);
+        _sync = new Rounds(_db, forges, _observer, _publisher);
         await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
     }
 
@@ -367,7 +366,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         Assert.Single(await CommandsAsync(MessageTypes.CancelTask));
         Assert.Empty(await CommandsAsync(MessageTypes.ReleaseTask));
         Assert.DoesNotContain(_forge.Issues[0].Comments, c => c.Contains("stopped", StringComparison.Ordinal));
-        Assert.Equal((TaskEvents.Stopped, ForgeSynchronizer.AllMerged), Last(await _tasks.GetEventsAsync(task.Id, Ct)));
+        Assert.Equal((TaskEvents.Stopped, ForgeObserver.AllMerged), Last(await _tasks.GetEventsAsync(task.Id, Ct)));
 
         await ResultAsync(task.Id, 2, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1"));
         await _sync.SyncIssuesAsync(Ct);
@@ -376,7 +375,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         Assert.Equal(SwarmTaskStatus.Done, view.Status);
         Assert.Null(view.Error);
         Assert.Single(await CommandsAsync(MessageTypes.ReleaseTask));
-        Assert.Equal((TaskEvents.Done, ForgeSynchronizer.AllMerged), Last(await _tasks.GetEventsAsync(task.Id, Ct)));
+        Assert.Equal((TaskEvents.Done, ForgeObserver.AllMerged), Last(await _tasks.GetEventsAsync(task.Id, Ct)));
         Assert.True(_forge.Issues[0].Closed);
     }
 
@@ -571,6 +570,92 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         Assert.Contains("In api:\n\nValidate the input.", message, StringComparison.Ordinal);
         Assert.Contains("In shop:\n\nDocument it.", message, StringComparison.Ordinal);
         Assert.Equal(SwarmTaskStatus.Assigned, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+    }
+
+    [Fact]
+    public async Task Review_on_one_forge_does_not_hide_a_later_one_with_a_lower_number_on_another()
+    {
+        var task = await WorkspaceTaskInReviewAsync();
+        await _sync.OpenPullRequestsAsync(Ct);
+        _forges["shop"].Pulls[0].ChangeRequests.Add(new ChangesRequested(500, "Document it.", []));
+        await _sync.CheckPullRequestsAsync(Ct);
+        await ExecuteAsync("UPDATE tasks SET status = 'InReview' WHERE id = @id", new { id = task.Id });
+        _forges["api"].Pulls[0].ChangeRequests.Add(new ChangesRequested(5, "Validate the input.", []));
+
+        await _sync.CheckPullRequestsAsync(Ct);
+
+        var messages = (await CommandsAsync(MessageTypes.ContinueTask)).Select(c => c.Envelope.PayloadAs<ContinueTask>().Message).ToList();
+        Assert.Equal(2, messages.Count);
+        Assert.Contains("In api:\n\nValidate the input.", messages[1], StringComparison.Ordinal);
+        Assert.DoesNotContain("Document it.", messages[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Nothing_is_decided_on_a_task_while_one_of_its_forges_is_down()
+    {
+        var task = await WorkspaceTaskInReviewAsync();
+        await _sync.OpenPullRequestsAsync(Ct);
+        _forges["shop"].Pulls[0].State = PullRequestState.Merged;
+        _forges["shop"].Issues[0].Closed = true;
+        _forges["api"].Pulls[0].State = PullRequestState.Merged;
+        _forges["api"].Unreachable = true;
+
+        await _sync.CheckPullRequestsAsync(Ct, "forge");
+        await _sync.ImportIssuesAsync(Ct, "forge");
+        Assert.Equal(SwarmTaskStatus.InReview, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+
+        _forges["api"].Unreachable = false;
+        await _sync.ImportIssuesAsync(Ct, "forge");
+        Assert.Equal(SwarmTaskStatus.Done, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+    }
+
+    [Fact]
+    public async Task Issue_that_cannot_be_told_holds_up_no_other()
+    {
+        _forge.Issues.Add(new FakeIssue(7, "One", "", []) { Locked = true });
+        _forge.Issues.Add(new FakeIssue(8, "Two", "", []));
+        await _sync.ImportIssuesAsync(Ct);
+
+        await _sync.SyncIssuesAsync(Ct);
+        Assert.Empty(_forge.Issues[0].Comments);
+        Assert.Single(_forge.Issues[1].Comments);
+
+        _forge.Issues[0].Locked = false;
+        await _sync.SyncIssuesAsync(Ct);
+        Assert.Single(_forge.Issues[0].Comments);
+        Assert.Single(_forge.Issues[1].Comments);
+    }
+
+    [Fact]
+    public async Task Forge_whose_watcher_breaks_or_hangs_holds_up_no_other()
+    {
+        var options = Options.Create(new MasterOptions { ForgeSyncInterval = TimeSpan.FromMilliseconds(20) });
+        var repositories = _forges.Select(f => new ForgeRepository(
+            f.Key,
+            new CatalogRepository { Forge = f.Key },
+            f.Value.Project,
+            f.Value,
+            f.Value)).ToList();
+        var watchers = new Dictionary<string, IForgeWatcher>
+        {
+            ["app"] = new StubWatcher(new OpenIssues("team/app", [new SourceIssue(7, "Add a file", "", "https://forge/7", IssueAssignee.Master)])),
+            ["shop"] = new StubWatcher(null),
+            ["api"] = new StubWatcher(null) { Hangs = true },
+            ["web"] = new StubWatcher(null) { Hangs = true },
+        };
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "", []));
+        using var service = new ForgeSyncService(
+            _db.Database, new FakeForges(repositories, watchers), _observer, _publisher, options, TimeProvider.System, NullLogger<ForgeSyncService>.Instance);
+
+        await service.StartAsync(Ct);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (_forge.Issues[0].Comments.Count == 0 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(20, Ct);
+        }
+
+        await service.StopAsync(Ct);
+        Assert.StartsWith("Taken by AgentSwarm", Assert.Single(_forge.Issues[0].Comments), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -856,6 +941,68 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         return rows.Select(r => (r.Subject, ProtocolJson.Deserialize<Envelope>(r.Body))).Where(r => r.Item2.Type == type).ToList();
     }
 
+    /// <summary>What the service does with every forge, or the one named, a step at a time.</summary>
+    private sealed class Rounds(TestDatabase db, FakeForges forges, ForgeObserver observer, ForgePublisher publisher)
+    {
+        public async Task ImportIssuesAsync(CancellationToken cancellationToken, string? only = null)
+        {
+            foreach (var forge in Of(only))
+            {
+                foreach (var repository in forge.Repositories)
+                {
+                    var open = await repository.Issues.FetchOpenAsync(repository.Project, cancellationToken);
+                    await observer.HandleAsync(forge, new OpenIssues(repository.Project, open), cancellationToken);
+                }
+            }
+        }
+
+        public async Task CheckPullRequestsAsync(CancellationToken cancellationToken, string? only = null)
+        {
+            foreach (var forge in Of(only))
+            {
+                foreach (var (project, number) in await new ForgeWatchList(db.Database, forge).GetPullRequestsAsync(cancellationToken))
+                {
+                    var status = await forge.Repositories.First(r => r.Project == project).Forge.GetPullRequestAsync(project, number, cancellationToken);
+                    await observer.HandleAsync(forge, new ObservedPullRequest(project, number, status), cancellationToken);
+                }
+            }
+        }
+
+        public async Task OpenPullRequestsAsync(CancellationToken cancellationToken)
+        {
+            foreach (var forge in forges.Forges)
+            {
+                await publisher.OpenPullRequestsAsync(forge, cancellationToken);
+            }
+        }
+
+        public async Task SyncIssuesAsync(CancellationToken cancellationToken)
+        {
+            foreach (var forge in forges.Forges)
+            {
+                await publisher.UpdateIssuesAsync(forge, cancellationToken);
+            }
+        }
+
+        private IEnumerable<ConnectedForge> Of(string? only) => forges.Forges.Where(f => only is null || f.Name == only);
+    }
+
+    /// <summary>Sees one thing and then nothing more, or breaks off at once, or never says anything.</summary>
+    private sealed class StubWatcher(ForgeObservation? seen) : IForgeWatcher
+    {
+        public bool Hangs { get; init; }
+
+        public async IAsyncEnumerable<ForgeObservation> WatchAsync(IForgeWatchList watched, [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            if (!Hangs)
+            {
+                yield return seen ?? throw new InvalidOperationException("A fault in the adapter.");
+            }
+
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+    }
+
     private sealed class FakeIssue(long number, string title, string body, List<string> labels, IssueAssignee assignee = IssueAssignee.Master)
     {
         public long Number { get; } = number;
@@ -865,6 +1012,9 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         public IssueAssignee Assignee { get; set; } = assignee;
         public List<string> Comments { get; } = [];
         public bool Closed { get; set; }
+
+        /// <summary>Set to have the forge refuse comments on it.</summary>
+        public bool Locked { get; set; }
     }
 
     private sealed class FakePull(string project, long number, string head, string baseBranch, string body)
@@ -909,7 +1059,13 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
 
         public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken)
         {
-            Issues.Single(i => i.Number == issue).Comments.Add(body);
+            var found = Issues.Single(i => i.Number == issue);
+            if (found.Locked)
+            {
+                throw new ForgeException("locked");
+            }
+
+            found.Comments.Add(body);
             return Task.CompletedTask;
         }
 
@@ -933,11 +1089,16 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
 
         public Task<PullRequestStatus> GetPullRequestAsync(string project, long number, CancellationToken cancellationToken)
         {
+            if (Unreachable)
+            {
+                throw new ForgeException("no connection");
+            }
+
             var pull = Pulls.Single(p => p.Number == number);
             return Task.FromResult(new PullRequestStatus(pull.State, [.. pull.ChangeRequests]));
         }
 
-        /// <summary>Set to make merges and asking for the user fail as an unreachable forge does.</summary>
+        /// <summary>Set to make merges and asking for a pull request or the user fail as an unreachable forge does.</summary>
         public bool Unreachable { get; set; }
 
         public Task<string?> MergePullRequestAsync(string project, long number, string headCommit, CancellationToken cancellationToken)

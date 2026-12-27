@@ -1,16 +1,19 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace AgentSwarm.Forges.Forgejo;
 
 /// <summary>Connects to Forgejo instances.</summary>
-public sealed class ForgejoFactory : IForgeFactory
+public sealed class ForgejoFactory(TimeProvider timeProvider, ILoggerFactory loggers) : IForgeFactory
 {
     public string Type => "forgejo";
 
-    public IForgeConnection Connect(ForgeSettings settings)
+    public ForgeConnection Connect(ForgeSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new ForgejoAdapter(new Uri(settings.Url.EndsWith('/') ? settings.Url : settings.Url + "/"), settings.Token);
+        var adapter = new ForgejoAdapter(new Uri(settings.Url.EndsWith('/') ? settings.Url : settings.Url + "/"), settings.Token);
+        var watcher = new PollingForgeWatcher(adapter, adapter, settings, timeProvider, loggers.CreateLogger<PollingForgeWatcher>());
+        return new ForgeConnection(adapter, adapter, watcher, adapter);
     }
 }
 

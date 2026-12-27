@@ -95,7 +95,8 @@ public static class MasterApp
         builder.Services.AddHostedService<SchedulerService>();
         builder.Services.AddForgejo();
         builder.Services.AddSingleton<IForgeRegistry, ForgeRegistry>();
-        builder.Services.AddSingleton<ForgeSynchronizer>();
+        builder.Services.AddSingleton<ForgeObserver>();
+        builder.Services.AddSingleton<ForgePublisher>();
         builder.Services.AddSingleton<TaskReview>();
         builder.Services.AddHostedService<ForgeSyncService>();
         builder.Services.AddSingleton<TunnelStore>();

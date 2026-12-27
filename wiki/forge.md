@@ -2,13 +2,26 @@
 title: Forge Flow
 ---
 
-What a task makes of its forge is in the master's `Forges/`: `ForgeSyncService` runs `ForgeSynchronizer` in rounds, and
-`IForgeRegistry` maps catalog repositories to connections. How to talk to a forge is in its adapter ([architecture.md](architecture.md)), an
-`IIssueTracker` and an `IForge`; `ForgejoAdapter` is the only one.
+What a forge means for the tasks is in the master's `Forges/`: `ForgeObserver` acts on what is seen there, `ForgePublisher` writes to
+it, and `ForgeSyncService` runs both for each forge on its own, so that one that is slow or down holds up no other.
+How to talk to a forge, and how and when to look at it, is in its adapter ([architecture.md](architecture.md)): an
+`IIssueTracker`, an `IForge` and an `IForgeWatcher`, for which `PollingForgeWatcher` does unless the forge offers better. Forgejo's is the only one.
 
 An adapter turns every failure of its API, a timeout too, into a `ForgeException`: callers catch nothing else, so
 any other exception stops work that has nothing to do with that forge. A timeout of `HttpClient` looks like a cancellation, which
 is easily missed.
+
+## Watching a forge
+
+A watcher tells how things stand, never what has changed. So nothing needs to be delivered for certain, and there is no queue
+between adapter and master: an observation that is lost or fails to be handled comes again. A watcher that leaves out what has not changed
+(by `ETag` or `since`) has to tell everything anew from time to time, or a failure in the master would lose it for good.
+
+An observation may also be out of date by the time it is handled, and a task's pull requests may be on several forges. So it only prompts:
+before a task ends or goes back to work, the forges are asked anew, for all its pull requests. While one of them is down, nothing is decided.
+
+The watcher deals with its forge's failures itself and its stream never ends; `ForgeSyncService` starts one anew that broke off all
+the same, which is a fault to be mended.
 
 ## Issues become tasks
 
@@ -24,7 +37,7 @@ makes it go, as closing the issue does. Queuing a draft from the master assigns 
 the import go through one gate in `TaskDrafts`, or the import could queue the draft as it stands before the spec is
 stored. Such a draft cannot be deleted, since the next round would bring it back.
 
-The same round ends the task of an issue that is no longer open and assigned to the master's user, unless the task is
+The same look at the issues ends the task of an issue that is no longer open and assigned to the master's user, unless the task is
 `Done` or `Cancelled`: closed, deleted or taken off the master's user, it is `Cancelled` with that reason (see below).
 Each missing issue is asked for on its own (`IIssueTracker.GetIssueAsync`), so a list the forge got wrong cancels nothing, and the task's pull
 requests are checked first, since merging one with `Closes #N` closes the issue too and the task must end `Done`.
@@ -41,7 +54,8 @@ closed while a review is worked in or while the task is stopped:
 - all merged (and no pushed change still waiting for its pull request) → `Done`, and the issue is closed;
 - one closed unmerged → `Cancelled`, with what was merged in `tasks.error`;
 - new changes-requested reviews, for a task in review only → `ContinueTask` to the same worker's session, grouped
-  by repository, or back to the queue with the reviews in the prompt if the worker was removed.
+  by repository, or back to the queue with the reviews in the prompt if the worker was removed. How far reviews were read is
+  kept by pull request (`task_changes.review_cursor`), as each forge numbers them on its own.
 
 ## Deciding from the master
 

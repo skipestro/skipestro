@@ -93,7 +93,7 @@ public sealed class MasterOptions
     /// </summary>
     public string BranchTemplate { get; set; } = "agent/{taskId}";
 
-    /// <summary>How often the forge work runs: opening pull requests, updating issues.</summary>
+    /// <summary>How often each forge is written to: opening pull requests, updating issues.</summary>
     public TimeSpan ForgeSyncInterval { get; set; } = TimeSpan.FromSeconds(5);
 
     /// <summary>How often issues assigned to the master's forge user are looked for.</summary>
