@@ -89,7 +89,11 @@ internal sealed class HcAgentRuntime(
 
     private async Task<string> StartAsync(ITerminalAgent agent, AgentRunRequest request, string folder, CancellationToken cancellationToken)
     {
-        var folders = new TurnFolders(folder, Directory.CreateDirectory(Path.Combine(folder, "events")).FullName);
+        var folders = new TurnFolders(
+            folder,
+            Directory.CreateDirectory(Path.Combine(folder, "events")).FullName,
+            Directory.CreateDirectory(Path.Combine(folder, "system-prompt")).FullName);
+        await File.WriteAllTextAsync(folders.SystemPromptFile, AgentRules.Text, cancellationToken);
         if (request.Prompt.Length > LongestPromptArgument)
         {
             folders = folders with { Prompt = Directory.CreateDirectory(Path.Combine(folder, "prompt")).FullName };

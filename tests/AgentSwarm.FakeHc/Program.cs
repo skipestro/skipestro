@@ -3,6 +3,7 @@
 // the real one would.
 // Started as `AgentSwarm.FakeHc <log file> connect`; every request is appended to the log file.
 // A file named like the log with `.leftover` added makes it start with a live terminal t0 of the worker it names.
+// The system prompt a session of Claude Code is given is copied to a file named like the log with `.system-prompt` added.
 // What the session does comes from FAKE_HC_MODE in the terminal's environment:
 //   success (default) - starts, uses a tool that needs permission, asks a question, and ends its turn
 //   work              - starts, appends its prompt to fake-agent.txt in every git working tree in its folder (itself and
@@ -86,6 +87,7 @@ void RunSession(JsonNode run)
         return;
     }
 
+    File.Copy(argv[argv.IndexOf("--append-system-prompt-file") + 1], log + ".system-prompt", overwrite: true);
     var settings = JsonNode.Parse(File.ReadAllText(argv[argv.IndexOf("--settings") + 1]))!;
     var transcript = Path.Combine((string)run["env"]!["CLAUDE_CONFIG_DIR"]!, "projects", "s-1.jsonl");
     Directory.CreateDirectory(Path.GetDirectoryName(transcript)!);

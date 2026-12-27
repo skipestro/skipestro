@@ -7,9 +7,15 @@ internal sealed record AgentCommand(IReadOnlyList<string> Arguments, IReadOnlyDi
 
 /// <summary>
 /// The folders of one turn: <paramref name="Files"/> for what the agent has to be given as a file, <paramref name="Events"/>
-/// for what its hooks report, and <paramref name="Prompt"/>, set if the prompt sends the agent there to read the rest of it.
+/// for what its hooks report, <paramref name="SystemPrompt"/> with nothing but the file of that name, what the agent is to have
+/// on top of its own system prompt, and <paramref name="Prompt"/>, set if the prompt sends the agent there to read the rest of it.
 /// </summary>
-internal sealed record TurnFolders(string Files, string Events, string? Prompt = null);
+internal sealed record TurnFolders(string Files, string Events, string SystemPrompt, string? Prompt = null)
+{
+    public const string SystemPromptName = "agentswarm-system-prompt.md";
+
+    public string SystemPromptFile => Path.Combine(SystemPrompt, SystemPromptName);
+}
 
 /// <summary>
 /// An agent that runs in a terminal and reports through hooks named and filled as Claude Code's are. What is the same

@@ -18,8 +18,9 @@ internal sealed class QwenAgent(IOptions<AgentsOptions> agents, ILogger<QwenAgen
 
     private static readonly string[] DefaultTools = ["read_file", "write_file", "edit", "glob", "grep_search", "list_directory", "run_shell_command"];
 
-    // Qwen Code's own two and Claude Code's, which may be the only one a repository has.
-    private static readonly string[] InstructionFiles = ["QWEN.md", "AGENTS.md", "CLAUDE.md"];
+    // Ours, which Qwen Code takes on the command line only as text, then its own two and Claude Code's, which may be the
+    // only one a repository has.
+    private static readonly string[] InstructionFiles = [TurnFolders.SystemPromptName, "QWEN.md", "AGENTS.md", "CLAUDE.md"];
 
     private readonly QwenUsage _usage = new(logger);
 
@@ -53,7 +54,7 @@ internal sealed class QwenAgent(IOptions<AgentsOptions> agents, ILogger<QwenAgen
             .. Program(options),
             "--auth-type=openai",
             $"--model={request.Model ?? options.Model}",
-            $"--append-system-prompt={AgentRules.Text}",
+            $"--include-directories={folders.SystemPrompt}",
             $"--allowed-tools={string.Join(',', options.AllowedTools.Count > 0 ? options.AllowedTools : [.. DefaultTools])}",
             $"--approval-mode={options.PermissionMode ?? "auto-edit"}",
         ];
@@ -110,7 +111,7 @@ internal sealed class QwenAgent(IOptions<AgentsOptions> agents, ILogger<QwenAgen
     private static string Settings(string events) => JsonSerializer.Serialize(new Dictionary<string, object>
     {
         ["hooks"] = HookEvents.WithArguments(events),
-        ["context"] = new { fileName = InstructionFiles },
+        ["context"] = new { fileName = InstructionFiles, loadFromIncludeDirectories = true },
 
         // In the background a subagent would outlive the turn, whose end closes the terminal.
         ["agents"] = new { defaultBackground = false },

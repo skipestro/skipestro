@@ -77,6 +77,14 @@ public sealed class HcAgentRuntimeTests : IDisposable
     }
 
     [Fact]
+    public async Task Session_is_given_the_rules_as_a_file()
+    {
+        await RunAsync("success", new AgentRunRequest("claude", "Fix the bug", _workDir));
+
+        Assert.Equal(AgentRules.Text, await File.ReadAllTextAsync(_log + ".system-prompt", Ct));
+    }
+
+    [Fact]
     public async Task Prompt_too_long_for_a_command_line_is_read_from_a_file()
     {
         await RunAsync("success", new AgentRunRequest("claude", new string('x', 40_000), _workDir));

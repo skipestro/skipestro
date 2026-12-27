@@ -54,6 +54,10 @@ A session of Claude Code runs on its own system prompt with `AgentRules` appende
 push, no fetch: `origin/*` is as fresh as the run's start) and loads project settings only (`--setting-sources project`),
 so the repository's CLAUDE.md counts and the settings of the account the worker runs as do not.
 
+What is appended goes in a file of the turn's own folder, since a command line on Windows is limited and the task's prompt needs
+the room. Qwen Code takes such text only as an argument, so there the file is one of its context files, found in an included
+directory; not in `QWEN_HOME`, which all sessions share.
+
 Qwen Code gets a folder of the worker's own too (`QWEN_HOME`, by default `qwen/` next to the database), where a person may
 keep further settings. What the worker decides comes in a file per session, read as the machine's settings, which win over
 all others. It reads `QWEN.md`, `AGENTS.md` and `CLAUDE.md` of the repository.

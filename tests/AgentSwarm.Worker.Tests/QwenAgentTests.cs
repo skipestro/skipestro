@@ -68,6 +68,21 @@ public sealed class QwenAgentTests : IDisposable
     }
 
     [Fact]
+    public async Task System_prompt_is_a_context_file_of_the_turn_beside_a_long_prompt()
+    {
+        var folders = Folders() with { Prompt = Path.Combine(_root, "prompt") };
+
+        var command = await Agent().PrepareAsync(new AgentRunRequest("qwen", "Read it", _root), folders, Ct);
+
+        Assert.Equal(
+            [$"--include-directories={folders.SystemPrompt}", $"--include-directories={folders.Prompt}"],
+            command.Arguments.Where(a => a.StartsWith("--include-directories", StringComparison.Ordinal)));
+        var context = JsonNode.Parse(await File.ReadAllTextAsync(command.Environment["QWEN_CODE_SYSTEM_SETTINGS_PATH"], Ct))!["context"]!;
+        Assert.True((bool)context["loadFromIncludeDirectories"]!);
+        Assert.Contains(Path.GetFileName(folders.SystemPromptFile), context["fileName"]!.AsArray().Select(f => (string)f!));
+    }
+
+    [Fact]
     public void Agent_needs_its_program_a_server_and_a_model()
     {
         // The address goes to the master, what it signs in with does not.
@@ -122,5 +137,7 @@ public sealed class QwenAgentTests : IDisposable
         new(Options.Create(new AgentsOptions { ByName = { [QwenAgent.AgentName] = _options } }), NullLogger<QwenAgent>.Instance);
 
     private Task<AgentCommand> PrepareAsync(AgentRunRequest request) =>
-        Agent().PrepareAsync(request, new TurnFolders(_root, Path.Combine(_root, "events")), Ct);
+        Agent().PrepareAsync(request, Folders(), Ct);
+
+    private TurnFolders Folders() => new(_root, Path.Combine(_root, "events"), Path.Combine(_root, "system-prompt"));
 }

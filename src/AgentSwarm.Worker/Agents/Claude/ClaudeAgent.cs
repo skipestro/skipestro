@@ -55,7 +55,7 @@ internal sealed class ClaudeAgent(IOptions<AgentsOptions> agents, ILogger<Claude
             Command(options),
             "--setting-sources", "project",
             "--settings", settingsFile,
-            "--append-system-prompt", AgentRules.Text,
+            "--append-system-prompt-file", folders.SystemPromptFile,
             "--allowedTools", string.Join(',', options.AllowedTools.Count > 0 ? options.AllowedTools : [.. DefaultTools]),
         ];
         if ((options.PermissionMode ?? "acceptEdits") is { Length: > 0 } mode)
