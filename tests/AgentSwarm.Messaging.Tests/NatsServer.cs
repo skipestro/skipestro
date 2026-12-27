@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using Docker.DotNet;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
@@ -17,9 +18,16 @@ public sealed class NatsServer : IAsyncLifetime
     // Fixed once the server is up, so that clients find it again after a restart.
     private int _hostPort;
 
-    private IContainer _container;
+    private const string AccessFile = "/etc/swarm/access.conf";
 
-    public NatsServer() => _container = Build();
+    private IContainer _container = null!;
+
+    /// <summary>What the server's configuration includes about who may connect; without it everybody may.</summary>
+    public string? Access { get; init; }
+
+    /// <summary>Changes who may connect; the server reads it when it is told to.</summary>
+    public Task SetAccessAsync(string access, CancellationToken cancellationToken) =>
+        _container.CopyAsync(Encoding.UTF8.GetBytes(access), AccessFile, ct: cancellationToken);
 
     public string Url => $"nats://{_container.Hostname}:{_hostPort}";
 
@@ -29,6 +37,7 @@ public sealed class NatsServer : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
+        _container = Build();
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -62,8 +71,14 @@ public sealed class NatsServer : IAsyncLifetime
     private IContainer Build()
     {
         _hostPort = FreePort();
-        return new ContainerBuilder("nats:2.11")
-            .WithCommand("--jetstream")
+        var builder = new ContainerBuilder("nats:2.11");
+        builder = Access is null
+            ? builder.WithCommand("--jetstream")
+            : builder
+                .WithResourceMapping(Encoding.UTF8.GetBytes("listen: 0.0.0.0:4222\njetstream {}\ninclude 'access.conf'\n"), FilePath.Of("/etc/swarm/nats.conf"))
+                .WithResourceMapping(Encoding.UTF8.GetBytes(Access), FilePath.Of(AccessFile))
+                .WithCommand("--config", "/etc/swarm/nats.conf");
+        return builder
             .WithPortBinding(_hostPort, ClientPort)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Server is ready"))
             .Build();

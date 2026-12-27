@@ -19,6 +19,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="AgentSwarm.Cli.Tests" />
+    <InternalsVisibleTo Include="AgentSwarm.IntegrationTests" />
   </ItemGroup>
   <ItemGroup>
     <!-- The licenses of the packages a build ships with travel with it. -->

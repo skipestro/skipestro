@@ -57,7 +57,7 @@ public sealed class PreparationTests : IAsyncLifetime
 
         Assert.True(File.Exists(Path.Combine(New, "AgentSwarm.Worker.exe")));
         Assert.Equal(["1.0.0", "2.0.0"], Directory.GetDirectories(Path.Combine(_root, "versions")).Select(Path.GetFileName).Order());
-        Assert.Equal(["worker.db"], Directory.GetFileSystemEntries(_root).Select(Path.GetFileName).Where(n => n is not ("versions" or "hc.log") && !n!.StartsWith("worker.db-", StringComparison.Ordinal)));
+        Assert.Equal(["nats.key", "nats.key.pub", "worker.db"], Directory.GetFileSystemEntries(_root).Select(Path.GetFileName).Where(n => n is not ("versions" or "hc.log") && !n!.StartsWith("worker.db-", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
         Assert.Equal(2, asked.Requests.Count);
         Assert.All(asked.Requests, r => Assert.Equal(("w1", Protocol.Version), (r.WorkerId, r.ProtocolVersion)));
         await using var connection = await _database.OpenAsync(Ct);
@@ -126,7 +126,7 @@ public sealed class PreparationTests : IAsyncLifetime
     {
         var store = new ReleaseStore(NatsServer.JetStream(_connection));
         await store.PublishAsync(version, release.Folder, TestRelease.Files, Ct);
-        await new Preparation(_connection, store, trust, _database, _root)
+        await new Preparation(_connection, store, trust, _database, _root, Path.Combine(_root, "nats.key"))
         {
             Own = Path.Combine(_root, "versions", "1.0.0"),
             Environment = new Dictionary<string, string>

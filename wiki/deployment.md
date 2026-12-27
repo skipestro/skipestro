@@ -9,7 +9,7 @@ it serves `GET /health` and `GET /version`.
 
 The service runs as its own virtual account (`NT SERVICE\<name>`): no password to keep, and a profile of its own, which DPAPI needs for
 the forge tokens ([architecture.md](architecture.md)). Its settings file only it and administrators can read; no secret goes into its environment, which
-every user can read. NATS and the master listen on localhost only until NATS has TLS and per-worker NKeys.
+every user can read. NATS and the master listen on localhost only: neither has TLS, which SSH does for them on the way to other machines.
 
 ## Who may use the API
 
@@ -24,7 +24,24 @@ the rights on the folder it lies in are the whole of the authorization: Windows 
   the panel, which goes on asking: accepted, as only TLS would prevent it. A key that may be known is replaced by removing its file.
 - The key would be worth little if the database could be read past it, and `ProgramData` lets every user read. So the installer closes the whole of
   `ProgramData\AgentSwarm`, and a folder in it is open only to whom it is granted. The person sees the names there and the key, nothing more.
-- NATS still asks nobody who they are, so such an agent can pass itself off as the master to the workers.
+
+## Who may do what in NATS
+
+Every node has an NKey of its own, which it makes itself and whose private half never leaves its machine (`NatsKey`). The master alone decides who
+gets in (`Nats/NatsAccess`): it writes the file the server's configuration includes, from the public halves in `tunnels`, and has the server read it
+again. Without `Master:NatsAccess:File` nothing asks for keys, as in development; a worker shows its own all the same, so that keys can be handed out first
+and asked for later.
+
+- Only `agentswarm worker add` hands a worker's key to the master, over SSH, where the machine has shown its host key. A worker cannot send
+  it over NATS: anybody could.
+- The swarm's streams are in the account of those who are not said to be in another. Naming an account for them would start anew with empty streams.
+- The system account, which has the server read the file again, has a key of its own, so that no other connection can do so.
+- The master writes the file again at every start, but NATS starts first. So the file lets the master in before it ever ran
+  (`AgentSwarm.Master.exe nats-access`), and a key of the master that was removed takes the installer.
+- A worker may write only to subjects that name it, and read its own commands and the releases. A new subject or stream has to be
+  added in `NatsAccess`, or the server drops it, which the sender hears nothing of but a timeout.
+- An agent runs as its worker's user, so it can read that key and pass itself off as that worker, but as no other and not as the master.
+- Whoever takes the port while NATS is off is believed to be NATS, which only TLS would prevent.
 
 ## A worker
 
@@ -38,8 +55,7 @@ of but how to install them ([below](#equipping-a-worker)). `start.ps1` still hol
 they are given the Docker component.
 
 A worker on another machine reaches NATS and the forge through SSH ports the master's machine forwards, to the same
-ports of its own localhost: the forge addresses in the master's catalog then hold on both machines. NATS asks nobody
-who they are, so whoever uses that machine can act as the master or any worker while the tunnel is up.
+ports of its own localhost: the forge addresses in the master's catalog then hold on both machines.
 
 ## Tunnels
 
@@ -97,7 +113,7 @@ What workers can be equipped with is not part of AgentSwarm: whoever provides co
 `agentswarm-components` of NATS' object store. That is the whole contract with a provider, so none has to run while a worker is set up;
 `agentswarm components publish` is one, for a folder of components.
 
-- Neither NATS nor a worker's machine keeps an agent from writing there, and components are programs that run on every worker. So the index is signed
+- NATS may let everybody in, and components are programs that run on every worker. So the index is signed
   and names each package by its hash, and the command takes only what is signed with a key the person trusts (`~/.agentswarm/component-keys`).
   The key is not the one of releases: a provider need not be who builds AgentSwarm.
 - An old index has a valid signature too. Nothing refuses one that was put back, but the list tells when it was published.
@@ -167,7 +183,7 @@ written before it is taken, and every command can be repeated, so the master goe
   failure the worker stays off until a person tries again or the master has another version. Going back by hand means
   putting the copy back, and loses what the new version did since.
 - A failed change is not tried again by itself; a machine or NATS out of reach is no failure and is.
-- NATS asks nobody who they are, so a worker takes only what is signed with the key its own build
+- NATS may let everybody in, so a worker takes only what is signed with the key its own build
   has embedded (`release-key.pub.pem`), and nothing older than itself. A build without the key updates nothing. Keep the
   object names and the manifest readable to workers of any age.
 - `start.ps1` and `control.ps1` come with each version and replace the installed ones when it is started.

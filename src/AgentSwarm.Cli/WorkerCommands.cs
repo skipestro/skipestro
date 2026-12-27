@@ -82,6 +82,16 @@ internal sealed partial class WorkerCommands(
         await OpenTunnelAsync(id, target, destination, hostKeys, key, request.Ports, cancellationToken);
         var found = machine;
         machine = await InstallAsync(request, id, machine, cancellationToken);
+        if (machine.NatsKey is { } natsKey)
+        {
+            await master.SetNatsKeyAsync(id, natsKey, cancellationToken);
+            terminal.Write("NATS lets the worker in with its own key.");
+        }
+        else
+        {
+            terminal.Write($"The worker, {Brief(machine.WorkerVersion)}, has no key for NATS yet. Run this again once it is up to date: without one it is not let in where NATS asks for keys.");
+        }
+
         var components = request.Components ?? [];
 
         // The installer has just shown it.

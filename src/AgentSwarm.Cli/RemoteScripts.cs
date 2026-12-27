@@ -31,16 +31,19 @@ internal static class RemoteScripts
         $settings = Join-Path $root 'appsettings.json'
         $key = Join-Path $root 'ssh' 'id_ed25519.pub'
         $installed = (Test-Path $program) -and (Test-Path $settings)
+        $worker = $installed ? (Get-Content $settings -Raw | ConvertFrom-Json).Worker : $null
+        $natsKey = $worker.NatsKeyPath ? $worker.NatsKeyPath : $worker.DatabasePath ? (Join-Path (Split-Path $worker.DatabasePath) 'nats.key') : $null
         [ordered]@{
             User = [Environment]::UserName
             # Listed even where the session does not use the membership.
             Administrator = [bool]((whoami /groups) -match 'S-1-5-32-544\b')
             ComputerName = $env:COMPUTERNAME
-            WorkerId = $installed ? (Get-Content $settings -Raw | ConvertFrom-Json).Worker.Id : $null
+            WorkerId = $worker.Id
             WorkerVersion = $installed ? (Get-Item $program).VersionInfo.ProductVersion : $null
             WorkerRunning = [bool]$running
             Controlled = Test-Path (Join-Path $root 'control.ps1')
             WorkerKey = (Test-Path $key) ? (Get-Content $key -Raw).Trim() : $null
+            NatsKey = ($natsKey -and (Test-Path "$natsKey.pub")) ? (Get-Content "$natsKey.pub" -Raw).Trim() : $null
         } | ConvertTo-Json -Compress
         """;
 
@@ -88,4 +91,5 @@ internal sealed record RemoteMachine(
     string? WorkerVersion,
     bool WorkerRunning,
     string? WorkerKey,
-    bool Controlled = false);
+    bool Controlled = false,
+    string? NatsKey = null);

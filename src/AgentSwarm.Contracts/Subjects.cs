@@ -30,6 +30,9 @@ public static partial class Subjects
 
     public static string WorkerHeartbeat(string workerId) => $"swarm.worker.{Token(workerId)}.hb";
 
+    /// <summary>All events of one worker.</summary>
+    public static string AllEventsOf(string workerId) => $"swarm.evt.{Token(workerId)}.>";
+
     public static string Registration(string workerId) => $"swarm.master.register.{Token(workerId)}";
 
     public static string Check(string workerId) => $"swarm.master.check.{Token(workerId)}";

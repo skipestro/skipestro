@@ -20,6 +20,9 @@ public sealed class MasterOptions
 
     public string NatsUrl { get; set; } = "nats://localhost:4222";
 
+    /// <summary>Who NATS lets in, which the master decides where it is given the server's file for it.</summary>
+    public NatsAccessOptions NatsAccess { get; set; } = new();
+
     /// <summary>
     /// How long a worker shows online after its last heartbeat or registration; three of its heartbeats, sent
     /// every 15 s, by default.
@@ -117,6 +120,22 @@ public sealed class MasterOptions
 
     /// <summary>How the master keeps its SSH tunnels to workers' machines; which ones is in its database.</summary>
     public TunnelOptions Tunnels { get; set; } = new();
+}
+
+/// <summary>Where the master writes who may do what in NATS, and the key it hands out with it.</summary>
+public sealed class NatsAccessOptions
+{
+    /// <summary>
+    /// The file the server's configuration includes. Without one the server lets everybody in who reaches it and the master uses no key,
+    /// as in development.
+    /// </summary>
+    public string? File { get; set; }
+
+    /// <summary>
+    /// The key <c>agentswarm components</c> connects with, which the master makes; by default beside the database. The installer names a
+    /// file that the person at the machine can read too.
+    /// </summary>
+    public string? ComponentsKeyPath { get; set; }
 }
 
 /// <summary>The programs and timing of the master's SSH tunnels.</summary>

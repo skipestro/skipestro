@@ -40,6 +40,9 @@ internal interface IMaster
 
     Task SaveTunnelAsync(string name, string target, IReadOnlyList<string> hostKeys, IReadOnlyList<int> ports, CancellationToken cancellationToken);
 
+    /// <summary>Has NATS let the worker in with the key it made for itself.</summary>
+    Task SetNatsKeyAsync(string name, string publicKey, CancellationToken cancellationToken);
+
     Task RemoveTunnelAsync(string name, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<WorkerInfo>> GetWorkersAsync(CancellationToken cancellationToken);
@@ -83,6 +86,13 @@ internal sealed class MasterClient(Uri address, MasterKey key) : IMaster, ICatal
         using var body = JsonContent.Create(new { target, hostKeys, ports });
         using var response = await SendAsync(HttpMethod.Put, $"tunnels/{Uri.EscapeDataString(name)}", body, cancellationToken);
         await CheckAsync(response, cancellationToken);
+    }
+
+    public async Task SetNatsKeyAsync(string name, string publicKey, CancellationToken cancellationToken)
+    {
+        using var body = JsonContent.Create(new { publicKey });
+        using var response = await SendAsync(HttpMethod.Put, $"tunnels/{Uri.EscapeDataString(name)}/nats-key", body, cancellationToken);
+        await CheckChangeAsync(response, cancellationToken);
     }
 
     public async Task RemoveTunnelAsync(string name, CancellationToken cancellationToken)

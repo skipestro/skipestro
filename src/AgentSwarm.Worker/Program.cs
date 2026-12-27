@@ -1,9 +1,11 @@
 using System.Text.Json;
+using AgentSwarm.Messaging.Nats;
 using AgentSwarm.Messaging.Releases;
 using AgentSwarm.Messaging.Sqlite;
 using AgentSwarm.Worker;
 using AgentSwarm.Worker.Agents.Hc;
 using AgentSwarm.Worker.Updates;
+using Microsoft.Extensions.Options;
 using NATS.Client.Core;
 
 if (args is [HookEvents.Command, var folder])
@@ -19,6 +21,7 @@ return args switch
 {
     [Preparation.Command, var version, var root] => await PrepareAsync(version, root),
     [SelfCheck.Command] => await CheckAsync(),
+    ["nats-key"] => MakeNatsKey(),
     _ => await RunNodeAsync(args),
 };
 
@@ -42,7 +45,8 @@ static async Task<int> PrepareAsync(string version, string root)
             services.GetRequiredService<ReleaseStore>(),
             services.GetRequiredService<ReleaseTrust>(),
             services.GetRequiredService<SqliteDatabase>(),
-            root).RunAsync(version, limit.Token);
+            root,
+            services.GetRequiredService<IOptions<WorkerOptions>>().Value.ResolvedNatsKeyPath).RunAsync(version, limit.Token);
         Console.WriteLine(JsonSerializer.Serialize(new { state = "Prepared" }));
         return 0;
     }
@@ -51,6 +55,14 @@ static async Task<int> PrepareAsync(string version, string root)
         Console.WriteLine(JsonSerializer.Serialize(new { error = ex.Message, again = ex is NatsException or OperationCanceledException }));
         return 1;
     }
+}
+
+// Run by the installer, so that the master can let the worker in before it first starts.
+static int MakeNatsKey()
+{
+    using var host = BuildSilent();
+    NatsKey.Load(host.Services.GetRequiredService<IOptions<WorkerOptions>>().Value.ResolvedNatsKeyPath);
+    return 0;
 }
 
 static async Task<int> CheckAsync()

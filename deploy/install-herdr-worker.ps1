@@ -248,6 +248,11 @@ $values.Worker.Workspaces = @(@($values.Worker.Workspaces) + $Workspaces | Where
 
 $values | ConvertTo-Json -Depth 10 | Set-Content -Path $settings -Encoding utf8NoBOM
 
+# Its key for NATS, by which the master lets it in; one there is stays.
+$env:AGENTSWARM_CONFIG = $settings
+& (Join-Path $folder $program) nats-key
+if ($LASTEXITCODE -ne 0) { throw "The worker could not make its key for NATS (exit code $LASTEXITCODE)." }
+
 Write-Host "Installed the worker '$($values.Worker.Id)' $version; start it with: pwsh -NoProfile -File `"$start`""
 Write-Host "Its settings: $settings"
 if ($values.Worker.Repositories.Count + $values.Worker.Workspaces.Count -eq 0) {

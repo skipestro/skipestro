@@ -137,7 +137,7 @@ public sealed class ComponentCommandsTests : IDisposable
     {
         await using var nats = new NatsServer();
         await nats.InitializeAsync();
-        await using var store = new NatsComponentStore(new Uri(nats.Url));
+        await using var store = new NatsComponentStore(new Uri(nats.Url), Path.Combine(Source, "no.key"));
         var library = new ComponentLibrary(store, _keys);
         Assert.Null(await library.ReadAsync(Ct));
 

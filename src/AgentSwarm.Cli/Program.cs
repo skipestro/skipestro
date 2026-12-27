@@ -24,6 +24,12 @@ var natsOption = new Option<Uri>("--nats")
     CustomParser = CatalogCommandLine.Address,
     Recursive = true,
 };
+var natsKeyOption = new Option<string>("--nats-key-file")
+{
+    Description = "The file with the key for that server.",
+    DefaultValueFactory = _ => ApiKeyFile.InstalledNatsKeyPath,
+    Recursive = true,
+};
 var yesOption = new Option<bool>("--yes", "-y") { Description = "Answer yes to questions that need only a yes." };
 
 var target = new Argument<string>("target") { Description = "The worker's machine and user, as ssh takes it: user@host, or a Host of ~/.ssh/config." };
@@ -138,6 +144,7 @@ root.Subcommands.Add(headers);
 root.Options.Add(masterOption);
 root.Options.Add(keyOption);
 root.Options.Add(natsOption);
+root.Options.Add(natsKeyOption);
 return await root.Parse(args).InvokeAsync();
 
 Task<int> RunAsync(ParseResult parsed, Func<WorkerCommands, Task> run) => ConnectAsync(parsed, (master, setup) =>
@@ -158,7 +165,7 @@ async Task<int> RunCatalogAsync(ParseResult parsed, Func<CatalogCommands, Task> 
 async Task<int> ConnectAsync(ParseResult parsed, Func<MasterClient, WorkerSetup, Task> run)
 {
     using var master = new MasterClient(parsed.GetValue(masterOption)!, new MasterKey(parsed.GetValue(keyOption)!));
-    await using var store = new NatsComponentStore(parsed.GetValue(natsOption)!);
+    await using var store = new NatsComponentStore(parsed.GetValue(natsOption)!, parsed.GetValue(natsKeyOption)!);
     var terminal = new SystemTerminal();
     return await GuardAsync(() => run(master, new WorkerSetup(
         terminal,
@@ -170,7 +177,7 @@ async Task<int> ConnectAsync(ParseResult parsed, Func<MasterClient, WorkerSetup,
 
 async Task<int> RunComponentsAsync(ParseResult parsed, Func<ComponentCommands, Task> run)
 {
-    await using var store = new NatsComponentStore(parsed.GetValue(natsOption)!);
+    await using var store = new NatsComponentStore(parsed.GetValue(natsOption)!, parsed.GetValue(natsKeyOption)!);
     var keys = new ComponentKeys(UserFolder());
     var terminal = new SystemTerminal();
     return await GuardAsync(() => run(new ComponentCommands(

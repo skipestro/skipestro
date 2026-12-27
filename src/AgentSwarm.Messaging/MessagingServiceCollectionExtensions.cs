@@ -16,7 +16,7 @@ public static class MessagingServiceCollectionExtensions
     /// Adds the node's database (migrated on start-up), outbox, inbox, outbox relay and
     /// the NATS connection.
     /// </summary>
-    /// <param name="inbox">What the subjects of the replies to the node start with; by default what all clients use.</param>
+    /// <param name="connect">What the node's connection to NATS has besides its address and name; asked once it is first needed.</param>
     /// <param name="migrated">Called with the migrated database before anything else of the node starts.</param>
     public static IServiceCollection AddSwarmMessaging(
         this IServiceCollection services,
@@ -25,7 +25,7 @@ public static class MessagingServiceCollectionExtensions
         string natsUrl,
         IEnumerable<Migration> migrations,
         Func<SqliteDatabase, CancellationToken, Task>? migrated = null,
-        string inbox = "_INBOX")
+        Func<NatsOpts, NatsOpts>? connect = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         var allMigrations = new List<Migration> { MessagingSchema.Migration };
@@ -39,7 +39,11 @@ public static class MessagingServiceCollectionExtensions
         services.AddSingleton<Inbox>();
         services.AddSingleton<InboxProcessor>();
 
-        services.AddSingleton(_ => new NatsConnection(new NatsOpts { Url = natsUrl, Name = nodeId, InboxPrefix = inbox }));
+        services.AddSingleton(_ =>
+        {
+            var connection = new NatsOpts { Url = natsUrl, Name = nodeId };
+            return new NatsConnection(connect?.Invoke(connection) ?? connection);
+        });
         services.AddSingleton<INatsConnection>(sp => sp.GetRequiredService<NatsConnection>());
         services.AddSingleton<INatsJSContext>(sp => new NatsJSContext(sp.GetRequiredService<NatsConnection>()));
         services.AddSingleton<IMessagePublisher, NatsPublisher>();

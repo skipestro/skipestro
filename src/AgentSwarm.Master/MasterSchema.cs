@@ -449,5 +449,13 @@ internal static class MasterSchema
             -- One row from when the catalog was first kept here; until then one in the settings is taken over.
             CREATE TABLE catalog_kept (since TEXT NOT NULL);
             """),
+        new(
+            44,
+            "a worker's key for NATS",
+            """
+            -- The public half; without one NATS does not let the worker in where it asks for keys.
+            ALTER TABLE tunnels ADD COLUMN nats_key TEXT;
+            CREATE UNIQUE INDEX tunnels_nats_key ON tunnels (nats_key) WHERE nats_key IS NOT NULL;
+            """),
     ];
 }

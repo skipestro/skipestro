@@ -4,6 +4,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\AgentSwarm.Cli\AgentSwarm.Cli.csproj" />
     <ProjectReference Include="..\..\src\AgentSwarm.Master\AgentSwarm.Master.csproj" />
     <ProjectReference Include="..\..\src\AgentSwarm.Worker\AgentSwarm.Worker.csproj" />
     <ProjectReference Include="..\AgentSwarm.FakeHc\AgentSwarm.FakeHc.csproj" />

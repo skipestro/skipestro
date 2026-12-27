@@ -55,6 +55,9 @@ public sealed record TunnelRequest(string? Target, IReadOnlyList<string>? HostKe
     }
 }
 
+/// <summary>Request body of PUT /tunnels/{name}/nats-key: the public half of the key the worker made for itself.</summary>
+public sealed record NatsKeyRequest(string? PublicKey);
+
 /// <summary>A machine as ssh takes it.</summary>
 internal sealed partial record SshTarget(string User, string Host, int Port)
 {

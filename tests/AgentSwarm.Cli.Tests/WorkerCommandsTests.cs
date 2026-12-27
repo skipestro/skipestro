@@ -40,6 +40,7 @@ public sealed class WorkerCommandsTests : IDisposable
                 "let the key in",
                 Tunnel,
                 "install -Target agent@laptop -Source -WorkerId laptop-7 -Repositories app,docs",
+                "let laptop-7 into NATS with UWORKER",
                 "start laptop-7",
             ],
             _machine.Steps);
@@ -98,15 +99,26 @@ public sealed class WorkerCommandsTests : IDisposable
 
         // The key and the tunnel are given again, which changes nothing; the port given before stays.
         Assert.Equal(
-            ["let the key in", Tunnel.Replace("[]", "[5555]", StringComparison.Ordinal), "install -Target agent@laptop -Source -WorkerId laptop-7 -Repositories app", "start laptop-7"],
+            ["let the key in", Tunnel.Replace("[]", "[5555]", StringComparison.Ordinal), "install -Target agent@laptop -Source -WorkerId laptop-7 -Repositories app", "let laptop-7 into NATS with UWORKER", "start laptop-7"],
             _machine.Steps);
 
         // The worker that runs is only handed to the master.
         _machine.Steps.Clear();
         await _commands.AddAsync(new AddWorker("agent@laptop"), Ct);
-        Assert.Equal(3, _machine.Steps.Count);
+        Assert.Equal(4, _machine.Steps.Count);
         Assert.Equal("start laptop-7", _machine.Steps[^1]);
         Assert.Contains(_terminal.Lines, l => l.Contains("ssh-ed25519 AAAAworker", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Worker_from_before_it_had_a_key_for_NATS_is_told_of()
+    {
+        _machine.NatsKey = null;
+
+        await _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app"]), Ct);
+
+        Assert.DoesNotContain(_machine.Steps, s => s.Contains("NATS", StringComparison.Ordinal));
+        Assert.Contains(_terminal.Lines, l => l.Contains("has no key for NATS yet", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -150,7 +162,7 @@ public sealed class WorkerCommandsTests : IDisposable
 
         await _commands.AddAsync(new AddWorker("agent@laptop"), Ct);
 
-        Assert.Equal(["let the key in", Tunnel], _machine.Steps);
+        Assert.Equal(["let the key in", Tunnel, "let laptop-7 into NATS with UWORKER"], _machine.Steps);
         Assert.Contains(_terminal.Lines, l => l.Contains("Ctrl+C", StringComparison.Ordinal) && l.Contains("upgrade it to 1.2.0", StringComparison.Ordinal));
     }
 

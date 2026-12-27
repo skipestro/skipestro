@@ -28,6 +28,11 @@ Test helpers shared across projects (`tests/Shared/*`, `TestDatabase.cs`, `NatsS
 Hosts built in tests clear configuration sources first, because both nodes' `appsettings.json` get copied into the
 test output.
 
+## NATS that asks for keys
+
+`NatsAccessTests` has the server in a container, which does not see the file the master writes: the test copies it in and has the master
+reload the server again.
+
 ## The fake ssh
 
 `tests/AgentSwarm.FakeSsh` stands in for `ssh` and `ssh-keygen`; the host in the tunnel's target picks how a connection

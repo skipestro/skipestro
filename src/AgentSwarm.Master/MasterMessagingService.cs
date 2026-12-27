@@ -84,10 +84,16 @@ public sealed class MasterMessagingService(
                 reply = new RegisterReply(false, "Malformed request.");
             }
 
-            await message.ReplyAsync(
-                ProtocolJson.Serialize(reply),
-                serializer: NatsRawSerializer<byte[]>.Default,
-                cancellationToken: stoppingToken);
+            await AnswerAsync(message, reply, stoppingToken);
+        }
+    }
+
+    private static async Task AnswerAsync(NatsMsg<byte[]> message, RegisterReply reply, CancellationToken cancellationToken)
+    {
+        // Replying to who left no address throws, and would end the master.
+        if (!string.IsNullOrEmpty(message.ReplyTo))
+        {
+            await message.ReplyAsync(ProtocolJson.Serialize(reply), serializer: NatsRawSerializer<byte[]>.Default, cancellationToken: cancellationToken);
         }
     }
 
@@ -135,10 +141,7 @@ public sealed class MasterMessagingService(
                 logger.LogWarning(ex, "Malformed registration request.");
             }
 
-            await message.ReplyAsync(
-                ProtocolJson.Serialize(reply),
-                serializer: NatsRawSerializer<byte[]>.Default,
-                cancellationToken: stoppingToken);
+            await AnswerAsync(message, reply, stoppingToken);
         }
     }
 }

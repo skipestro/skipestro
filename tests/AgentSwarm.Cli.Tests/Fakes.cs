@@ -72,6 +72,12 @@ internal sealed class FakeMaster(FakeMachine machine) : IMaster
         return Task.CompletedTask;
     }
 
+    public Task SetNatsKeyAsync(string name, string publicKey, CancellationToken cancellationToken)
+    {
+        machine.Steps.Add($"let {name} into NATS with {publicKey}");
+        return Task.CompletedTask;
+    }
+
     public Task RemoveTunnelAsync(string name, CancellationToken cancellationToken)
     {
         machine.Steps.Add($"remove tunnel {name}");
@@ -123,6 +129,8 @@ internal sealed class FakeMachine : IPrograms
     public bool Controlled { get; set; } = true;
 
     public string Version { get; set; } = "1.2.0+abc";
+
+    public string? NatsKey { get; set; } = "UWORKER";
 
     public string? InstallerFailure { get; set; }
 
@@ -200,7 +208,8 @@ internal sealed class FakeMachine : IPrograms
                 Installed ? Version : null,
                 Running,
                 Installed ? "ssh-ed25519 AAAAworker" : null,
-                Controlled: Controlled)));
+                Controlled: Controlled,
+                NatsKey: Installed ? NatsKey : null)));
         }
 
         KeyLetIn = script.Contains("permitlisten", StringComparison.Ordinal);

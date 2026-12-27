@@ -13,6 +13,14 @@ public sealed class WorkerOptions
     public string NatsUrl { get; set; } = "nats://localhost:4222";
 
     /// <summary>
+    /// The worker's own key for NATS (<see cref="Messaging.Nats.NatsKey"/>), which it makes itself; unset, <c>nats.key</c> next to the
+    /// database. <c>agentswarm worker add</c> looks for its public half there too.
+    /// </summary>
+    public string? NatsKeyPath { get; set; }
+
+    internal string ResolvedNatsKeyPath => Path.GetFullPath(NatsKeyPath ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(DatabasePath))!, "nats.key"));
+
+    /// <summary>
     /// Folder holding the cached clones (<c>cache/</c>) and the tasks' working copies (<c>tasks/</c>).
     /// </summary>
     public string WorkspaceRoot { get; set; } = "data/workspaces";

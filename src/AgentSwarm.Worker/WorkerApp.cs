@@ -1,5 +1,6 @@
 using AgentSwarm.Contracts;
 using AgentSwarm.Messaging;
+using AgentSwarm.Messaging.Nats;
 using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Agents.Claude;
 using AgentSwarm.Worker.Agents.Hc;
@@ -38,7 +39,12 @@ public static class WorkerApp
             throw new InvalidOperationException($"Worker id '{options.Id}' may contain only letters, digits, '-' and '_'.");
         }
 
-        builder.Services.AddSwarmMessaging(options.Id, options.DatabasePath, options.NatsUrl, WorkerSchema.Migrations, inbox: Subjects.WorkerInbox(options.Id));
+        builder.Services.AddSwarmMessaging(
+            options.Id,
+            options.DatabasePath,
+            options.NatsUrl,
+            WorkerSchema.Migrations,
+            connect: nats => NatsKey.Load(options.ResolvedNatsKeyPath).SignIn(nats) with { InboxPrefix = Subjects.WorkerInbox(options.Id) });
         builder.Services.AddSingleton<GitWorkspaceManager>();
         builder.Services.AddSingleton<ComponentChecker>();
         builder.Services.AddSingleton<RepositoryHooks>();

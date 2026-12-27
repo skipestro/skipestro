@@ -12,7 +12,7 @@ namespace AgentSwarm.Worker.Updates;
 /// Gets a version ready beside the one in use, whose worker may be running a task meanwhile: fetches it, takes it only with a
 /// signature this build trusts, and has it try itself (<see cref="SelfCheck"/>) on a copy of the database.
 /// </summary>
-public sealed class Preparation(INatsConnection nats, ReleaseStore store, ReleaseTrust trust, SqliteDatabase database, string root)
+public sealed class Preparation(INatsConnection nats, ReleaseStore store, ReleaseTrust trust, SqliteDatabase database, string root, string? natsKeyPath = null)
 {
     /// <summary>The argument that runs a preparation, followed by the version and the installation's folder.</summary>
     public const string Command = "prepare";
@@ -149,6 +149,12 @@ public sealed class Preparation(INatsConnection nats, ReleaseStore store, Releas
             }
 
             start.Environment[$"{WorkerOptions.Section}__{nameof(WorkerOptions.DatabasePath)}"] = copy;
+            if (natsKeyPath is not null)
+            {
+                // It would look for the key next to the copy, and NATS lets in only this one.
+                start.Environment[$"{WorkerOptions.Section}__{nameof(WorkerOptions.NatsKeyPath)}"] = natsKeyPath;
+            }
+
             await RunCheckAsync(start, cancellationToken);
         }
         finally

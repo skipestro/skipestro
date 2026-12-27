@@ -4,6 +4,7 @@ using AgentSwarm.Master.Catalog;
 using AgentSwarm.Master.Events;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Mcp;
+using AgentSwarm.Master.Nats;
 using AgentSwarm.Master.Scheduling;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Master.Tunnels;
@@ -11,11 +12,13 @@ using AgentSwarm.Master.Updates;
 using AgentSwarm.Master.Usage;
 using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging;
+using AgentSwarm.Messaging.Nats;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Options;
+using NATS.Client.Core;
 
 namespace AgentSwarm.Master;
 
@@ -78,7 +81,10 @@ public static class MasterApp
         builder.Services.AddSingleton<IValidateOptions<MasterOptions>, MasterOptionsValidator>();
         var options = section.Get<MasterOptions>() ?? new MasterOptions();
 
-        builder.Services.AddSwarmMessaging(options.NodeId, options.DatabasePath, options.NatsUrl, MasterSchema.Migrations, NoteStartAsync);
+        builder.Services.AddSwarmMessaging(options.NodeId, options.DatabasePath, options.NatsUrl, MasterSchema.Migrations, NoteStartAsync, ConnectAsMaster(options));
+        builder.Services.AddSingleton<NatsAccess>();
+        builder.Services.AddSingleton<NatsAccessService>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<NatsAccessService>());
         builder.Services.AddSingleton<ApiKey>();
         builder.Services.AddHostedService(services => services.GetRequiredService<ApiKey>());
         builder.Services.TryAddSingleton<TokenProtector>();
@@ -200,6 +206,9 @@ public static class MasterApp
         _ => Results.NoContent(),
     };
 
+    private static Func<NatsOpts, NatsOpts> ConnectAsMaster(MasterOptions options) =>
+        nats => new NatsAccess(Options.Create(options)).Master?.SignIn(nats) ?? nats;
+
     private static void MapTunnelApi(WebApplication app)
     {
         // What a worker's machine has to let in, as a line of authorized_keys.
@@ -213,8 +222,39 @@ public static class MasterApp
                 ? Results.ValidationProblem(errors)
                 : Results.Ok(await service.SaveAsync(new Tunnel(name, request.Target!, request.HostKeys!, request.Ports ?? []), ct)));
 
-        tunnels.MapDelete("/{name}", async (string name, TunnelService service, CancellationToken ct) =>
-            await service.RemoveAsync(name, ct) ? Results.NoContent() : Results.NotFound());
+        tunnels.MapPut("/{name}/nats-key", async (string name, NatsKeyRequest request, TunnelStore store, NatsAccessService access, CancellationToken ct) =>
+        {
+            if (!NatsKey.IsPublic(request.PublicKey))
+            {
+                return Results.BadRequest(new { error = "That is not the public half of a key for NATS." });
+            }
+
+            try
+            {
+                if (!await store.SetNatsKeyAsync(name, request.PublicKey!, ct))
+                {
+                    return Results.NotFound(new { error = $"The master has no tunnel '{name}'." });
+                }
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.Conflict(new { error = ex.Message });
+            }
+
+            access.Change();
+            return Results.NoContent();
+        });
+
+        tunnels.MapDelete("/{name}", async (string name, TunnelService service, NatsAccessService access, CancellationToken ct) =>
+        {
+            if (!await service.RemoveAsync(name, ct))
+            {
+                return Results.NotFound();
+            }
+
+            access.Change();
+            return Results.NoContent();
+        });
     }
 
     private static void MapTaskApi(WebApplication app)

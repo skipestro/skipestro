@@ -11,7 +11,7 @@ namespace AgentSwarm.Messaging.Releases;
 /// </summary>
 public sealed class ReleaseStore(INatsJSContext jetStream)
 {
-    private const string Bucket = "agentswarm-releases";
+    public const string Bucket = "agentswarm-releases";
 
     /// <summary>Puts the files there, the manifest last, and takes those of other versions out.</summary>
     public async Task PublishAsync(string version, string folder, IReadOnlyList<string> files, CancellationToken cancellationToken)

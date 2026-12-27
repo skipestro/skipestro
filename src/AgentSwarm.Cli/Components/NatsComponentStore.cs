@@ -2,17 +2,18 @@ using NATS.Client.Core;
 using NATS.Client.JetStream;
 using NATS.Client.ObjectStore;
 using NATS.Client.ObjectStore.Models;
+using NATS.NKeys;
 
 namespace AgentSwarm.Cli.Components;
 
 /// <summary>The bucket <c>agentswarm-components</c> in the object store of the master's NATS.</summary>
-internal sealed class NatsComponentStore(Uri address) : IComponentStore, IAsyncDisposable
+internal sealed class NatsComponentStore(Uri address, string keyPath) : IComponentStore, IAsyncDisposable
 {
     private const string Bucket = "agentswarm-components";
 
-    private readonly NatsConnection _connection = new(new NatsOpts { Url = address.ToString(), Name = "agentswarm" });
+    private NatsConnection? _connection;
 
-    public ValueTask DisposeAsync() => _connection.DisposeAsync();
+    public ValueTask DisposeAsync() => _connection?.DisposeAsync() ?? ValueTask.CompletedTask;
 
     public Task<byte[]?> ReadAsync(string name, CancellationToken cancellationToken) =>
         AskAsync<byte[]?>(async context =>
@@ -57,11 +58,31 @@ internal sealed class NatsComponentStore(Uri address) : IComponentStore, IAsyncD
             return true;
         });
 
+    private NatsConnection Connect()
+    {
+        var options = new NatsOpts { Url = address.ToString(), Name = "agentswarm", InboxPrefix = "_INBOX.components" };
+        try
+        {
+            var seed = File.ReadAllText(keyPath).Trim();
+            using var pair = KeyPair.FromSeed(seed);
+            return new NatsConnection(options with { AuthOpts = new NatsAuthOpts { NKey = pair.GetPublicKey(), Seed = seed } });
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // A server that asks for no key, or else says so.
+            return new NatsConnection(options);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw new CliException($"You may not read the key for NATS, {keyPath}: have an administrator run deploy/install-master.ps1 -User {Environment.UserName}.");
+        }
+    }
+
     private async Task<T> AskAsync<T>(Func<NatsObjContext, Task<T>> ask)
     {
         try
         {
-            return await ask(new NatsObjContext(new NatsJSContext(_connection)));
+            return await ask(new NatsObjContext(new NatsJSContext(_connection ??= Connect())));
         }
         catch (NatsException ex)
         {

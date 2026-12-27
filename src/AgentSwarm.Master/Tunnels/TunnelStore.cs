@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgentSwarm.Master.Nats;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
 
@@ -46,6 +47,31 @@ public sealed class TunnelStore(SqliteDatabase database)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         return await connection.ExecuteAsync("UPDATE tunnels SET runs = @runs WHERE name = @name", new { name, runs = runs ? 1 : 0 }) > 0;
+    }
+
+    /// <summary>The workers whose key for NATS is known.</summary>
+    public async Task<IReadOnlyList<NatsWorker>> ListNatsWorkersAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        return (await connection.QueryAsync<NatsWorker>(
+            "SELECT name AS Id, nats_key AS PublicKey FROM tunnels WHERE nats_key IS NOT NULL ORDER BY name")).ToList();
+    }
+
+    /// <summary>Notes the key of a worker, in place of the one it had; returns false if there is no such tunnel.</summary>
+    /// <exception cref="ArgumentException">Another worker has the key: by it NATS tells them apart.</exception>
+    public async Task<bool> SetNatsKeyAsync(string name, string publicKey, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        if (await connection.QuerySingleOrDefaultAsync<string>(
+            "SELECT name FROM tunnels WHERE nats_key = @publicKey AND name <> @name", new { name, publicKey }, transaction) is { } other)
+        {
+            throw new ArgumentException($"The worker '{other}' has this key already. Remove the key file on one of the two machines and start its worker again.");
+        }
+
+        var known = await connection.ExecuteAsync("UPDATE tunnels SET nats_key = @publicKey WHERE name = @name", new { name, publicKey }, transaction) > 0;
+        await transaction.CommitAsync(cancellationToken);
+        return known;
     }
 
     /// <summary>Returns false if there is no such tunnel.</summary>

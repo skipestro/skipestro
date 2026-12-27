@@ -10,6 +10,10 @@ public static class ApiKeyFile
     public const string Scheme = "Bearer";
 
     /// <summary>Where an installed master has it. The panel in Herdr (<c>master.js</c>) and the installer name the same path.</summary>
-    public static string InstalledPath { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AgentSwarm", "Access", "api-key");
+    public static string InstalledPath { get; } = Path.Combine(Folder, "api-key");
+
+    /// <summary>Where it has the key that <c>agentswarm components</c> shows NATS.</summary>
+    public static string InstalledNatsKeyPath { get; } = Path.Combine(Folder, "nats-components.key");
+
+    private static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AgentSwarm", "Access");
 }
