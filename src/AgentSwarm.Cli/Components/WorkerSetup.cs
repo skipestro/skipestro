@@ -95,29 +95,35 @@ internal sealed class WorkerSetup(
 
         var index = await IndexAsync(cancellationToken);
         var repositories = await ChooseRepositoriesAsync(description.Repositories, cancellationToken);
+        var workspaces = await ChooseWorkspacesAsync(description.Workspaces, cancellationToken);
         var components = ChooseComponents(index, description.Components.Keys);
 
         // What stays keeps its parameters.
         descriptions.Save(id, description with
         {
             Repositories = repositories,
+            Workspaces = workspaces,
             Components = components.ToDictionary(c => c, c => description.Components.GetValueOrDefault(c) ?? new Dictionary<string, string>()),
         });
         terminal.Write($"Saved in {descriptions.PathOf(id)}; 'agentswarm worker apply {id}' brings the worker to it later if you do not go on now.");
         await ApplyAsync(id, options, cancellationToken);
     }
 
-    /// <summary>The repositories a worker is to serve, chosen from the master's catalog and those it has.</summary>
-    public async Task<IReadOnlyList<string>> ChooseRepositoriesAsync(IReadOnlyList<string> current, CancellationToken cancellationToken)
-    {
-        var catalog = await master.GetRepositoriesAsync(cancellationToken);
-        return terminal.Choose(
-            "Repositories to serve",
+    /// <summary>The repositories a worker is to take tasks on, each alone, chosen from the master's catalog and those it has.</summary>
+    public async Task<IReadOnlyList<string>> ChooseRepositoriesAsync(IReadOnlyList<string> current, CancellationToken cancellationToken) =>
+        Choose("Repositories to take tasks on, each alone", await master.GetRepositoriesAsync(cancellationToken), current);
+
+    /// <summary>The workspaces a worker is to take tasks on, chosen likewise.</summary>
+    public async Task<IReadOnlyList<string>> ChooseWorkspacesAsync(IReadOnlyList<string> current, CancellationToken cancellationToken) =>
+        Choose("Workspaces to take tasks on, with all their repositories", await master.GetWorkspacesAsync(cancellationToken), current);
+
+    private IReadOnlyList<string> Choose(string question, IReadOnlyList<string> catalog, IReadOnlyList<string> current) =>
+        terminal.Choose(
+            question,
             [
-                .. catalog.Select(r => new Choice(r, Selected: current.Contains(r))),
-                .. current.Except(catalog).Select(r => new Choice(r, "not in the master's catalog", Selected: true)),
+                .. catalog.Select(name => new Choice(name, Selected: current.Contains(name))),
+                .. current.Except(catalog).Select(name => new Choice(name, "not in the master's catalog", Selected: true)),
             ]);
-    }
 
     /// <summary>The components for a new worker, chosen from the published ones; none if none are published.</summary>
     public async Task<IReadOnlyList<string>> ChooseComponentsAsync(CancellationToken cancellationToken)
@@ -186,7 +192,7 @@ internal sealed class WorkerSetup(
         var (values, present) = WorkerPlan.SettingsOf(index.Components);
         var worker = await machine.InspectAsync(target, values, present, cancellationToken);
         CheckId(id, target, worker);
-        var description = new WorkerDescription(target, [.. worker.Repositories.Order(StringComparer.Ordinal)], new Dictionary<string, IReadOnlyDictionary<string, string>>());
+        var description = new WorkerDescription(target, [.. worker.Repositories.Order(StringComparer.Ordinal)], worker.Workspaces, new Dictionary<string, IReadOnlyDictionary<string, string>>());
         foreach (var installed in worker.Components)
         {
             description = description.With(installed.Name, Chosen(index.Find(installed.Name), name => installed.Parameters.GetValueOrDefault(name)));
@@ -275,7 +281,7 @@ internal sealed class WorkerSetup(
     {
         try
         {
-            await machine.ApplyAsync(description.Target, [.. plan.Remove.Select(c => c.Name)], install, description.Repositories, options.Purge, cancellationToken);
+            await machine.ApplyAsync(description.Target, [.. plan.Remove.Select(c => c.Name)], install, description.Repositories, description.Workspaces, options.Purge, cancellationToken);
         }
         catch (WorkerMachineException ex) when (ex.ToPrepare is { } component)
         {

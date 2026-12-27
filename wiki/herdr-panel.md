@@ -7,10 +7,10 @@ sessions open in them. A session is a person's own Claude Code in a tab, not a t
 the session creates a task through [MCP](mcp.md).
 
 - `projects.json` lies in the app's folder, not in the master's catalog: it holds folders of one machine, and a
-  project need not be known to the master. `repository` and `members` name the catalog's entries: the overview maps
+  project need not be known to the master. `workspace`, `repository` and `members` name the catalog's entries: the overview maps
   tasks to projects by them, and a session's skills read them.
-- A workspace may be a root repository with members, or a member alone. A member alone suits tasks only if its catalog
-  entry names no `Workspace`, since otherwise the master checks out the root as well ([tasks.md](tasks.md)).
+- A folder with `workspace` is that of tasks on that workspace of the master, one with `repository` alone that of tasks on the
+  repository. Without a `workspace` a task goes by its root, so of two workspaces with one root each has to name its own.
 - A workspace's space is found by its name (`<project> / <workspace>`), as `space.new` gives a mod no id. Renaming the
   space in Herdr therefore detaches it, and the next click opens a new one.
 - A tab's name comes from the terminal title, which Claude Code sets itself after the first message, so the agent is asked
@@ -65,7 +65,7 @@ a task's changes are copies of it too.
   without either nothing: a task's log is for an agent to read ([mcp.md](mcp.md)).
 - The steps with a task are where its reason is: for one that waits in the list, for others on the card, never on both.
   While a worker has not confirmed a stop the master refuses the next step, so the board tells it (`stopping`) and none is offered.
-- "Write spec" starts a session with `/orchestrate <task id>` in the workspace whose own `repository` is the task's. Its
+- "Write spec" starts a session with `/orchestrate <task id>` in the folder of what the task is on. Its
   tab carries the task's title and is found again by it, so renaming either makes the button start a second session.
 - A task in review is decided on in the tab with its changes, not in the list, so that nothing is merged unseen. The
   changes come from the person's own clone, not from the master, which has none, or the worker, which may be off: a

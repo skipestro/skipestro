@@ -240,6 +240,7 @@ try {
             workerId = $settings.Worker.Id
             running = [bool](Get-Running)
             repositories = @($settings.Worker.Repositories.Keys)
+            workspaces = @($settings.Worker.Workspaces | Where-Object { $_ })
             components = $installed
             values = $values
             present = @($Request.present | Where-Object { $_ -and (Test-Setting $_) })
@@ -282,6 +283,7 @@ try {
         $settings.Worker.Repositories.Remove($repository)
     }
 
+    $settings.Worker.Workspaces = @($Request.workspaces)
     Write-Json $settingsPath $settings
     Write-Answer @{ done = $true }
 }

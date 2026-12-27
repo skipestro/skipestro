@@ -3,7 +3,7 @@
     {
       "name": "Shop",
       "workspaces": [
-        { "name": "Everything", "folder": "D:/Repositories/Shop", "repository": "shop", "members": ["backend", "frontend"] },
+        { "name": "Everything", "folder": "D:/Repositories/Shop", "workspace": "shop", "repository": "shop", "members": ["backend", "frontend"] },
         { "name": "Frontend", "folder": "D:/Repositories/Shop/frontend", "repository": "frontend" }
       ]
     }

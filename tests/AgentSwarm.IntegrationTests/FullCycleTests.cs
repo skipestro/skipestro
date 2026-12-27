@@ -123,7 +123,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
     }
 
     [Fact]
-    public async Task Workspace_task_pushes_a_branch_in_the_root_and_in_each_member_it_gets()
+    public async Task Workspace_task_pushes_a_branch_in_the_root_and_in_each_member()
     {
         var ct = TestContext.Current.CancellationToken;
         using var api = new TempGitRepository();
@@ -150,8 +150,6 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
                 ["Master:Workspaces:product:Members:api"] = "services/api",
                 ["Master:Workspaces:product:Members:web"] = "web",
                 ["Master:Workspaces:product:Members:docs"] = "docs",
-                ["Master:Workspaces:product:DefaultMembers:0"] = "web",
-                ["Master:Workspaces:product:TestDependencies:web:0"] = "api",
             });
         });
         await master.StartAsync(ct);
@@ -161,10 +159,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
         workerSettings["Worker:NatsUrl"] = _nats.Url;
         workerSettings["Worker:DatabasePath"] = Path.Combine(_repo.Root, "worker.db");
         workerSettings["Worker:WorkspaceRoot"] = _repo.WorkspaceRoot;
-        foreach (var name in new[] { "root", "api", "web", "docs" })
-        {
-            workerSettings[$"Worker:Repositories:{name}:SshKeyPath"] = "";
-        }
+        workerSettings["Worker:Workspaces:0"] = "product";
 
         using var worker = WorkerApp.Build([], builder => Use(builder.Configuration, workerSettings));
         await worker.StartAsync(ct);
@@ -172,24 +167,22 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
         try
         {
             using var client = master.GetTestClient();
-            var response = await client.PostAsJsonAsync("/tasks", new CreateTaskRequest("root", "Add a page", "Write fake-agent.txt."), ct);
+            var response = await client.PostAsJsonAsync("/tasks", new CreateTaskRequest(null, "Add a page", "Write fake-agent.txt.", "product"), ct);
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
             var created = (await response.Content.ReadFromJsonAsync<TaskView>(ct))!;
             Assert.Equal("product", created.Workspace);
 
             var details = await WaitForStatusAsync(client, created.Id, SwarmTaskStatus.InReview, ct);
 
-            // The default member, the member its tests need and the root; the docs stay out.
-            Assert.Equal(["api", "root", "web"], details.Repositories.Select(r => r.Repository).Order());
-            Assert.Equal(["api", "root", "web"], details.Changes.Select(c => c.Repository).Order());
+            Assert.Equal(["api", "docs", "root", "web"], details.Repositories.Select(r => r.Repository).Order());
+            Assert.Equal(["api", "docs", "root", "web"], details.Changes.Select(c => c.Repository).Order());
             var branch = $"agent/{created.Id}";
-            foreach (var repository in new[] { _repo, api, web })
+            foreach (var repository in new[] { _repo, api, web, docs })
             {
                 Assert.Equal("fake-agent.txt", repository.Git("show", "--name-only", "--format=", branch));
             }
 
-            Assert.Throws<InvalidOperationException>(() => docs.Git("rev-parse", "--verify", branch));
-            Assert.Contains("Not checked out for this task", api.Git("show", $"{branch}:fake-agent.txt"), StringComparison.Ordinal);
+            Assert.Contains("- `services/api/` (api)", api.Git("show", $"{branch}:fake-agent.txt"), StringComparison.Ordinal);
         }
         finally
         {

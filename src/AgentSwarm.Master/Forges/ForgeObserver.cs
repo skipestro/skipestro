@@ -59,8 +59,8 @@ public sealed class ForgeObserver(
                 $"issue {issue.Url}",
                 () => issue.Assignee switch
                 {
-                    IssueAssignee.Master => ImportAsync(repository.Name, issue, cancellationToken),
-                    IssueAssignee.Nobody => TrackAsync(repository.Name, issue, cancellationToken),
+                    IssueAssignee.Master => ImportAsync(repository, issue, cancellationToken),
+                    IssueAssignee.Nobody => TrackAsync(repository.Name, issue, TargetOf(repository.Name, issue), cancellationToken),
                     _ => Task.CompletedTask,
                 },
                 cancellationToken);
@@ -86,8 +86,8 @@ public sealed class ForgeObserver(
     private static HashSet<long> IssuesOf(IReadOnlyList<SourceIssue> issues, IssueAssignee assignee) =>
         issues.Where(i => i.Assignee == assignee).Select(i => i.Number).ToHashSet();
 
-    private Task TrackAsync(string repository, SourceIssue issue, CancellationToken cancellationToken) =>
-        drafts.TrackIssueAsync(repository, issue, ModelOf(issue), MembersOf(repository, issue), RequirementsOf(issue), cancellationToken);
+    private Task TrackAsync(string repository, SourceIssue issue, IssueTarget target, CancellationToken cancellationToken) =>
+        drafts.TrackIssueAsync(repository, issue, target, ModelOf(issue), RequirementsOf(issue), cancellationToken);
 
     /// <summary>
     /// Drops the drafts of issues that are missing from <paramref name="free"/>, each asked for on its own as in
@@ -124,7 +124,7 @@ public sealed class ForgeObserver(
             tasks = (await connection.QueryAsync<(string, long)>(
                 """
                 SELECT id, issue_number FROM tasks
-                WHERE repository = @name AND issue_number IS NOT NULL AND status NOT IN @passedOver
+                WHERE issue_repository = @name AND issue_number IS NOT NULL AND status NOT IN @passedOver
                 """,
                 new { name = repository.Name, passedOver = (string[])[.. Ended, SwarmTaskStatus.Draft] })).ToList();
         }
@@ -290,11 +290,29 @@ public sealed class ForgeObserver(
         return merged.Length > 0 ? $"{reason} Already merged: {merged}." : reason;
     }
 
-    private async Task ImportAsync(string repository, SourceIssue issue, CancellationToken cancellationToken)
+    /// <summary>
+    /// Queues a task for an issue that is the master's. One whose labels pick no target stays a draft, and the issue is
+    /// told why, once for every reason.
+    /// </summary>
+    private async Task ImportAsync(ForgeRepository onForge, SourceIssue issue, CancellationToken cancellationToken)
     {
+        var repository = onForge.Name;
+        var chosen = TargetOf(repository, issue);
+        if (chosen.Error is not null)
+        {
+            await TrackAsync(repository, issue, chosen, cancellationToken);
+            if (await drafts.UntoldErrorAsync(repository, issue.Number, cancellationToken) is { } untold)
+            {
+                await onForge.Issues.CommentAsync(onForge.Project, issue.Number, $"AgentSwarm does not start this: {untold}", cancellationToken);
+                await drafts.ErrorToldAsync(repository, issue.Number, untold, cancellationToken);
+            }
+
+            return;
+        }
+
         if (await drafts.FindForIssueAsync(repository, issue.Number, cancellationToken) is { } draft)
         {
-            await TrackAsync(repository, issue, cancellationToken);
+            await TrackAsync(repository, issue, chosen, cancellationToken);
             var result = await drafts.QueueAsync(draft, null, cancellationToken);
             if (result.Outcome == ControlOutcome.Refused)
             {
@@ -306,7 +324,7 @@ public sealed class ForgeObserver(
 
         var now = Now();
         await using var connection = await database.OpenAsync(cancellationToken);
-        var (target, errors) = TaskTargets.Resolve(options.Value, repository, MembersOf(repository, issue));
+        var (target, errors) = TaskTargets.Resolve(options.Value, chosen.Workspace is null ? chosen.Repository : null, chosen.Workspace);
         if (target is null)
         {
             logger.LogWarning("Issue {Url} is not imported: {Errors}", issue.Url, string.Join(" ", errors));
@@ -319,15 +337,16 @@ public sealed class ForgeObserver(
         {
             created = await connection.ExecuteAsync(
                 """
-                INSERT INTO tasks (id, repository, workspace, title, description, status, model, requires, issue_number, issue_url, created_at, updated_at)
-                VALUES (@id, @repository, @workspace, @Title, @description, @queued, @model, @requires, @Number, @Url, @now, @now)
-                ON CONFLICT (repository, issue_number) WHERE issue_number IS NOT NULL DO NOTHING
+                INSERT INTO tasks (id, repository, workspace, title, description, status, model, requires, issue_repository, issue_number, issue_url, created_at, updated_at)
+                VALUES (@id, @Top, @Workspace, @Title, @description, @queued, @model, @requires, @repository, @Number, @Url, @now, @now)
+                ON CONFLICT (issue_repository, issue_number) WHERE issue_number IS NOT NULL DO NOTHING
                 """,
                 new
                 {
                     id,
                     repository,
-                    workspace = target.Workspace,
+                    target.Top,
+                    target.Workspace,
                     issue.Title,
                     description = TaskDrafts.DescriptionOf(issue.Body, issue.Url),
                     queued = SwarmTaskStatus.Queued,
@@ -386,25 +405,34 @@ public sealed class ForgeObserver(
     }
 
     /// <summary>
-    /// The members an issue asks for through its member labels. Labels naming no member of the
-    /// issue's workspace are left out, so that a stray label does not keep the issue from being taken.
+    /// What an issue's labels put its task on: the repository or the workspace they name, else the issue's own
+    /// repository. Nothing is guessed: with a label that names what is not there the task would do its work in the wrong place.
     /// </summary>
-    private List<string> MembersOf(string repository, SourceIssue issue)
+    private IssueTarget TargetOf(string repository, SourceIssue issue)
     {
-        var prefix = options.Value.MemberLabelPrefix;
-        var requested = (issue.Labels ?? [])
-            .Where(l => prefix.Length > 0 && l.StartsWith(prefix, StringComparison.Ordinal))
-            .Select(l => l[prefix.Length..])
-            .ToList();
-        var members = TaskTargets.HomeWorkspace(options.Value, repository) is { } home && options.Value.Workspaces.TryGetValue(home, out var workspace)
-            ? requested.Where(workspace.Members.ContainsKey).ToList()
-            : [];
-        if (members.Count < requested.Count)
+        var repositories = Named(options.Value.RepositoryLabelPrefix);
+        var workspaces = Named(options.Value.WorkspaceLabelPrefix);
+        switch (repositories.Count + workspaces.Count)
         {
-            logger.LogWarning("Issue {Url} names repositories outside its workspace; ignored: {Labels}", issue.Url, string.Join(", ", requested.Except(members)));
+            case 0:
+                return new IssueTarget(repository);
+            case > 1:
+                var labels = repositories.Select(r => options.Value.RepositoryLabelPrefix + r).Concat(workspaces.Select(w => options.Value.WorkspaceLabelPrefix + w));
+                return new IssueTarget(repository, Error: $"Its labels name more than one repository or workspace, of which a task has one: {string.Join(", ", labels)}.");
         }
 
-        return members;
+        var (target, errors) = TaskTargets.Resolve(options.Value, repositories.FirstOrDefault(), workspaces.FirstOrDefault());
+        var error = target is null
+            ? string.Join(' ', errors)
+            : target.Workspace is null ? null : TaskTargets.IssueError(options.Value, target.Workspace, repository);
+        return error is null ? new IssueTarget(target!.Top, target.Workspace) : new IssueTarget(repository, Error: error);
+
+        List<string> Named(string prefix) =>
+            [.. (issue.Labels ?? [])
+                .Where(l => prefix.Length > 0 && l.StartsWith(prefix, StringComparison.Ordinal))
+                .Select(l => l[prefix.Length..].Trim())
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)];
     }
 
     /// <summary>What a task that ended with all its pull requests merged records.</summary>

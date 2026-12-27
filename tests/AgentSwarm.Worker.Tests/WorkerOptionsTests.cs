@@ -24,7 +24,20 @@ public sealed class WorkerOptionsTests
         Assert.Equal("C:/keys/machine", options.SshKeyFor("app"));
         Assert.Equal("C:/keys/own", options.SshKeyFor("own"));
         Assert.Null(options.SshKeyFor("local"));
-        Assert.Throws<InvalidOperationException>(() => options.SshKeyFor("other"));
+
+        // One that comes with a workspace.
+        Assert.Equal("C:/keys/machine", options.SshKeyFor("other"));
+    }
+
+    [Fact]
+    public void Task_is_refused_on_what_the_worker_is_not_allowed_by_its_name()
+    {
+        var options = Bind("""{ "Worker": { "Repositories": { "app": {} }, "Workspaces": ["shop"] } }""");
+
+        Assert.Null(options.RefusalOf(null, ["app"]));
+        Assert.Null(options.RefusalOf("shop", ["root", "api"]));
+        Assert.Contains("'api' is not configured", options.RefusalOf(null, ["api"]), StringComparison.Ordinal);
+        Assert.Contains("'other' is not configured", options.RefusalOf("other", ["app"]), StringComparison.Ordinal);
     }
 
     [Fact]

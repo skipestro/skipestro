@@ -22,7 +22,7 @@
       current            the version in use
       start.ps1          starts it and changes its version; Ctrl+C closes it
       control.ps1        what the master may do with it over SSH
-      appsettings.json   its settings: the repositories it serves, its agents with their credentials
+      appsettings.json   its settings: the repositories and workspaces it takes tasks on, its agents with their credentials
       ssh\               its SSH key, whose public half goes to the forge account it pushes as
       data\              its database, and the agents' configuration for its sessions
       workspaces\        cached clones and the tasks' working copies
@@ -48,8 +48,11 @@ param(
     # The NATS server of the master, on the first install.
     [string]$NatsUrl = 'nats://127.0.0.1:4222',
 
-    # Repositories of the master's catalog the worker serves, added to those in the settings.
+    # Repositories of the master's catalog the worker takes tasks on, each alone, added to those in the settings.
     [string[]]$Repositories = @(),
+
+    # Workspaces of the catalog it takes tasks on, added likewise.
+    [string[]]$Workspaces = @(),
 
     # Remove the program and the settings, agents' credentials among them; the SSH key, the data and the components stay for the next install.
     [switch]$Uninstall,
@@ -63,6 +66,7 @@ $program = 'AgentSwarm.Worker.exe'
 
 # `pwsh <script> -Repositories a,b` passes the list as one string.
 $Repositories = @($Repositories -split ',' | Where-Object { $_ })
+$Workspaces = @($Workspaces -split ',' | Where-Object { $_ })
 if (-not $Uninstall -and -not (Test-Path (Join-Path $Source $program))) {
     throw "No worker build in '$Source'. Run deploy/publish.ps1 first, or point -Source at a build."
 }
@@ -93,6 +97,7 @@ if ($Target) {
             $arguments = "-Source `"`$folder\worker`" -NatsUrl $(& $quote $NatsUrl)"
             if ($WorkerId) { $arguments += " -WorkerId $(& $quote $WorkerId)" }
             if ($Repositories) { $arguments += " -Repositories $(($Repositories | ForEach-Object { & $quote $_ }) -join ',')" }
+            if ($Workspaces) { $arguments += " -Workspaces $(($Workspaces | ForEach-Object { & $quote $_ }) -join ',')" }
         }
 
         Write-Host "Copying to $Target..."
@@ -213,6 +218,7 @@ else {
             WorkspaceRoot = Join-Path $root 'workspaces'
             SshKeyPath = $sshKey
             Repositories = @{}
+            Workspaces = @()
         }
         Agents = [ordered]@{}
         Hc = [ordered]@{ Command = $hc }
@@ -238,12 +244,14 @@ foreach ($repository in $Repositories) {
     if (-not $values.Worker.Repositories.Contains($repository)) { $values.Worker.Repositories[$repository] = @{} }
 }
 
+$values.Worker.Workspaces = @(@($values.Worker.Workspaces) + $Workspaces | Where-Object { $_ } | Select-Object -Unique)
+
 $values | ConvertTo-Json -Depth 10 | Set-Content -Path $settings -Encoding utf8NoBOM
 
 Write-Host "Installed the worker '$($values.Worker.Id)' $version; start it with: pwsh -NoProfile -File `"$start`""
 Write-Host "Its settings: $settings"
-if ($values.Worker.Repositories.Count -eq 0) {
-    Write-Host 'It serves no repositories yet, so it gets no tasks: run again with -Repositories.'
+if ($values.Worker.Repositories.Count + $values.Worker.Workspaces.Count -eq 0) {
+    Write-Host 'It may work on nothing yet, so it gets no tasks: run again with -Repositories or -Workspaces.'
 }
 
 if ($values.Agents.Count -eq 0) {

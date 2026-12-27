@@ -117,7 +117,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Root_issue_of_a_workspace_ends_in_linked_pull_requests_that_close_it_once_merged()
+    public async Task Issue_put_on_a_workspace_ends_in_linked_pull_requests_that_close_it_once_merged()
     {
         var token = await _forgejo.CreateUserWithTokenAsync("bot");
         var projects = new Dictionary<string, string>();
@@ -128,8 +128,8 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             keys[name] = await _forgejo.AddDeployKeyAsync(projects[name], Path.Combine(_root, "keys", name));
         }
 
-        var api = await _forgejo.CreateLabelAsync(projects["shop"], "repo:api");
-        var issue = await _forgejo.CreateIssueAsync(projects["shop"], "Show totals", "Write fake-agent.txt.", "bot", api);
+        var whole = await _forgejo.CreateLabelAsync(projects["shop"], "workspace:shop");
+        var issue = await _forgejo.CreateIssueAsync(projects["shop"], "Show totals", "Write fake-agent.txt.", "bot", whole);
 
         var masterSettings = new Dictionary<string, string?>
         {
@@ -143,9 +143,9 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             ["Master:Forges:forgejo:Token"] = token,
             ["Master:Workspaces:shop:Root"] = "shop",
             ["Master:Workspaces:shop:Members:api"] = "services/api",
-            ["Master:Workspaces:shop:Members:web"] = "web",
         };
         var workerSettings = WorkerSettings();
+        workerSettings["Worker:Workspaces:0"] = "shop";
         foreach (var (name, project) in projects)
         {
             masterSettings[$"Master:Repositories:{name}:Url"] = _forgejo.SshUrl(project);
@@ -167,7 +167,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         {
             using var client = master.GetTestClient();
 
-            // The root and the labelled member get pull requests that link the issue and each other; web stays out.
+            // The root and the member get pull requests that link the issue and each other; web is not in the workspace.
             var task = await WaitForAsync(client, t => t.Task.Status == SwarmTaskStatus.InReview
                 && t.Changes.Count == 2 && t.Changes.All(c => c.PullRequestUrl is not null), "in review with two pull requests");
             Assert.Equal(["api", "shop"], task.Changes.Select(c => c.Repository).Order());

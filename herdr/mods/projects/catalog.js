@@ -15,8 +15,8 @@ export function parseProjects(text) {
         const space = title === name ? name : `${name} / ${title}`;
         if (seen.has(space)) throw new Error(`${space} is listed twice`);
         seen.add(space);
-        const { repository = null, members = [] } = workspace;
-        return { name: title, folder: required(workspace, "folder", space), space, repository, members };
+        const { repository = null, members = [], workspace: named = null } = workspace;
+        return { name: title, folder: required(workspace, "folder", space), space, repository, members, workspace: named };
       }),
     };
   });

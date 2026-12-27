@@ -3,7 +3,8 @@ namespace AgentSwarm.Contracts;
 /// <summary>
 /// Sent by a worker on start-up and each time its NATS connection is restored, as a core NATS request, with the
 /// version of its build and every task it holds a row for, which the master compares with its own records.
-/// The icons are those its components name, by their hash.
+/// The icons are those its components name, by their hash. It takes tasks on each of the repositories alone and on each of the
+/// workspaces, by their names in the master's catalog.
 /// </summary>
 public sealed record RegisterRequest(
     string WorkerId,
@@ -12,7 +13,8 @@ public sealed record RegisterRequest(
     IReadOnlyList<WorkerComponent> Components,
     string? Version = null,
     IReadOnlyList<HeldAssignment>? Tasks = null,
-    IReadOnlyDictionary<string, string>? Icons = null);
+    IReadOnlyDictionary<string, string>? Icons = null,
+    IReadOnlyList<string>? Workspaces = null);
 
 /// <summary>A task a worker holds, with the number of the assignment it holds it under.</summary>
 public sealed record HeldAssignment(string TaskId, int Assignment);
@@ -54,6 +56,7 @@ public sealed record CommitAuthor(string Name, string Email)
 /// an assignment from before agents had names means Claude Code.
 /// <paramref name="Assignment"/> grows each time the master assigns the task again; the worker puts it on every
 /// event of the task, and the master ignores events of an older one.
+/// <paramref name="Workspace"/> is the workspace whose repositories these are; null for a task on one repository alone.
 /// </summary>
 public sealed record AssignTask(
     string TaskId,
@@ -63,7 +66,8 @@ public sealed record AssignTask(
     string? ResumeSessionId = null,
     string? Model = null,
     int Assignment = 0,
-    string Agent = "claude");
+    string Agent = "claude",
+    string? Workspace = null);
 
 /// <summary>
 /// Master to worker: resume the finished session of a task with one more message, e.g. the

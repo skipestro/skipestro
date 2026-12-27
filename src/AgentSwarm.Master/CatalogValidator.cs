@@ -42,15 +42,6 @@ public sealed class CatalogValidator : IValidateOptions<MasterOptions>
             }
 
             errors.AddRange(RequirementErrors(where, workspace.Requires));
-            errors.AddRange(workspace.DefaultMembers
-                .Where(m => !workspace.Members.ContainsKey(m))
-                .Select(m => $"{where}: default member '{m}' is not a member."));
-            foreach (var (member, needs) in workspace.TestDependencies)
-            {
-                errors.AddRange(needs.Prepend(member)
-                    .Where(m => !workspace.Members.ContainsKey(m))
-                    .Select(m => $"{where}: test dependency '{m}' is not a member."));
-            }
         }
 
         errors.AddRange(TemplateErrors("Master:BranchTemplate", options.BranchTemplate));
@@ -60,20 +51,6 @@ public sealed class CatalogValidator : IValidateOptions<MasterOptions>
             if (!string.IsNullOrWhiteSpace(repository.BranchTemplate))
             {
                 errors.AddRange(TemplateErrors($"Repository '{repositoryName}': branch template", repository.BranchTemplate));
-            }
-
-            if (string.IsNullOrWhiteSpace(repository.Workspace))
-            {
-                continue;
-            }
-
-            if (!options.Workspaces.TryGetValue(repository.Workspace, out var home))
-            {
-                errors.Add($"Repository '{repositoryName}': workspace '{repository.Workspace}' does not exist.");
-            }
-            else if (home.Root != repositoryName && !home.Members.ContainsKey(repositoryName))
-            {
-                errors.Add($"Repository '{repositoryName}' is neither the root nor a member of its workspace '{repository.Workspace}'.");
             }
         }
 

@@ -3,7 +3,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, exec, notify, panes, readTextFile, run, setShared, shared, spaces, terminals, theme } from "herdr";
 import { parseProjects } from "./catalog.js";
-import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, reasonOf, reportTab, repositoriesOf, reviewsOf, spent, stateOf, stepsOf, tabOf, timeOf, versionLine, versionOf, waitOf, workspaceFor } from "./board.js";
+import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, isOf, noFolderFor, reasonOf, reportTab, reviewsOf, spent, stateOf, stepsOf, tabOf, targetOf, timeOf, versionLine, versionOf, waitOf, workspaceFor } from "./board.js";
 import { dropComments } from "./comments.js";
 import { cards, post, update } from "./master.js";
 import { action, ask, orange } from "./ui.js";
@@ -120,7 +120,7 @@ export class Overview {
 
   // The tab is found by its name, as tab.new gives a mod no id.
   specTab(card) {
-    const workspace = workspaceFor(this.projects, card.repository);
+    const workspace = workspaceFor(this.projects, card);
     const space = workspace && spaces().find((s) => s.named && !s.machine && s.name === workspace.space);
     return { workspace, space, tab: space?.tabs.find((tab) => tab.name === card.title) };
   }
@@ -129,7 +129,7 @@ export class Overview {
     const { workspace, space, tab } = this.specTab(card);
     if (tab) { run("tab.select", { id: tab.id }); return; }
     if (!workspace) {
-      notify({ title: "No folder for this task", body: `No workspace in projects.json has the repository "${card.repository}".`, level: "warning" });
+      notify({ title: "No folder for this task", body: `${noFolderFor(card)}.`, level: "warning" });
       return;
     }
     const start = { folder: workspace.folder, argv: ["claude"], task: `/orchestrate ${card.id}` };
@@ -213,7 +213,7 @@ export class Overview {
   }
 
   place(card) {
-    return `${card.repository}${card.workerId ? ` · ${card.workerId}` : ""}`;
+    return `${targetOf(card)}${card.workerId ? ` · ${card.workerId}` : ""}`;
   }
 
   /** The tasks that wait for a person, of all projects whatever the filter, each with the whole reason. */
@@ -224,7 +224,7 @@ export class Overview {
       const changed = review && card.changes?.length > 0;
       // The repositories a review changed are named beside their buttons.
       const steps = stepsOf(card);
-      const about = [changed ? null : card.repository, reasonOf(card)].filter(Boolean);
+      const about = [changed ? null : targetOf(card), reasonOf(card)].filter(Boolean);
       return v_flex().id(`a-${card.id}`).px(10).py(8).gap(3).when(index > 0, (el) => el.border_t_1().border_color(t.border))
         .hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.open(card, cx))
         .child(h_flex().gap(6).items_start().when(Boolean(card.agent), (el) => el.child(this.agentIcon(card, "attention")))
@@ -291,10 +291,9 @@ export class Overview {
     if (shared("agentswarm.changed") !== this.changed) this.reload(cx);
     const t = theme();
     const project = this.projects.find((p) => p.name === this.filter);
-    const repositories = project && repositoriesOf(project);
     const attention = attentionOf(this.cards);
     const reviews = reviewsOf(this.cards);
-    const shown = repositories ? this.cards.filter((card) => repositories.has(card.repository)) : this.cards;
+    const shown = project ? this.cards.filter((card) => isOf(project, card)) : this.cards;
     const line = versionLine(this.update, this.asked, this.error, this.revision, Date.now());
     const chip = (id, text, on, name) => h_flex().id(id).h(24).px(10).items_center().rounded(12).text_size(11.5)
       .bg(on ? t.selected : t.background).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover))

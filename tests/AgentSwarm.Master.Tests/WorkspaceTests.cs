@@ -32,101 +32,108 @@ public sealed class WorkspaceTests : IAsyncLifetime
     public async ValueTask DisposeAsync() => await _db.DisposeAsync();
 
     [Fact]
-    public void Task_in_the_root_without_members_gets_the_defaults_and_what_their_tests_need()
+    public void Task_on_a_workspace_gets_the_root_and_all_members()
     {
-        var (target, errors) = TaskTargets.Resolve(_options, "root");
+        var (target, errors) = TaskTargets.Resolve(_options, null, "shop");
 
         Assert.Empty(errors);
         Assert.Equal("shop", target!.Workspace);
         Assert.Equal(
-            [new TargetRepository("root", ""), new TargetRepository("backend", "backend"), new TargetRepository("frontend", "frontend")],
+            [
+                new TargetRepository("root", ""), new TargetRepository("backend", "backend"),
+                new TargetRepository("deploy", "ops/deploy"), new TargetRepository("frontend", "frontend"),
+            ],
             target.Repositories);
     }
 
-    [Fact]
-    public void Task_in_the_root_with_members_gets_only_those()
+    [Theory]
+    [InlineData("root")]
+    [InlineData("deploy")]
+    [InlineData("site")]
+    public void Task_on_a_repository_has_it_alone_whatever_workspaces_it_is_in(string repository)
     {
-        var (target, _) = TaskTargets.Resolve(_options, "root", ["deploy"]);
-
-        Assert.Equal(["root", "deploy"], target!.Repositories.Select(r => r.Repository));
-    }
-
-    [Fact]
-    public void Task_in_a_member_runs_in_its_home_workspace()
-    {
-        var (target, _) = TaskTargets.Resolve(_options, "deploy");
-
-        Assert.Equal("shop", target!.Workspace);
-        Assert.Equal([new TargetRepository("root", ""), new TargetRepository("deploy", "ops/deploy")], target.Repositories);
-    }
-
-    [Fact]
-    public void Member_without_a_home_workspace_is_worked_on_alone()
-    {
-        var (target, _) = TaskTargets.Resolve(_options, "frontend");
+        var (target, _) = TaskTargets.Resolve(_options, repository);
 
         Assert.Null(target!.Workspace);
-        Assert.Equal([new TargetRepository("frontend", "")], target.Repositories);
+        Assert.Equal([new TargetRepository(repository, "")], target.Repositories);
     }
 
     [Fact]
     public void Base_branch_can_be_set_per_repository_of_the_task()
     {
-        var (target, _) = TaskTargets.Resolve(_options, "root", ["backend"], new Dictionary<string, string> { ["backend"] = "feature/x" });
+        var (target, _) = TaskTargets.Resolve(_options, null, "shop", new Dictionary<string, string> { ["backend"] = "feature/x" });
 
         Assert.Equal("feature/x", target!.Repositories.Single(r => r.Repository == "backend").BaseBranch);
         Assert.Null(target.Repositories.Single(r => r.Repository == "root").BaseBranch);
     }
 
+    [Theory]
+    [InlineData("nope", null, "not in the catalog")]
+    [InlineData(null, "nope", "not in the catalog")]
+    [InlineData(null, " ", "Name a repository or a workspace")]
+    [InlineData("root", "shop", "not on both")]
+    public void Request_that_does_not_fit_the_catalog_is_refused(string? repository, string? workspace, string error) =>
+        Assert.Contains(error, Assert.Single(TaskTargets.Resolve(_options, repository, workspace).Errors), StringComparison.Ordinal);
+
     [Fact]
-    public void Request_that_does_not_fit_the_catalog_is_refused()
-    {
-        Assert.Contains("not in the catalog", Assert.Single(TaskTargets.Resolve(_options, "nope").Errors), StringComparison.Ordinal);
-        Assert.Contains("not a member", Assert.Single(TaskTargets.Resolve(_options, "root", ["nope"]).Errors), StringComparison.Ordinal);
-        Assert.Contains("no members", Assert.Single(TaskTargets.Resolve(_options, "site", ["backend"]).Errors), StringComparison.Ordinal);
-        Assert.Contains("not part of this task", Assert.Single(TaskTargets.Resolve(_options, "deploy", null, new Dictionary<string, string> { ["backend"] = "x" }).Errors), StringComparison.Ordinal);
-    }
+    public void Base_branch_of_a_repository_the_task_has_not_is_refused() =>
+        Assert.Contains(
+            "not part of this task",
+            Assert.Single(TaskTargets.Resolve(_options, "deploy", null, new Dictionary<string, string> { ["backend"] = "x" }).Errors),
+            StringComparison.Ordinal);
 
     [Fact]
     public void Catalog_with_dangling_workspace_references_is_refused()
     {
         var options = Catalog();
         options.Workspaces["shop"].Members["ghost"] = "../ghost";
-        options.Workspaces["shop"].DefaultMembers.Add("site");
-        options.Repositories["site"].Workspace = "shop";
 
         var result = new CatalogValidator().Validate(null, options);
 
         Assert.True(result.Failed);
         Assert.Contains(result.Failures!, f => f.Contains("member 'ghost' is not in the catalog", StringComparison.Ordinal));
         Assert.Contains(result.Failures!, f => f.Contains("relative folder inside the root", StringComparison.Ordinal));
-        Assert.Contains(result.Failures!, f => f.Contains("default member 'site'", StringComparison.Ordinal));
-        Assert.Contains(result.Failures!, f => f.Contains("neither the root nor a member", StringComparison.Ordinal));
         Assert.True(new CatalogValidator().Validate(null, Catalog()).Succeeded);
     }
 
     [Fact]
-    public async Task Workspace_task_goes_to_a_worker_serving_all_its_repositories_with_the_layout_in_the_prompt()
+    public async Task Workspace_task_goes_to_a_worker_allowed_that_workspace_with_the_layout_in_the_prompt()
     {
-        await _registry.RegisterAsync(new RegisterRequest("partial", Protocol.Version, ["root", "backend"], [WorkerComponent.Agent("claude")]), Ct);
-        await _registry.RegisterAsync(new RegisterRequest("full", Protocol.Version, ["root", "backend", "frontend", "deploy"], [WorkerComponent.Agent("claude")]), Ct);
-        var task = await _tasks.CreateAsync("root", "Add a page", "Show the orders.", Ct, TaskTargets.Resolve(_options, "root").Target);
+        await RegisterAsync("each-alone", ["root", "backend", "frontend", "deploy"], []);
+        await RegisterAsync("other", [], ["another"]);
+        var task = await CreateAsync("shop", "Add a page", "Show the orders.");
+        Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
 
+        await RegisterAsync("allowed", [], ["shop"]);
         Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
 
-        Assert.Equal("full", (await _tasks.GetAsync(task.Id, Ct))!.WorkerId);
-        var assign = await AssignedAsync();
+        Assert.Equal("allowed", (await _tasks.GetAsync(task.Id, Ct))!.WorkerId);
+        var assign = Assert.Single(await AllAssignedAsync());
         Assert.Equal(
             [
                 new TaskRepository("root", "ssh://forge/root.git", "main", Branch: $"agent/{task.Id}"),
                 new TaskRepository("backend", "ssh://forge/backend.git", "develop", $"agent/{task.Id}", "backend"),
                 new TaskRepository("frontend", "ssh://forge/frontend.git", "main", $"agent/{task.Id}", "frontend"),
+                new TaskRepository("deploy", "ssh://forge/deploy.git", "main", $"agent/{task.Id}", "ops/deploy"),
             ],
             assign.Repositories);
         Assert.StartsWith("Show the orders.\n\nThis task runs in the shop workspace.", assign.Description, StringComparison.Ordinal);
         Assert.Contains("- `frontend/` (frontend)", assign.Description, StringComparison.Ordinal);
-        Assert.Contains("do not build, run or change them: deploy.", assign.Description, StringComparison.Ordinal);
-        Assert.Equal(["backend", "frontend", "root"], (await _tasks.GetRepositoriesAsync(task.Id, Ct)).Select(r => r.Repository).Order());
+    }
+
+    [Fact]
+    public async Task Worker_allowed_a_workspace_gets_no_task_on_one_of_its_repositories_alone()
+    {
+        await RegisterAsync("w1", [], ["shop"]);
+        await _tasks.CreateAsync("backend", "Fix", "", Ct);
+
+        Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
+        var attention = new TaskAttention(_db.Database, Options.Create(_options), TimeProvider.System);
+        Assert.Contains("serves backend", Assert.Single(await attention.ListAsync(Ct)).Reason, StringComparison.Ordinal);
+
+        await RegisterAsync("w1", ["backend"], ["shop"]);
+        Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
+        Assert.Equal(["shop"], Assert.Single(await _registry.ListAsync(Ct)).Workspaces);
     }
 
     [Fact]
@@ -162,12 +169,12 @@ public sealed class WorkspaceTests : IAsyncLifetime
         _options.WorkspaceModel = "opus";
         foreach (var worker in new[] { "full-1", "full-2", "full-3" })
         {
-            await _registry.RegisterAsync(new RegisterRequest(worker, Protocol.Version, ["root", "backend", "frontend", "deploy"], [WorkerComponent.Agent("claude")]), Ct);
+            await RegisterAsync(worker, ["deploy"], ["shop"]);
         }
 
-        var workspace = await _tasks.CreateAsync("root", "Add a page", "", Ct, TaskTargets.Resolve(_options, "root").Target);
-        var named = await _tasks.CreateAsync("root", "Rename a page", "", Ct, TaskTargets.Resolve(_options, "root").Target, model: "haiku");
-        var single = await _tasks.CreateAsync("deploy", "Bump a version", "", Ct, TaskTargets.Resolve(_options, "deploy").Target);
+        var workspace = await CreateAsync("shop", "Add a page", "");
+        var named = await CreateAsync("shop", "Rename a page", "", model: "haiku");
+        var single = await _tasks.CreateAsync("deploy", "Bump a version", "", Ct);
 
         await _scheduler.AssignQueuedAsync(Ct);
 
@@ -184,11 +191,13 @@ public sealed class WorkspaceTests : IAsyncLifetime
         return bodies.Select(b => ProtocolJson.Deserialize<Envelope>(b).PayloadAs<AssignTask>()).ToList();
     }
 
-    private async Task<AssignTask> AssignedAsync()
+    private Task<RegisterReply> RegisterAsync(string id, string[] repositories, string[] workspaces) =>
+        _registry.RegisterAsync(new RegisterRequest(id, Protocol.Version, repositories, [WorkerComponent.Agent("claude")], Workspaces: workspaces), Ct);
+
+    private Task<TaskView> CreateAsync(string workspace, string title, string description, string? model = null)
     {
-        await using var connection = await _db.Database.OpenAsync(Ct);
-        var body = await connection.ExecuteScalarAsync<byte[]>("SELECT body FROM outbox ORDER BY rowid LIMIT 1");
-        return ProtocolJson.Deserialize<Envelope>(body!).PayloadAs<AssignTask>();
+        var target = TaskTargets.Resolve(_options, null, workspace).Target!;
+        return _tasks.CreateAsync(target.Top, title, description, Ct, target, model);
     }
 
     private static MasterOptions Catalog() => new()
@@ -198,7 +207,7 @@ public sealed class WorkspaceTests : IAsyncLifetime
             ["root"] = new CatalogRepository { Url = "ssh://forge/root.git" },
             ["backend"] = new CatalogRepository { Url = "ssh://forge/backend.git", BaseBranch = "develop" },
             ["frontend"] = new CatalogRepository { Url = "ssh://forge/frontend.git" },
-            ["deploy"] = new CatalogRepository { Url = "ssh://forge/deploy.git", Workspace = "shop" },
+            ["deploy"] = new CatalogRepository { Url = "ssh://forge/deploy.git" },
             ["site"] = new CatalogRepository { Url = "ssh://forge/site.git" },
         },
         Workspaces =
@@ -207,8 +216,6 @@ public sealed class WorkspaceTests : IAsyncLifetime
             {
                 Root = "root",
                 Members = { ["backend"] = "backend", ["frontend"] = "frontend", ["deploy"] = "ops/deploy" },
-                DefaultMembers = { "frontend" },
-                TestDependencies = { ["frontend"] = ["backend"] },
             },
         },
     };

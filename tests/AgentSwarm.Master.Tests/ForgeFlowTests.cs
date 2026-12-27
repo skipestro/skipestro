@@ -50,7 +50,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         {
             Workspaces =
             {
-                ["shop"] = new CatalogWorkspace { Root = "shop", Members = { ["api"] = "api", ["web"] = "web" }, DefaultMembers = { "web" } },
+                ["shop"] = new CatalogWorkspace { Root = "shop", Members = { ["api"] = "api", ["web"] = "web" } },
             },
         });
         foreach (var (name, forge) in _forges)
@@ -127,7 +127,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     [Fact]
     public async Task Queuing_the_draft_of_an_issue_takes_the_issue_and_keeps_the_spec()
     {
-        _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "Totals.", ["repo:api"], IssueAssignee.Nobody));
+        _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "Totals.", ["workspace:shop"], IssueAssignee.Nobody));
         await _sync.ImportIssuesAsync(Ct);
         var draft = Assert.Single(await _tasks.ListAsync(Ct));
 
@@ -138,7 +138,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         Assert.Equal(IssueAssignee.Master, _forges["shop"].Issues[0].Assignee);
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.Equal((SwarmTaskStatus.Queued, "shop", "The spec.\n\nIssue: https://forge/team/shop/issues/3"), (task.Status, task.Workspace, task.Description));
-        Assert.Equal(["shop", "api"], (await _tasks.GetRepositoriesAsync(task.Id, Ct)).Select(r => r.Repository));
+        Assert.Equal(["shop", "api", "web"], (await _tasks.GetRepositoriesAsync(task.Id, Ct)).Select(r => r.Repository));
     }
 
     [Fact]
@@ -527,15 +527,96 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Member_labels_of_a_root_issue_pick_the_members_and_stray_ones_are_ignored()
+    public async Task Labels_put_the_task_of_an_issue_on_another_repository_or_a_workspace()
     {
-        _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "", ["repo:api", "repo:nope", "bug"]));
+        _forges["api"].Issues.Add(new FakeIssue(1, "Own", "", ["bug"]));
+        _forges["shop"].Issues.Add(new FakeIssue(1, "Another", "", ["repo:api"]));
+        _forges["api"].Issues.Add(new FakeIssue(2, "Whole", "", ["workspace:shop"]));
 
         await _sync.ImportIssuesAsync(Ct);
+        await _sync.ImportIssuesAsync(Ct);
+
+        var tasks = (await _tasks.ListAsync(Ct)).ToDictionary(t => t.Title);
+        Assert.Equal(3, tasks.Count);
+        Assert.Equal(("api", null), (tasks["Own"].Repository, tasks["Own"].Workspace));
+        Assert.Equal(("api", null), (tasks["Another"].Repository, tasks["Another"].Workspace));
+        Assert.Equal(("shop", "shop"), (tasks["Whole"].Repository, tasks["Whole"].Workspace));
+        Assert.Equal(["shop", "api", "web"], (await _tasks.GetRepositoriesAsync(tasks["Whole"].Id, Ct)).Select(r => r.Repository));
+    }
+
+    [Fact]
+    public async Task Issue_of_a_task_on_another_repository_is_told_and_closed_where_it_is()
+    {
+        _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "", ["repo:api"]));
+        await _sync.ImportIssuesAsync(Ct);
+        var task = Assert.Single(await _tasks.ListAsync(Ct));
+        await _sync.SyncIssuesAsync(Ct);
+        await ExecuteAsync("UPDATE tasks SET status = 'InReview' WHERE id = @id", new { id = task.Id });
+        await ExecuteAsync("INSERT INTO task_changes (task_id, repository, branch, commit_sha, updated_at) VALUES (@id, 'api', 'b', 'c', '')", new { id = task.Id });
+
+        await _sync.OpenPullRequestsAsync(Ct);
+        var pull = Assert.Single(_forges["api"].Pulls);
+        pull.State = PullRequestState.Merged;
+        await _sync.CheckPullRequestsAsync(Ct);
+        await _sync.SyncIssuesAsync(Ct);
+
+        Assert.StartsWith("Part of https://forge/team/shop/issues/3", pull.Body, StringComparison.Ordinal);
+        Assert.Equal(SwarmTaskStatus.Done, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+        Assert.True(_forges["shop"].Issues[0].Closed);
+        Assert.StartsWith("Taken by AgentSwarm", _forges["shop"].Issues[0].Comments[0], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("app", "Workspace 'nope' is not in the catalog.", "workspace:nope")]
+    [InlineData("app", "Repository 'nope' is not in the catalog.", "repo:nope")]
+    [InlineData("app", "The issue's repository 'app' is not in the workspace 'shop'.", "workspace:shop")]
+    [InlineData("shop", "more than one repository or workspace, of which a task has one: repo:api, workspace:shop.", "workspace:shop", "repo:api")]
+    public async Task Issue_whose_labels_pick_no_target_stays_a_draft_and_is_told_why_once(string repository, string reason, params string[] labels)
+    {
+        var forge = _forges[repository];
+        forge.Issues.Add(new FakeIssue(3, "Show totals", "", [.. labels], IssueAssignee.Nobody));
+        await _sync.ImportIssuesAsync(Ct);
+        await _sync.SyncIssuesAsync(Ct);
+        Assert.Empty(forge.Issues[0].Comments);
+        var draft = Assert.Single(await _tasks.ListAsync(Ct));
+        Assert.EndsWith(reason, draft.Error, StringComparison.Ordinal);
+        Assert.EndsWith(reason, Assert.Single((await _drafts.QueueAsync(draft.Id, null, Ct)).Errors["issue"]), StringComparison.Ordinal);
+        Assert.Equal(IssueAssignee.Nobody, forge.Issues[0].Assignee);
+
+        forge.Issues[0].Assignee = IssueAssignee.Master;
+        await _sync.ImportIssuesAsync(Ct);
+        await _sync.SyncIssuesAsync(Ct);
+        await _sync.ImportIssuesAsync(Ct);
+
+        Assert.Equal((draft.Id, SwarmTaskStatus.Draft), Assert.Single((await _tasks.ListAsync(Ct)).Select(t => (t.Id, t.Status))));
+        Assert.EndsWith(reason, Assert.Single(forge.Issues[0].Comments), StringComparison.Ordinal);
+
+        // Once the labels are right the same draft goes on.
+        forge.Issues[0].Labels = [];
+        await _sync.ImportIssuesAsync(Ct);
+        await _sync.SyncIssuesAsync(Ct);
 
         var task = Assert.Single(await _tasks.ListAsync(Ct));
-        Assert.Equal("shop", task.Workspace);
-        Assert.Equal(["shop", "api"], (await _tasks.GetRepositoriesAsync(task.Id, Ct)).Select(r => r.Repository));
+        Assert.Equal((draft.Id, SwarmTaskStatus.Queued, repository, null), (task.Id, task.Status, task.Repository, task.Error));
+        Assert.StartsWith("Taken by AgentSwarm", forge.Issues[0].Comments[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Draft_of_an_issue_can_be_queued_on_another_target_but_not_on_a_workspace_without_its_repository()
+    {
+        _forges["api"].Issues.Add(new FakeIssue(3, "Show totals", "", ["repo:nope"], IssueAssignee.Nobody));
+        _forge.Issues.Add(new FakeIssue(4, "Elsewhere", "", [], IssueAssignee.Nobody));
+        await _sync.ImportIssuesAsync(Ct);
+        var drafts = (await _tasks.ListAsync(Ct)).ToDictionary(t => t.Title, t => t.Id);
+
+        var refused = await _drafts.QueueAsync(drafts["Elsewhere"], new QueueDraftRequest(Workspace: "shop"), Ct);
+        var queued = await _drafts.QueueAsync(drafts["Show totals"], new QueueDraftRequest(Workspace: "shop"), Ct);
+
+        Assert.Equal(["workspace"], refused.Errors.Keys);
+        Assert.Equal(ControlOutcome.Done, queued.Outcome);
+        Assert.Equal(IssueAssignee.Master, _forges["api"].Issues[0].Assignee);
+        var task = (await _tasks.GetAsync(drafts["Show totals"], Ct))!;
+        Assert.Equal((SwarmTaskStatus.Queued, "shop", "shop", null), (task.Status, task.Repository, task.Workspace, task.Error));
     }
 
     [Fact]
@@ -883,11 +964,11 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
     private async Task<TaskView> WorkspaceTaskInReviewAsync()
     {
-        _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "", ["repo:api"]));
+        _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "", ["workspace:shop"]));
         await _sync.ImportIssuesAsync(Ct);
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         await ExecuteAsync("UPDATE task_repositories SET base_branch = 'release/2' WHERE task_id = @id AND repository = 'api'", new { id = task.Id });
-        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["shop", "api", "web"], [WorkerComponent.Agent("claude")]), Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, [], [WorkerComponent.Agent("claude")], Workspaces: ["shop"]), Ct);
         await _scheduler.AssignQueuedAsync(Ct);
         await _inbox.ProcessAsync(
             new Envelope(Guid.NewGuid(), "w2", task.Id, 1, MessageTypes.TaskResult, Protocol.Version, DateTimeOffset.UtcNow, ProtocolJson.ToElement(

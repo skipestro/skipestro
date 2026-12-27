@@ -54,9 +54,10 @@ public sealed class WorkerSetupTests : IDisposable
     {
         await PublishAsync("tool", Tool, install: "@{ Tool = @{ Path = 'C:/tool' }; Old = $null } | ConvertTo-Json | Set-Content settings.json");
         Describe("""{ "tool": { "name": "one" } }""", "app", "docs");
+        _descriptions.Save(Id, _descriptions.Read(Id) with { Workspaces = ["shop"] });
 
         await _setup.PlanAsync(Id, Ct);
-        Assert.Equal(["  + tool, asks for token", "  + repository docs"], _terminal.Lines[^2..]);
+        Assert.Equal(["  + tool, asks for token", "  + repository docs", "  + workspace shop"], _terminal.Lines[^3..]);
         Assert.Empty(_machine.Steps);
 
         await ApplyAsync();
@@ -65,6 +66,7 @@ public sealed class WorkerSetupTests : IDisposable
         Assert.Equal("""{"Size":"small","Token":"s3cret","Path":"C:/tool"}""", settings["Tool"]!.ToJsonString());
         Assert.Null(settings["Old"]);
         Assert.Equal(["app", "docs"], settings["Worker"]!["Repositories"]!.AsObject().Select(r => r.Key).Order());
+        Assert.Equal("""["shop"]""", settings["Worker"]!["Workspaces"]!.ToJsonString());
         Assert.Equal(["install one small"], await File.ReadAllLinesAsync(Log, Ct));
         Assert.DoesNotContain(
             Directory.GetFiles(Path.Combine(Installed, "data", "components"), "*", SearchOption.AllDirectories), f => File.ReadAllText(f).Contains("s3cret", StringComparison.Ordinal));
@@ -81,6 +83,7 @@ public sealed class WorkerSetupTests : IDisposable
         settings = ReadSettings();
         Assert.Equal(("big", "s3cret"), ((string?)settings["Tool"]!["Size"], (string?)settings["Tool"]!["Token"]));
         Assert.Equal("app", Assert.Single(settings["Worker"]!["Repositories"]!.AsObject()).Key);
+        Assert.Empty(settings["Worker"]!["Workspaces"]!.AsArray());
 
         // A person's own setting goes with what says that the component is there.
         settings["Old"] = new JsonObject { ["Tool"] = new JsonObject { ["Extra"] = "mine" }, ["Other"] = "stays" };
@@ -226,14 +229,16 @@ public sealed class WorkerSetupTests : IDisposable
         Describe("""{ "tool": { "name": "one" }, "gone": {} }""", "app", "old");
         _terminal.Chosen["Components"] = ["other", "tool"];
         _terminal.Chosen["Repositories"] = ["app", "docs"];
+        _terminal.Chosen["Workspaces"] = ["shop"];
         _machine.Reported = [new WorkerComponent("tool", WorkerComponent.ToolKind), new WorkerComponent("other", WorkerComponent.ToolKind)];
 
         await _setup.EditAsync(Id, new ApplyOptions(Yes: true), Ct);
 
         Assert.Equal([new Choice("app", Selected: true), new Choice("docs"), new Choice("old", "not in the master's catalog", true)], _terminal.Lists[0]);
-        Assert.Equal([("other", false), ("tool", true), ("gone", true)], _terminal.Lists[1].Select(c => (c.Name, c.Selected)));
+        Assert.Equal([("other", false), ("tool", true), ("gone", true)], _terminal.Lists[2].Select(c => (c.Name, c.Selected)));
         var description = _descriptions.Read(Id);
         Assert.Equal(["app", "docs"], description.Repositories);
+        Assert.Equal(["shop"], description.Workspaces);
         Assert.Equal(["other", "tool"], description.Components.Keys);
         Assert.Equal("one", description.Components["tool"]["name"]);
         Assert.NotNull(ReadSettings()["Worker"]!["Repositories"]!["docs"]);

@@ -13,7 +13,7 @@ using Microsoft.Extensions.Options;
 namespace AgentSwarm.Master.Scheduling;
 
 /// <summary>
-/// Gives queued tasks to registered workers that serve every repository of the task, have its agent and the components it
+/// Gives queued tasks to registered workers that take tasks on just that workspace or repository, have its agent and the components it
 /// needs ready and run no other task. One that is offline gets none, since its command would
 /// wait in its queue while another worker could take the task; nor does one that is about to change its version, or that
 /// has not done so since the master began to speak another protocol.
@@ -38,7 +38,7 @@ public sealed class Scheduler(
 
         var workers = (await connection.QueryAsync<WorkerRow>(
             """
-            SELECT w.id AS Id, w.repositories AS Repositories, w.components AS Components,
+            SELECT w.id AS Id, w.repositories AS Repositories, w.workspaces AS Workspaces, w.components AS Components,
                    NOT EXISTS (SELECT 1 FROM tasks t
                                WHERE t.worker_id = w.id AND t.status IN @occupying) AS Idle
             FROM workers w
@@ -103,7 +103,7 @@ public sealed class Scheduler(
             var needed = options.Value.RequiredComponents(task.Workspace, names, TaskRequirements.FromJson(task.Requires));
             var worker = repositories.Count == 0
                 ? null
-                : workers.FirstOrDefault(w => w.Idle && w.Offer.Runs(agent) && w.Offer.Serves(names) && w.Offer.Lacks(needed).Count == 0);
+                : workers.FirstOrDefault(w => w.Idle && w.Offer.Runs(agent) && w.Offer.Serves(task.Repository, task.Workspace) && w.Offer.Lacks(needed).Count == 0);
             if (worker is null)
             {
                 continue;
@@ -126,7 +126,7 @@ public sealed class Scheduler(
                 Subjects.WorkerCommands(worker.Id),
                 MessageTypes.AssignTask,
                 task.Id,
-                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories), Model: task.Model ?? ModelFor(agent, SpansWorkspace(task, repositories)), Assignment: task.Assignment, Agent: agent));
+                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories), Model: task.Model ?? ModelFor(agent, task.Workspace is not null), Assignment: task.Assignment, Agent: agent, Workspace: task.Workspace));
             await TaskEvents.AddAsync(transaction, task.Id, TaskEvents.Assigned, worker.Id, timeProvider.GetUtcNow());
 
             worker.Idle = false;
@@ -165,16 +165,9 @@ public sealed class Scheduler(
         return authors;
     }
 
-    /// <summary>
-    /// True for a task on a workspace's root that brings members with it. A task on one member also runs in
-    /// its workspace, under the root, but changes that member alone.
-    /// </summary>
-    private static bool SpansWorkspace(QueuedRow task, List<TaskRepository> repositories) =>
-        repositories.Count > 1 && repositories[0].Name == task.Repository;
-
-    /// <summary>The model of a task that names none: the workspace model for work across a workspace, else the default. Both are names the default agent knows.</summary>
-    private string? ModelFor(string agent, bool spansWorkspace) =>
-        agent != options.Value.DefaultAgent ? null : (spansWorkspace ? Setting(options.Value.WorkspaceModel) : null) ?? Setting(options.Value.DefaultModel);
+    /// <summary>The model of a task that names none: the workspace model for one on a workspace, else the default. Both are names the default agent knows.</summary>
+    private string? ModelFor(string agent, bool onWorkspace) =>
+        agent != options.Value.DefaultAgent ? null : (onWorkspace ? Setting(options.Value.WorkspaceModel) : null) ?? Setting(options.Value.DefaultModel);
 
     private static string? Setting(string? model) => string.IsNullOrWhiteSpace(model) ? null : model.Trim();
 
@@ -182,15 +175,12 @@ public sealed class Scheduler(
     /// The task's description, followed for a workspace task by what its working copy holds, and by the
     /// message left for its next session: a review whose worker is gone, or a person's note on a retry.
     /// </summary>
-    private string Prompt(QueuedRow task, IReadOnlyList<TaskRepository> repositories)
+    private static string Prompt(QueuedRow task, IReadOnlyList<TaskRepository> repositories)
     {
         var prompt = new StringBuilder(task.Description);
         if (task.Workspace is not null)
         {
-            prompt.Append("\n\n").Append(WorkspacePrompt(
-                task.Workspace,
-                repositories,
-                TaskTargets.LeftOut(options.Value, task.Workspace, repositories.Select(r => r.Name))));
+            prompt.Append("\n\n").Append(WorkspacePrompt(task.Workspace, repositories));
         }
 
         if (task.PendingMessage is not null)
@@ -201,15 +191,15 @@ public sealed class Scheduler(
         return prompt.ToString();
     }
 
-    /// <summary>Tells the agent which repositories are in its working copy and which are not.</summary>
-    internal static string WorkspacePrompt(string workspace, IReadOnlyList<TaskRepository> repositories, IReadOnlyList<string> leftOut)
+    /// <summary>Tells the agent which repositories are in its working copy.</summary>
+    internal static string WorkspacePrompt(string workspace, IReadOnlyList<TaskRepository> repositories)
     {
         var text = new StringBuilder("This task runs in the ").Append(workspace).Append(" workspace. ");
         text.Append(CultureInfo.InvariantCulture, $"The top folder of the working copy is the {repositories[0].Name} repository");
         var members = repositories.Skip(1).ToList();
         if (members.Count == 0)
         {
-            text.Append(", with none of its members.");
+            text.Append(", with no others inside it.");
         }
         else
         {
@@ -218,11 +208,6 @@ public sealed class Scheduler(
             {
                 text.Append(CultureInfo.InvariantCulture, $"\n- `{member.Path}/` ({member.Name})");
             }
-        }
-
-        if (leftOut.Count > 0)
-        {
-            text.Append(CultureInfo.InvariantCulture, $"\n\nNot checked out for this task, so do not build, run or change them: {string.Join(", ", leftOut)}.");
         }
 
         text.Append("\n\nEach of these is a git repository of its own: commit in the one you changed, by its own conventions.");
@@ -235,11 +220,13 @@ public sealed class Scheduler(
 
         public string Repositories { get; init; } = "[]";
 
+        public string Workspaces { get; init; } = "[]";
+
         public string Components { get; init; } = "[]";
 
         public bool Idle { get; set; }
 
-        public WorkerOffer Offer => field ??= new WorkerOffer(Repositories, Components);
+        public WorkerOffer Offer => field ??= new WorkerOffer(Repositories, Workspaces, Components);
     }
 
     private sealed class QueuedRow

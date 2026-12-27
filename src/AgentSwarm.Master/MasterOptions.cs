@@ -51,10 +51,15 @@ public sealed class MasterOptions
     public Dictionary<string, ForgeOptions> Forges { get; set; } = [];
 
     /// <summary>
-    /// Prefix of the issue labels that pick a workspace task's members: <c>repo:backend</c> on an
-    /// issue asks for the member <c>backend</c>.
+    /// Prefix of the issue label that puts the task on another repository than the issue's: <c>repo:backend</c>.
     /// </summary>
-    public string MemberLabelPrefix { get; set; } = "repo:";
+    public string RepositoryLabelPrefix { get; set; } = "repo:";
+
+    /// <summary>
+    /// Prefix of the issue label that puts the task on a whole workspace, <c>workspace:shop</c>, which must have the
+    /// issue's repository in it.
+    /// </summary>
+    public string WorkspaceLabelPrefix { get; set; } = "workspace:";
 
     /// <summary>
     /// Prefix of the issue label that picks the model a task runs on: <c>model:haiku</c> on an issue
@@ -79,9 +84,8 @@ public sealed class MasterOptions
     public string? DefaultModel { get; set; }
 
     /// <summary>
-    /// The model of a task that names none and works across a workspace: an issue in its root, with members
-    /// in the working copy. Such work weighs more than a change in one repository, which is what a task on a
-    /// single member is even though it runs under the root. Without one, <see cref="DefaultModel"/>.
+    /// The model of a task on a workspace that names none, since such work weighs more than a change in one
+    /// repository. Without one, <see cref="DefaultModel"/>.
     /// </summary>
     public string? WorkspaceModel { get; set; }
 
@@ -241,19 +245,14 @@ public sealed class CatalogRepository
     /// <summary>The repository's path on its forge, e.g. <c>team/app</c>.</summary>
     public string? Project { get; set; }
 
-    /// <summary>
-    /// The workspace in <see cref="MasterOptions.Workspaces"/> this repository's own tasks run in; when
-    /// empty, the workspace whose root it is, if any. A repository with neither is worked on alone.
-    /// </summary>
-    public string? Workspace { get; set; }
-
     /// <summary>Components a worker needs for tasks with this repository, by name, such as <c>docker</c> or <c>windows</c>.</summary>
     public List<string> Requires { get; set; } = [];
 }
 
 /// <summary>
 /// A root repository with member repositories cloned into fixed folders inside it. The root carries
-/// what the members share (agent instructions, scripts, docs) and is always part of a task.
+/// what the members share (agent instructions, scripts, docs). A task on the workspace gets all of them; for another
+/// set of repositories there is another workspace, and a repository may be in several.
 /// </summary>
 public sealed class CatalogWorkspace
 {
@@ -263,12 +262,6 @@ public sealed class CatalogWorkspace
     /// <summary>Member repositories by catalog name, each to its folder inside the root, e.g. <c>backend</c>.</summary>
     public Dictionary<string, string> Members { get; set; } = [];
 
-    /// <summary>The members a task in the root gets when it names none.</summary>
-    public List<string> DefaultMembers { get; set; } = [];
-
-    /// <summary>Per member, the members its tests need; a task on it gets those too.</summary>
-    public Dictionary<string, List<string>> TestDependencies { get; set; } = [];
-
-    /// <summary>Components a worker needs for any task in this workspace, beyond those its repositories require.</summary>
+    /// <summary>Components a worker needs for a task on this workspace, beyond those its repositories require.</summary>
     public List<string> Requires { get; set; } = [];
 }

@@ -2,6 +2,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
 import { shared, theme } from "herdr";
+import { targetOf } from "./board.js";
 import { cards, report } from "./master.js";
 import { action, decide } from "./ui.js";
 
@@ -46,7 +47,7 @@ export class Report {
       .child(h_flex().flex_none().gap(12).items_start()
         .child(v_flex().flex_1().min_w(0).gap(3)
           .child(div().text_size(15).font_semibold().child(card?.title ?? "Report"))
-          .when(Boolean(card), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(`${card?.repository} · nothing was changed`))))
+          .when(Boolean(card), (el) => el.child(div().text_size(11.5).text_color(t.dim).child(`${card && targetOf(card)} · nothing was changed`))))
         .when(review, (el) => el.child(h_flex().flex_none().gap(6)
           .child(button("accept", "Accept"))
           .child(button("send-back", "Send back"))

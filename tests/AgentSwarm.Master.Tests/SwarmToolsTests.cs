@@ -62,11 +62,11 @@ public sealed class SwarmToolsTests : IAsyncLifetime
     [Fact]
     public async Task Create_task_queues_it_or_names_what_is_wrong()
     {
-        var error = await Assert.ThrowsAsync<McpException>(() => _tools.CreateTaskAsync("nope", " ", "", cancellationToken: Ct));
+        var error = await Assert.ThrowsAsync<McpException>(() => _tools.CreateTaskAsync(" ", "", "nope", cancellationToken: Ct));
         Assert.Contains("repository:", error.Message, StringComparison.Ordinal);
         Assert.Contains("title: Required.", error.Message, StringComparison.Ordinal);
 
-        var task = await _tools.CreateTaskAsync(" app ", " Fix ", "Do it.", model: "haiku", cancellationToken: Ct);
+        var task = await _tools.CreateTaskAsync(" Fix ", "Do it.", " app ", model: "haiku", cancellationToken: Ct);
 
         Assert.Equal(("app", "Fix", "Do it.", "haiku", SwarmTaskStatus.Queued), (task.Repository, task.Title, task.Description, task.Model, task.Status));
         Assert.Equal(task.Id, Assert.Single(await _store.ListAsync(Ct)).Id);
@@ -100,27 +100,27 @@ public sealed class SwarmToolsTests : IAsyncLifetime
     [Fact]
     public async Task Agent_is_named_when_a_task_is_created_or_its_draft_queued()
     {
-        Assert.Equal("qwen", (await _tools.CreateTaskAsync("app", "Fix", "", agent: " Qwen ", cancellationToken: Ct)).Agent);
-        Assert.Null((await _tools.CreateTaskAsync("app", "Fix", "", cancellationToken: Ct)).Agent);
-        var refused = await Assert.ThrowsAsync<McpException>(() => _tools.CreateTaskAsync("app", "Fix", "", agent: "a b", cancellationToken: Ct));
+        Assert.Equal("qwen", (await _tools.CreateTaskAsync("Fix", "", "app", agent: " Qwen ", cancellationToken: Ct)).Agent);
+        Assert.Null((await _tools.CreateTaskAsync("Fix", "", "app", cancellationToken: Ct)).Agent);
+        var refused = await Assert.ThrowsAsync<McpException>(() => _tools.CreateTaskAsync("Fix", "", "app", agent: "a b", cancellationToken: Ct));
         Assert.StartsWith("agent: 'a b' cannot be", refused.Message, StringComparison.Ordinal);
 
-        var kept = await _store.CreateDraftAsync("app", "Idea", "", null, null, "qwen", Ct);
+        var kept = await _store.CreateDraftAsync(TaskTarget.Alone("app"), "Idea", "", null, "qwen", Ct);
         Assert.Equal("qwen", (await _tools.QueueDraftAsync(kept.Id, "Do it.", cancellationToken: Ct)).Agent);
-        var changed = await _store.CreateDraftAsync("app", "Idea", "", null, null, "qwen", Ct);
+        var changed = await _store.CreateDraftAsync(TaskTarget.Alone("app"), "Idea", "", null, "qwen", Ct);
         Assert.Equal("claude", (await _tools.QueueDraftAsync(changed.Id, "Do it.", agent: "claude", cancellationToken: Ct)).Agent);
     }
 
     [Fact]
     public async Task Requirements_of_a_draft_stay_unless_others_are_given()
     {
-        var refused = await Assert.ThrowsAsync<McpException>(() => _tools.CreateTaskAsync("app", "Fix", "Do it.", requires: ["my tool"], cancellationToken: Ct));
+        var refused = await Assert.ThrowsAsync<McpException>(() => _tools.CreateTaskAsync("Fix", "Do it.", "app", requires: ["my tool"], cancellationToken: Ct));
         Assert.Contains("requires: 'my tool' cannot be the name of a component", refused.Message, StringComparison.Ordinal);
-        Assert.Equal(["docker"], (await _tools.CreateTaskAsync("app", "Fix", "Do it.", requires: ["docker"], cancellationToken: Ct)).Requires);
+        Assert.Equal(["docker"], (await _tools.CreateTaskAsync("Fix", "Do it.", "app", requires: ["docker"], cancellationToken: Ct)).Requires);
 
         foreach (var (given, kept) in new (string[]?, string[])[] { (null, ["gpu"]), ([], []), (["docker"], ["docker"]) })
         {
-            var draft = await _store.CreateDraftAsync("app", "Idea", "", null, null, null, Ct, ["gpu"]);
+            var draft = await _store.CreateDraftAsync(TaskTarget.Alone("app"), "Idea", "", null, null, Ct, ["gpu"]);
             Assert.Equal(kept, (await _tools.QueueDraftAsync(draft.Id, "Do it.", requires: given, cancellationToken: Ct)).Requires);
         }
     }
@@ -128,7 +128,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
     [Fact]
     public async Task Draft_without_an_issue_can_be_deleted()
     {
-        var draft = await _store.CreateDraftAsync("app", "Idea", "", null, null, null, Ct);
+        var draft = await _store.CreateDraftAsync(TaskTarget.Alone("app"), "Idea", "", null, null, Ct);
 
         Assert.Null(await _tools.ControlTaskAsync(draft.Id, "delete", cancellationToken: Ct));
 
@@ -138,7 +138,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
     [Fact]
     public async Task Decisions_on_a_task_not_in_review_are_refused()
     {
-        var task = await _tools.CreateTaskAsync("app", "Queued", "", cancellationToken: Ct);
+        var task = await _tools.CreateTaskAsync("Queued", "", "app", cancellationToken: Ct);
 
         foreach (var decide in new Func<string, Task>[]
         {
@@ -157,8 +157,8 @@ public sealed class SwarmToolsTests : IAsyncLifetime
     [Fact]
     public async Task List_tasks_filters_by_the_task_lists_groups()
     {
-        var queued = await _tools.CreateTaskAsync("app", "Queued", "", cancellationToken: Ct);
-        var cancelled = await _tools.CreateTaskAsync("app", "Cancelled", "", cancellationToken: Ct);
+        var queued = await _tools.CreateTaskAsync("Queued", "", "app", cancellationToken: Ct);
+        var cancelled = await _tools.CreateTaskAsync("Cancelled", "", "app", cancellationToken: Ct);
         await _tools.ControlTaskAsync(cancelled.Id, "stop", cancellationToken: Ct);
         await _tools.ControlTaskAsync(cancelled.Id, "cancel", cancellationToken: Ct);
 
@@ -193,7 +193,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
     [Fact]
     public async Task Control_task_does_what_a_person_decided_and_says_why_it_cannot()
     {
-        var task = await _tools.CreateTaskAsync("app", "Fix", "", cancellationToken: Ct);
+        var task = await _tools.CreateTaskAsync("Fix", "", "app", cancellationToken: Ct);
 
         Assert.Equal("Only a failed or cancelled task can be started again.", (await Assert.ThrowsAsync<McpException>(() => _tools.ControlTaskAsync(task.Id, "retry", cancellationToken: Ct))).Message);
         Assert.Equal("The task is not in a state to cancel.", (await Assert.ThrowsAsync<McpException>(() => _tools.ControlTaskAsync(task.Id, "cancel", cancellationToken: Ct))).Message);
@@ -239,7 +239,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
     [Fact]
     public async Task Wait_times_out_while_the_task_stays_as_it_is()
     {
-        var task = await _tools.CreateTaskAsync("app", "Fix", "", cancellationToken: Ct);
+        var task = await _tools.CreateTaskAsync("Fix", "", "app", cancellationToken: Ct);
 
         var now = await _tools.WaitForTaskAsync(task.Id, timeoutSeconds: 0, cancellationToken: Ct);
         var later = await _tools.WaitForTaskAsync(task.Id, ["Running"], timeoutSeconds: 1, cancellationToken: Ct);
@@ -253,7 +253,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
     [Fact]
     public async Task Wait_returns_once_the_task_reaches_a_state_waited_for()
     {
-        var task = await _tools.CreateTaskAsync("app", "Fix", "", cancellationToken: Ct);
+        var task = await _tools.CreateTaskAsync("Fix", "", "app", cancellationToken: Ct);
 
         var waiting = _tools.WaitForTaskAsync(task.Id, ["Stopped", "Cancelled"], timeoutSeconds: 60, cancellationToken: Ct);
         await Task.Delay(200, Ct);
@@ -268,7 +268,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
     [Fact]
     public async Task Wait_refuses_unknown_states_and_timeouts_out_of_range()
     {
-        var task = await _tools.CreateTaskAsync("app", "Fix", "", cancellationToken: Ct);
+        var task = await _tools.CreateTaskAsync("Fix", "", "app", cancellationToken: Ct);
 
         var state = await Assert.ThrowsAsync<McpException>(() => _tools.WaitForTaskAsync(task.Id, ["Merged"], cancellationToken: Ct));
         await Assert.ThrowsAsync<McpException>(() => _tools.WaitForTaskAsync(task.Id, timeoutSeconds: 601, cancellationToken: Ct));
@@ -300,7 +300,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
     private async Task<TaskView> RunningTaskAsync()
     {
         await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
-        var task = await _tools.CreateTaskAsync("app", "Fix", "", cancellationToken: Ct);
+        var task = await _tools.CreateTaskAsync("Fix", "", "app", cancellationToken: Ct);
         await _scheduler.AssignQueuedAsync(Ct);
         await ApplyAsync(task.Id, 1, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.Started));
         await ApplyAsync(task.Id, 2, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.SessionStarted, SessionId: "s-1"));

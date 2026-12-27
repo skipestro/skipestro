@@ -192,14 +192,12 @@ public sealed class SwarmTools(
     }
 
     [McpServerTool(Name = "create_task")]
-    [Description("Queues a task for an agent. A repository of a workspace runs in that workspace with the members named here " +
-        "or its default members.")]
+    [Description("Queues a task for an agent, on one repository alone or on a workspace with all its repositories: name one of the two.")]
     public async Task<TaskView> CreateTaskAsync(
-        [Description("The catalog repository to work on.")] string repository,
         [Description("A short title.")] string title,
         [Description("What the agent is to do.")] string description,
-        [Description("For a workspace task: the member repositories to check out; omit for the workspace's defaults.")]
-        IReadOnlyList<string>? members = null,
+        [Description("The catalog repository to work on alone.")] string? repository = null,
+        [Description("The catalog workspace to work on, whose repositories are all checked out.")] string? workspace = null,
         [Description("Per repository, a base branch other than the catalog's.")]
         IReadOnlyDictionary<string, string>? baseBranches = null,
         [Description("The model to run on; omit for the master's default.")] string? model = null,
@@ -210,7 +208,7 @@ public sealed class SwarmTools(
         IReadOnlyList<string>? requires = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await creation.CreateAsync(new CreateTaskRequest(repository, title, description, members, baseBranches, model, branches, Agent: agent, Requires: requires), cancellationToken);
+        var result = await creation.CreateAsync(new CreateTaskRequest(repository, title, description, workspace, baseBranches, model, branches, Agent: agent, Requires: requires), cancellationToken);
         return result.Task ?? throw new McpException(Joined(result.Errors));
     }
 
@@ -224,8 +222,8 @@ public sealed class SwarmTools(
         [Description("The draft's task id.")] string id,
         [Description("What the agent is to do, in place of the draft's text.")] string description,
         [Description("A better title; omit to keep the draft's.")] string? title = null,
-        [Description("For a workspace task: the member repositories to check out; omit for those the draft names or the workspace's defaults.")]
-        IReadOnlyList<string>? members = null,
+        [Description("The catalog repository to work on alone, in place of what the draft is on.")] string? repository = null,
+        [Description("The catalog workspace to work on, in place of what the draft is on.")] string? workspace = null,
         [Description("Per repository, a base branch other than the catalog's.")]
         IReadOnlyDictionary<string, string>? baseBranches = null,
         [Description("The model to run on; omit for the draft's or the master's default.")] string? model = null,
@@ -236,7 +234,7 @@ public sealed class SwarmTools(
         IReadOnlyList<string>? requires = null,
         CancellationToken cancellationToken = default)
     {
-        var result = await drafts.QueueAsync(id, new QueueDraftRequest(title, description, members, baseBranches, model, branches, Agent: agent, Requires: requires), cancellationToken);
+        var result = await drafts.QueueAsync(id, new QueueDraftRequest(title, description, repository, workspace, baseBranches, model, branches, Agent: agent, Requires: requires), cancellationToken);
         if (result.Outcome == ControlOutcome.Refused)
         {
             throw new McpException(Joined(result.Errors));

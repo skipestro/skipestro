@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar, Textarea, TextareaState, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
 import { appHome, exec, readTextFile, settings, shared, theme } from "herdr";
 import { parseProjects } from "./catalog.js";
-import { folderOf } from "./board.js";
+import { folderOf, noFolderFor } from "./board.js";
 import { anchorOf, arrange, dropComments, isLine, linesOf, placeOf, reach, readComments, saveComment, wrap } from "./comments.js";
 import { loadChange, loadFile } from "./diff.js";
 import { cards } from "./master.js";
@@ -79,8 +79,8 @@ export class Review {
   }
 
   async load(card, change) {
-    const folder = folderOf(parseProjects(await readTextFile(`${appHome()}/projects.json`) ?? "{}"), card.repository, change.path);
-    if (!folder) throw new Error(`No workspace in projects.json has the repository "${card.repository}", so there is no clone to read the changes from.`);
+    const folder = folderOf(parseProjects(await readTextFile(`${appHome()}/projects.json`) ?? "{}"), card, change.path);
+    if (!folder) throw new Error(`${noFolderFor(card)}, so there is no clone to read the changes from.`);
     this.git = async (args) => {
       try { return await exec("git", args, { cwd: folder, timeout: 120000 }); } catch (e) { throw new Error(`git does not run in ${folder}: ${e?.message ?? e}`); }
     };

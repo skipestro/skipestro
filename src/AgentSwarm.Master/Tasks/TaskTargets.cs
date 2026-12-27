@@ -12,100 +12,59 @@ public sealed record TargetRepository(string Repository, string Path, string? Ba
 /// </summary>
 public sealed record NamedRepository(TargetRepository Repository, string Branch, string? NotFromTemplate = null);
 
-/// <summary>What a task works on: its workspace, if any, and the repositories of its working copy, root first.</summary>
+/// <summary>
+/// What a task works on, a repository alone or a whole workspace, and the repositories of its working copy: the one
+/// repository, or the workspace's root and after it all its members.
+/// </summary>
 public sealed record TaskTarget(string? Workspace, IReadOnlyList<TargetRepository> Repositories)
 {
     /// <summary>A repository worked on alone.</summary>
     public static TaskTarget Alone(string repository) => new(null, [new TargetRepository(repository, "")]);
+
+    /// <summary>The repository at the top of the working copy.</summary>
+    public string Top => Repositories[0].Repository;
 }
 
 /// <summary>Works out a task's working copy from the catalog.</summary>
 public static class TaskTargets
 {
     /// <summary>
-    /// The workspace a repository's own tasks run in: the one its catalog entry names, else the one
-    /// whose root it is; null for a repository worked on alone.
-    /// </summary>
-    public static string? HomeWorkspace(MasterOptions options, string repository)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        if (options.Repositories.TryGetValue(repository, out var entry) && !string.IsNullOrWhiteSpace(entry.Workspace))
-        {
-            return entry.Workspace;
-        }
-
-        return options.Workspaces
-            .Where(w => w.Value.Root == repository)
-            .Select(w => w.Key)
-            .Order(StringComparer.Ordinal)
-            .FirstOrDefault();
-    }
-
-    /// <summary>
-    /// The working copy of a task on <paramref name="repository"/>, run in its home workspace: the root,
-    /// the requested members (for a task in the root that requests none, the workspace's default
-    /// members; for a task in a member, that member too) and every member their tests need.
+    /// The working copy of a task on a repository or on a workspace, of which exactly one is to be named.
     /// Returns the errors instead when the request does not fit the catalog or a given branch name is no good.
     /// </summary>
     public static (TaskTarget? Target, IReadOnlyList<string> Errors) Resolve(
         MasterOptions options,
-        string repository,
-        IEnumerable<string>? members = null,
+        string? repository,
+        string? workspace = null,
         IReadOnlyDictionary<string, string>? baseBranches = null,
         IReadOnlyDictionary<string, string>? branches = null)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var errors = new List<string>();
-        if (!options.Repositories.ContainsKey(repository))
+        repository = Given(repository);
+        workspace = Given(workspace);
+        if ((repository is null) == (workspace is null))
+        {
+            return (null, [repository is null ? "Name a repository or a workspace." : "A task is on a repository or on a workspace, not on both."]);
+        }
+
+        if (repository is not null && !options.Repositories.ContainsKey(repository))
         {
             return (null, [$"Repository '{repository}' is not in the catalog."]);
         }
 
-        var requested = (members ?? []).Select(m => m.Trim()).Where(m => m.Length > 0).Distinct(StringComparer.Ordinal).ToList();
-        var home = HomeWorkspace(options, repository);
-        List<TargetRepository> repositories;
-        if (home is null || !options.Workspaces.TryGetValue(home, out var workspace))
+        CatalogWorkspace? entry = null;
+        if (workspace is not null && !options.Workspaces.TryGetValue(workspace, out entry))
         {
-            if (requested.Count > 0)
-            {
-                errors.Add($"Repository '{repository}' is in no workspace, so a task on it has no members.");
-            }
-
-            home = null;
-            repositories = [new TargetRepository(repository, "")];
-        }
-        else
-        {
-            errors.AddRange(requested.Where(m => !workspace.Members.ContainsKey(m)).Select(m => $"'{m}' is not a member of workspace '{home}'."));
-            var chosen = new HashSet<string>(requested.Where(workspace.Members.ContainsKey), StringComparer.Ordinal);
-            if (repository != workspace.Root)
-            {
-                chosen.Add(repository);
-            }
-            else if (chosen.Count == 0)
-            {
-                chosen.UnionWith(workspace.DefaultMembers);
-            }
-
-            var pending = new Queue<string>(chosen);
-            while (pending.TryDequeue(out var member))
-            {
-                foreach (var needed in workspace.TestDependencies.GetValueOrDefault(member) ?? [])
-                {
-                    if (chosen.Add(needed))
-                    {
-                        pending.Enqueue(needed);
-                    }
-                }
-            }
-
-            repositories = [new TargetRepository(workspace.Root, "")];
-            repositories.AddRange(chosen
-                .Where(workspace.Members.ContainsKey)
-                .Order(StringComparer.Ordinal)
-                .Select(m => new TargetRepository(m, workspace.Members[m])));
+            return (null, [$"Workspace '{workspace}' is not in the catalog."]);
         }
 
+        var errors = new List<string>();
+        List<TargetRepository> repositories = entry is null
+            ? [new TargetRepository(repository!, "")]
+            : [
+                new TargetRepository(entry.Root, ""),
+                .. entry.Members.OrderBy(m => m.Key, StringComparer.Ordinal).Select(m => new TargetRepository(m.Key, m.Value)),
+            ];
         foreach (var (name, branch) in baseBranches ?? new Dictionary<string, string>())
         {
             var index = repositories.FindIndex(r => r.Repository == name);
@@ -140,19 +99,20 @@ public static class TaskTargets
             }
         }
 
-        return errors.Count > 0 ? (null, errors) : (new TaskTarget(home, repositories), []);
+        return errors.Count > 0 ? (null, errors) : (new TaskTarget(workspace, repositories), []);
     }
 
-    /// <summary>The members of the task's workspace that its working copy leaves out.</summary>
-    public static IReadOnlyList<string> LeftOut(MasterOptions options, string workspace, IEnumerable<string> present)
+    /// <summary>
+    /// Why a task on the workspace cannot come from an issue of the repository, or null if it can: an issue concerns
+    /// its own repository, so a workspace without it is not the one that was meant.
+    /// </summary>
+    public static string? IssueError(MasterOptions options, string workspace, string repository)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (!options.Workspaces.TryGetValue(workspace, out var entry))
-        {
-            return [];
-        }
-
-        var have = present.ToHashSet(StringComparer.Ordinal);
-        return entry.Members.Keys.Where(m => !have.Contains(m)).Order(StringComparer.Ordinal).ToList();
+        return options.Workspaces.GetValueOrDefault(workspace) is { } entry && entry.Root != repository && !entry.Members.ContainsKey(repository)
+            ? $"The issue's repository '{repository}' is not in the workspace '{workspace}'."
+            : null;
     }
+
+    private static string? Given(string? name) => string.IsNullOrWhiteSpace(name) ? null : name.Trim();
 }

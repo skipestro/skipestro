@@ -10,9 +10,11 @@ internal sealed record WorkerPlan(
     IReadOnlyList<PlannedComponent> Install,
     IReadOnlyList<InstalledComponent> Remove,
     IReadOnlyList<string> AddRepositories,
-    IReadOnlyList<string> RemoveRepositories)
+    IReadOnlyList<string> RemoveRepositories,
+    IReadOnlyList<string> AddWorkspaces,
+    IReadOnlyList<string> RemoveWorkspaces)
 {
-    public bool IsEmpty => Install.Count + Remove.Count + AddRepositories.Count + RemoveRepositories.Count == 0;
+    public bool IsEmpty => Install.Count + Remove.Count + AddRepositories.Count + RemoveRepositories.Count + AddWorkspaces.Count + RemoveWorkspaces.Count == 0;
 
     /// <summary>The settings a machine has to be asked for, by value and by presence, to plan for these components or to describe it.</summary>
     public static (IReadOnlyList<string> Values, IReadOnlyList<string> Present) SettingsOf(IEnumerable<PublishedComponent> components)
@@ -79,7 +81,9 @@ internal sealed record WorkerPlan(
             install,
             [.. worker.Components.Where(c => !description.Components.ContainsKey(c.Name))],
             [.. description.Repositories.Except(worker.Repositories, StringComparer.OrdinalIgnoreCase)],
-            [.. worker.Repositories.Except(description.Repositories, StringComparer.OrdinalIgnoreCase)]);
+            [.. worker.Repositories.Except(description.Repositories, StringComparer.OrdinalIgnoreCase)],
+            [.. description.Workspaces.Except(worker.Workspaces, StringComparer.Ordinal)],
+            [.. worker.Workspaces.Except(description.Workspaces, StringComparer.Ordinal)]);
     }
 
     public IEnumerable<string> Lines()
@@ -102,6 +106,16 @@ internal sealed record WorkerPlan(
         foreach (var repository in RemoveRepositories)
         {
             yield return $"  - repository {repository}";
+        }
+
+        foreach (var workspace in AddWorkspaces)
+        {
+            yield return $"  + workspace {workspace}";
+        }
+
+        foreach (var workspace in RemoveWorkspaces)
+        {
+            yield return $"  - workspace {workspace}";
         }
     }
 

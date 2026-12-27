@@ -75,22 +75,32 @@ export function tabOf(task, panes, terminals) {
   return panes.find((pane) => addresses.has(pane.terminal) && (pane.status || pane.program?.agent))?.tab ?? null;
 }
 
-/** The repositories of a project's workspaces, members included. */
-export function repositoriesOf(project) {
-  return new Set(project.workspaces.flatMap((w) => [w.repository, ...w.members]).filter(Boolean));
+/** Whether a task belongs to a project: by the master's workspace it is on, or by its repository, members included. */
+export function isOf(project, card) {
+  return project.workspaces.some((w) => (card.workspace && w.workspace === card.workspace) || [w.repository, ...w.members].includes(card.repository));
 }
 
-/** The workspace to work out a task's spec in: the repository's own, or null if no project lists it. */
-export function workspaceFor(projects, repository) {
-  return projects.flatMap((project) => project.workspaces).find((w) => w.repository === repository) ?? null;
+/**
+ * The person's folder a task's work belongs in, or null if no project lists it. A task on a workspace of the master goes by that
+ * workspace's name, and where no folder names it by its root, which is the task's repository.
+ */
+export function workspaceFor(projects, card) {
+  const all = projects.flatMap((project) => project.workspaces);
+  return (card.workspace && all.find((w) => w.workspace === card.workspace)) || (all.find((w) => w.repository === card.repository) ?? null);
 }
+
+/** What a task is on, for a person to read. */
+export const targetOf = (card) => card.workspace ?? card.repository;
+
+/** Why a task has no folder. */
+export const noFolderFor = (card) => `No workspace in projects.json has ${card.workspace ? `the workspace "${card.workspace}" or ` : ""}the repository "${card.repository}"`;
 
 /** The whole minutes since a time. */
 const minutesSince = (time, now) => Math.max(0, Math.floor((now - Date.parse(time)) / 60000));
 
 /** The folder of a task's repository in the person's own clone, or null if no project lists the task's. */
-export function folderOf(projects, repository, path) {
-  const folder = workspaceFor(projects, repository)?.folder;
+export function folderOf(projects, card, path) {
+  const folder = workspaceFor(projects, card)?.folder;
   return folder ? [folder, path].filter(Boolean).join("/") : null;
 }
 

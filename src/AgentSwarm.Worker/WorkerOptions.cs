@@ -41,22 +41,32 @@ public sealed class WorkerOptions
     public TimeSpan ComponentCheckTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Repositories this worker serves, by the name the master's catalog gives them, with the
+    /// Repositories this worker takes tasks on, each alone, by the name the master's catalog gives them, with the
     /// credentials to reach them. Where to clone them from comes with each task.
     /// </summary>
     public Dictionary<string, RepositoryAccess> Repositories { get; set; } = [];
 
     /// <summary>
-    /// The SSH key for a repository: its own if it names one, the machine's otherwise; null for none.
+    /// Workspaces of the master's catalog this worker takes tasks on, with every repository in them. Being allowed a
+    /// workspace does not allow tasks on its repositories alone, nor the other way round.
+    /// </summary>
+    public List<string> Workspaces { get; set; } = [];
+
+    /// <summary>Why this worker may not run a task on the workspace, or without one on the repositories; null if it may.</summary>
+    public string? RefusalOf(string? workspace, IEnumerable<string> repositories) =>
+        workspace is not null
+            ? Workspaces.Contains(workspace, StringComparer.Ordinal) ? null : $"Workspace '{workspace}' is not configured on this worker."
+            : repositories.FirstOrDefault(name => !Repositories.ContainsKey(name)) is { } missing
+            ? $"Repository '{missing}' is not configured on this worker."
+            : null;
+
+    /// <summary>
+    /// The SSH key for a repository: its own if it names one, else the machine's, as for a repository
+    /// that comes with a workspace; null for none.
     /// </summary>
     public string? SshKeyFor(string repository)
     {
-        if (!Repositories.TryGetValue(repository, out var access))
-        {
-            throw new InvalidOperationException($"Repository '{repository}' is not configured on this worker.");
-        }
-
-        var key = access.SshKeyPath ?? SshKeyPath;
+        var key = Repositories.GetValueOrDefault(repository)?.SshKeyPath ?? SshKeyPath;
         return string.IsNullOrWhiteSpace(key) ? null : key;
     }
 }

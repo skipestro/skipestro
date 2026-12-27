@@ -244,7 +244,8 @@ public sealed class WorkerMessagingService(
                     components,
                     NodeVersion.Current,
                     await HeldTasksAsync(stoppingToken),
-                    icons);
+                    icons,
+                    settings.Workspaces);
                 var reply = await nats.RequestAsync(
                     Subjects.Register,
                     ProtocolJson.Serialize(request),

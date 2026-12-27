@@ -15,6 +15,7 @@ internal sealed record InstalledWorker(
     string WorkerId,
     bool Running,
     IReadOnlyList<string> Repositories,
+    IReadOnlyList<string> Workspaces,
     IReadOnlyList<InstalledComponent> Components,
     IReadOnlyDictionary<string, string> Values,
     IReadOnlyList<string> Present);
@@ -66,9 +67,10 @@ internal sealed class WorkerMachine(IPrograms programs, ITerminal terminal)
         IReadOnlyList<string> remove,
         IReadOnlyList<ComponentToInstall> install,
         IReadOnlyList<string> repositories,
+        IReadOnlyList<string> workspaces,
         bool purge,
         CancellationToken cancellationToken) =>
-        AskAsync(target, new { action = "apply", remove, install, repositories, purge }, batch: true, cancellationToken);
+        AskAsync(target, new { action = "apply", remove, install, repositories, workspaces, purge }, batch: true, cancellationToken);
 
     /// <summary>Runs a component's <see cref="ComponentPackage.PrepareScript"/>; ssh may ask the administrator for a password.</summary>
     public Task PrepareAsync(string target, byte[] package, IReadOnlyDictionary<string, string> parameters, CancellationToken cancellationToken) =>

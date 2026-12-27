@@ -26,10 +26,14 @@ the same, which is a fault to be mended.
 ## Issues become tasks
 
 Open issues assigned to the master's forge user (the owner of its token) are imported as tasks, once per issue.
-`repo:<member>` labels pick a workspace task's members, a `model:<name>` label the model it runs on, else
-`Master:WorkspaceModel` for a root task with members or `Master:DefaultModel`, carried by `AssignTask`.
+The task is on the issue's repository, on the one a `repo:<name>` label names, or on the workspace of a `workspace:<name>` label; the issue
+stays where it is and is closed there. An issue concerns its own repository, so a workspace without that repository is a mistake.
+A `model:<name>` label picks the model, else `Master:WorkspaceModel` for a task on a workspace or `Master:DefaultModel`, carried by `AssignTask`.
 `requires:<component>` labels add to what the task's worker must have; one that names no possible component is not
-passed over like a stray `repo:` label, since the task would then run where it does not belong.
+passed over, since the task would then run where it does not belong.
+
+Labels that pick no target (of an unknown name, of several, of a workspace the issue is not in) keep the task a draft rather than have it guess.
+The reason is the draft's `tasks.error`, and once the issue is the master's it is told there, once for every reason (`tasks.issue_reported`).
 
 An open issue nobody is assigned to is kept as a draft ([tasks.md](tasks.md)) and rewritten as the issue changes, without
 comments on the issue. The assignee says who works on it: the master's user makes the draft a queued task, a person
@@ -47,7 +51,7 @@ issue assigned again is imported anew only once the old one is deleted.
 ## Pull requests
 
 A pull request (`IForge`) is opened per pushed change of a task in review into the task's base branch; each
-description is kept linking the issue (`Closes #N` in the issue's repository) and the sibling pull requests.
+description is kept linking the issue (`Closes #N` in the issue's repository, elsewhere its address) and the sibling pull requests.
 The pull requests of every task that has not ended are checked, whatever its state, since one may be merged or
 closed while a review is worked in or while the task is stopped:
 

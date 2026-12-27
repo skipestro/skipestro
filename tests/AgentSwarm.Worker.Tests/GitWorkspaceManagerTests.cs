@@ -190,13 +190,6 @@ public sealed class GitWorkspaceManagerTests : IDisposable
         Assert.Equal("AgentSwarm [w1] <agentswarm@localhost>", AuthorOfNewCommit(other));
     }
 
-    [Fact]
-    public async Task Repository_the_worker_does_not_serve_is_refused()
-    {
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _manager.PrepareAsync(_remote.AsTaskRepository("missing"), "t1", Ct));
-    }
-
     public void Dispose() => _remote.Dispose();
 
     private static GitWorkspaceManager Manager(string workspaceRoot) =>

@@ -5,10 +5,11 @@ using AgentSwarm.Contracts;
 
 namespace AgentSwarm.Cli.Components;
 
-/// <summary>What a worker is to be: its machine and user, the repositories it serves, and its components with their parameters.</summary>
+/// <summary>What a worker is to be: its machine and user, what it takes tasks on, repositories alone and workspaces, and its components with their parameters.</summary>
 internal sealed record WorkerDescription(
     string Target,
     IReadOnlyList<string> Repositories,
+    IReadOnlyList<string> Workspaces,
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Components)
 {
     public WorkerDescription With(string component, IReadOnlyDictionary<string, string> parameters) =>
@@ -39,14 +40,15 @@ internal sealed class WorkerDescriptions(string folder)
         try
         {
             var root = JsonNode.Parse(File.ReadAllText(path), documentOptions: Lenient)!.AsObject();
-            if (root.Select(p => p.Key).FirstOrDefault(k => k is not ("target" or "repositories" or "components")) is { } unknown)
+            if (root.Select(p => p.Key).FirstOrDefault(k => k is not ("target" or "repositories" or "workspaces" or "components")) is { } unknown)
             {
-                throw new CliException($"{path} has '{unknown}', which says nothing of a worker; it takes target, repositories and components.");
+                throw new CliException($"{path} has '{unknown}', which says nothing of a worker; it takes target, repositories, workspaces and components.");
             }
 
             return new WorkerDescription(
                 (string?)root["target"] is { Length: > 0 } target ? target : throw new CliException($"{path} names no target."),
-                root["repositories"]?.AsArray().Select(r => (string)r!).ToList() ?? [],
+                Names(root["repositories"]),
+                Names(root["workspaces"]),
                 (root["components"]?.AsObject() ?? []).ToDictionary(
                     c => c.Key,
                     c => (IReadOnlyDictionary<string, string>)(c.Value?.AsObject() ?? []).ToDictionary(p => p.Key, p => p.Value?.ToString() ?? "")));
@@ -57,10 +59,12 @@ internal sealed class WorkerDescriptions(string folder)
         }
     }
 
+    private static List<string> Names(JsonNode? list) => list?.AsArray().Select(name => (string)name!).ToList() ?? [];
+
     public void Save(string id, WorkerDescription description)
     {
         var path = PathOf(id);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, JsonSerializer.Serialize(new { target = description.Target, repositories = description.Repositories, components = description.Components }, Written) + "\n");
+        File.WriteAllText(path, JsonSerializer.Serialize(new { target = description.Target, repositories = description.Repositories, workspaces = description.Workspaces, components = description.Components }, Written) + "\n");
     }
 }

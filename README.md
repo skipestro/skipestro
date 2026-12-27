@@ -68,7 +68,7 @@ parts the task has none of, and the task's log says why. To choose a name yourse
 $env:Master__Repositories__app__BranchTemplate = "feature/{issue}-{slug}"
 ```
 
-Tell the worker which catalog repositories it serves and how it reaches them. The machine's SSH key in
+Tell the worker which catalog repositories it takes tasks on, each alone, and how it reaches them. The machine's SSH key in
 `Worker:SshKeyPath` serves every repository that names no key of its own; a repository's `SshKeyPath` overrides it,
 and an empty one means none, for a remote git can reach on its own (e.g. a local path):
 
@@ -77,6 +77,9 @@ $env:Worker__SshKeyPath = "C:\keys\worker_key"
 $env:Worker__Repositories__app__SshKeyPath = ""   # a key of its own, none (empty), or left out for the machine's
 dotnet run --project src/AgentSwarm.Worker
 ```
+
+Workspaces it takes tasks on ([Workspaces](#workspaces)) are listed apart, in `Worker:Workspaces`; their repositories need no entry of
+their own unless one has a key of its own.
 
 The worker registers with the master, then waits for tasks. It keeps one bare clone per repository under
 `src/AgentSwarm.Worker/data/workspaces/cache` and gives each task a worktree under `.../tasks/<task id>` on the task
@@ -129,9 +132,10 @@ repository that is not on a forge are by `AgentSwarm [<worker id>] <agentswarm@l
 branches go away once their pull requests are merged, turn on *Delete pull request branch after merge by default*
 in each repository's settings on Forgejo.
 
-An issue in a workspace's root repository becomes a task on that workspace (see *Workspaces* below): labels such as
-`repo:backend` pick its members (`Master:MemberLabelPrefix`), and without any it gets the workspace's default
-members. An issue in a member repository runs in the member's home workspace. Each changed repository gets its own
+The task works on the issue's repository. A label puts it elsewhere: `repo:backend` on that repository
+(`Master:RepositoryLabelPrefix`), `workspace:shop` on a whole workspace with the issue's repository in it
+(`Master:WorkspaceLabelPrefix`, see *Workspaces* below). With a label that names nothing there is, or with several, the task stays a draft
+and a comment on the issue says why; it starts once the labels are right. Each changed repository gets its own
 pull request; every one links the issue and the task's other pull requests. The task is done once all of them are
 merged, and the master then closes the issue itself. Reviews on any of them go back to the same session, grouped by
 repository; one closed without merging cancels the task, and the issue's comment says which were merged already.
@@ -142,7 +146,7 @@ that has the agent, and stays with that agent afterwards, also when it is starte
 
 A label such as `model:haiku` on the issue picks the model its task runs on (`Master:ModelLabelPrefix`): an alias
 Claude Code knows (`haiku`, `sonnet`, `opus`) or a full model id. A task that names none runs on
-`Master:WorkspaceModel` if it works across a workspace (an issue in its root, with members), else on
+`Master:WorkspaceModel` if it is on a workspace, else on
 `Master:DefaultModel`, and without those on the worker's `Agents:claude:Model` or Claude Code's default. The
 master's defaults are for the default agent alone; another one runs on the `Model` of its settings on the worker. The model is not
 checked in advance: a name Claude Code does not know fails the task. A rule of thumb: Haiku for simple changes that
@@ -176,7 +180,7 @@ needs no description, or leave an issue on the forge without an assignee. Work o
 curl -X POST http://localhost:5080/tasks/<id>/queue -H "Content-Type: application/json" -d "{\"description\":\"The spec.\"}"
 ```
 
-whose body is optional and may also give `title`, `members`, `baseBranches`, `branches` and `model`; what is left out
+whose body is optional and may also give `title`, `repository` or `workspace`, `baseBranches`, `branches` and `model`; what is left out
 stays as the draft has it. The issue of a draft is assigned to the bot by this. Assigning it to the bot on the forge
 queues the draft as it stands; assigning it to a person or closing it removes the draft.
 
@@ -219,22 +223,19 @@ $env:Master__Workspaces__shop__Root = "shop"                      # catalog name
 $env:Master__Workspaces__shop__Members__backend = "backend"       # member -> folder inside the root
 $env:Master__Workspaces__shop__Members__frontend = "frontend"
 $env:Master__Workspaces__shop__Members__deploy = "ops/deploy"
-$env:Master__Workspaces__shop__DefaultMembers__0 = "frontend"     # a task in the root that names none gets these
-$env:Master__Workspaces__shop__TestDependencies__frontend__0 = "backend"  # the frontend's tests need the backend
-$env:Master__Repositories__deploy__Workspace = "shop"             # tasks on deploy run inside the workspace
 ```
 
-A task on the root runs in its workspace with the members it names, or the default ones, plus every member their
-tests need; a task on a member whose catalog entry names a workspace runs there with that member; any other task
-works on its repository alone. The worker must serve every repository of a task. Its working copy has the root's
-worktree on top and each member's inside it, each on the task's branch in that repository; the prompt says which
-members are there and which are not, and the agent commits in each repository it changes. Every repository whose
-branch moved is pushed. By hand, members and base branches other than the catalog's are given like this (branch
+A task is on a repository, which it works on alone, or on a workspace, whose root and members it gets all. For another set of
+repositories make another workspace; a repository may be in several. The worker must be allowed just that: `shop` among its
+workspaces gives it no tasks on `backend` alone, and `backend` among its repositories none on `shop`. The working copy has the root's
+worktree on top and each member's inside it, each on the task's branch in that repository, and the agent commits in each
+repository it changes. Every repository whose
+branch moved is pushed. By hand, a workspace and base branches other than the catalog's are given like this (branch
 names likewise, under `branches`):
 
 ```shell
 curl -X POST http://localhost:5080/tasks -H "Content-Type: application/json" \
-  -d "{\"repository\":\"shop\",\"title\":\"Show order totals\",\"description\":\"\",\"members\":[\"backend\"],\"baseBranches\":{\"backend\":\"feature/totals\"}}"
+  -d "{\"workspace\":\"shop\",\"title\":\"Show order totals\",\"description\":\"\",\"baseBranches\":{\"backend\":\"feature/totals\"}}"
 ```
 
 What a session may do (allowed tools, permission mode, model, environment variables) is under `Agent` in the worker's
@@ -313,12 +314,13 @@ writes it, `agentswarm worker export <id>` does so for a worker from before:
 {
   "target": "agent@laptop",
   "repositories": ["app"],
+  "workspaces": ["shop"],
   "components": { "docker": {}, "qwen": { "model": "qwen3-coder" } }
 }
 ```
 
 ```powershell
-agentswarm worker edit laptop      # choose its repositories and components from lists, then apply
+agentswarm worker edit laptop      # choose its repositories, workspaces and components from lists, then apply
 agentswarm worker plan laptop      # what differs between the worker and its description
 agentswarm worker apply laptop     # installs, changes and removes what differs; asks for secrets and keeps them on the worker alone
 ```
@@ -362,7 +364,7 @@ The command comes with the master's installer; from a clone it is `dotnet run --
 panel is not the one that came with the master, the dashboard shows "Update panel", which runs the same command.
 
 List the projects in `~/.config/herdr-app/projects.json`, as in [herdr/projects.example.json](herdr/projects.example.json):
-`folder` is where sessions start, `repository` and `members` are names from the master's catalog. The panel shows changes to
+`folder` is where sessions start; `workspace`, `repository` and `members` are names from the master's catalog, by which its tasks are found. The panel shows changes to
 the file within seconds. It comes in a layout of its own, `projects`; `ctrl-shift-l` switches between layouts.
 
 "Workers", the last list of the side bar, shows for each worker whether it is online, its version, and its task with the latest event; a click on the
@@ -529,7 +531,7 @@ agentswarm worker remove <id>                               # closes the tunnel;
 
 It adds the machine to Herdr, lets the master's key in there for port forwarding and for starting and stopping the worker,
 has the master open its tunnel to NATS and the forge (`--port` adds ports), installs the worker and has the master start it.
-A new worker's repositories and components are chosen from lists unless they are given; `agentswarm worker edit <id>` changes them later.
+A new worker's repositories, workspaces and components are chosen from lists unless they are given; `agentswarm worker edit <id>` changes them later.
 Every step is skipped where it is done already, so run it again after a failure, or, with the worker stopped, to change its
 settings. The worker's user must not be an administrator there.
 
@@ -546,7 +548,7 @@ To do without the master's hand on it, or to set further options, run the worker
 
 ```powershell
 pwsh deploy/publish.ps1                                                   # if not built yet
-pwsh deploy/install-herdr-worker.ps1 -Repositories test-repo              # -Target agent@laptop: there
+pwsh deploy/install-herdr-worker.ps1 -Repositories test-repo              # or -Workspaces shop; -Target agent@laptop: there
 ```
 
 The worker's settings are in `%LOCALAPPDATA%\AgentSwarm\Worker\appsettings.json` on its machine, its agents under `Agents`,
@@ -568,7 +570,7 @@ list of workers in Herdr says why and offers another try. A copy of the database
 This takes a [signed release](#signed-releases).
 
 Running the installer again, with the worker stopped, upgrades it by hand and keeps the settings. `-Uninstall` removes the program and the settings, so that the next install
-needs `-Repositories`; the SSH key and the data go only with `-Uninstall -RemoveData`. What components installed stays, and
+needs `-Repositories` or `-Workspaces`; the SSH key and the data go only with `-Uninstall -RemoveData`. What components installed stays, and
 `agentswarm worker apply` gives a worker installed again their settings; to be rid of them, take them out with it before.
 
 ## Tests

@@ -169,6 +169,12 @@ public sealed class TaskExecutor(
             // Programs installed since the worker started, by a hook of an earlier task among others.
             SearchPath.Refresh();
 
+            // The master goes by what the worker registered; the settings may have changed since.
+            if (options.Value.RefusalOf(task.Workspace, task.Repositories.Select(r => r.Name)) is { } refusal)
+            {
+                throw new InvalidOperationException(refusal);
+            }
+
             // Outer repositories first: a member's worktree goes inside its root's.
             var prepared = new List<Workspace>();
             foreach (var repository in task.Repositories.OrderBy(r => r.Path.Length))
@@ -541,7 +547,7 @@ public sealed class TaskExecutor(
         await tx.Connection!.ExecuteAsync(
             """
             UPDATE local_tasks
-            SET repositories = @repositories, title = @Title, description = @Description, status = @pending, session_id = @ResumeSessionId,
+            SET repositories = @repositories, workspace = @Workspace, title = @Title, description = @Description, status = @pending, session_id = @ResumeSessionId,
                 agent = @Agent, model = @Model, assignment = @Assignment, next_message = NULL, release_pending = 0, replacement = NULL, updated_at = @now
             WHERE task_id = @taskId
             """,
@@ -549,6 +555,7 @@ public sealed class TaskExecutor(
             {
                 taskId,
                 repositories = JsonSerializer.Serialize(assign.Repositories, ProtocolJson.Options),
+                assign.Workspace,
                 assign.Title,
                 assign.Description,
                 assign.ResumeSessionId,
@@ -594,7 +601,7 @@ public sealed class TaskExecutor(
 
     private const string SelectTasks =
         """
-        SELECT task_id AS TaskId, repositories AS Repositories, title AS Title, description AS Description,
+        SELECT task_id AS TaskId, repositories AS Repositories, workspace AS Workspace, title AS Title, description AS Description,
                session_id AS SessionId, next_message AS NextMessage, agent AS Agent, model AS Model, assignment AS Assignment
         FROM local_tasks
         """;
@@ -653,6 +660,9 @@ internal sealed class LocalTask
 {
     public string TaskId { get; init; } = "";
     public IReadOnlyList<TaskRepository> Repositories { get; init; } = [];
+
+    /// <summary>The workspace the repositories are of; null for a task on one alone.</summary>
+    public string? Workspace { get; init; }
     public string Title { get; init; } = "";
     public string Description { get; init; } = "";
     public string? SessionId { get; init; }
@@ -674,6 +684,7 @@ internal sealed class LocalTaskRow
 {
     public string TaskId { get; init; } = "";
     public string Repositories { get; init; } = "[]";
+    public string? Workspace { get; init; }
     public string Title { get; init; } = "";
     public string Description { get; init; } = "";
     public string? SessionId { get; init; }
@@ -686,6 +697,7 @@ internal sealed class LocalTaskRow
     {
         TaskId = TaskId,
         Repositories = JsonSerializer.Deserialize<List<TaskRepository>>(Repositories, ProtocolJson.Options) ?? [],
+        Workspace = Workspace,
         Title = Title,
         Description = Description,
         SessionId = SessionId,

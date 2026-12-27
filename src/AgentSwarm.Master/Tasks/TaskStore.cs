@@ -4,7 +4,10 @@ using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master.Tasks;
 
-/// <summary>A task as the API shows it; it requires components beyond what the catalog does for its repositories.</summary>
+/// <summary>
+/// A task as the API shows it. It is on its workspace, whose root the repository then is, or without one on the repository alone; it requires
+/// components beyond what the catalog does for its repositories.
+/// </summary>
 public sealed record TaskView(
     string Id,
     string Repository,
@@ -53,7 +56,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
     private readonly MasterOptions _options = options?.Value ?? new MasterOptions();
 
     /// <summary>
-    /// Queues a task on <paramref name="repository"/>; without a target it is worked on alone, and
+    /// Queues a task on <paramref name="target"/>, or without one on <paramref name="repository"/> alone, and
     /// without an agent or a model on the master's default. The names given for its branches must do (<see cref="BranchErrorsAsync"/>).
     /// </summary>
     public async Task<TaskView> CreateAsync(
@@ -103,34 +106,34 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         return (await GetAsync(id, cancellationToken))!;
     }
 
-    /// <summary>Keeps a task as a draft on <paramref name="repository"/> until it is queued (<see cref="TaskDrafts"/>).</summary>
+    /// <summary>Keeps a task as a draft on <paramref name="target"/> until it is queued (<see cref="TaskDrafts"/>).</summary>
     public async Task<TaskView> CreateDraftAsync(
-        string repository,
+        TaskTarget target,
         string title,
         string description,
-        IReadOnlyList<string>? members,
         string? model,
         string? agent,
         CancellationToken cancellationToken,
         IReadOnlyList<string>? requires = null)
     {
+        ArgumentNullException.ThrowIfNull(target);
         var id = Guid.NewGuid().ToString("N");
         await using var connection = await database.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
-            INSERT INTO tasks (id, repository, title, description, status, agent, model, draft_members, requires, created_at, updated_at)
-            VALUES (@id, @repository, @title, @description, @status, @agent, @model, @members, @requires, @now, @now)
+            INSERT INTO tasks (id, repository, workspace, title, description, status, agent, model, requires, created_at, updated_at)
+            VALUES (@id, @Top, @Workspace, @title, @description, @status, @agent, @model, @requires, @now, @now)
             """,
             new
             {
                 id,
-                repository,
+                target.Top,
+                target.Workspace,
                 title,
                 description,
                 status = SwarmTaskStatus.Draft,
                 agent,
                 model,
-                members = TaskDrafts.MembersJson(members),
                 requires = TaskRequirements.ToJson(requires),
                 now = timeProvider.GetUtcNow().ToString("O"),
             });

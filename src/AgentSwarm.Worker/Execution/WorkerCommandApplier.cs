@@ -46,10 +46,10 @@ public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> 
         // still pending or running keeps going.
         var stored = await transaction.Connection!.ExecuteAsync(
             """
-            INSERT INTO local_tasks (task_id, repositories, title, description, status, session_id, agent, model, assignment, created_at, updated_at)
-            VALUES (@TaskId, @repositories, @Title, @Description, @pending, @ResumeSessionId, @Agent, @Model, @Assignment, @now, @now)
+            INSERT INTO local_tasks (task_id, repositories, workspace, title, description, status, session_id, agent, model, assignment, created_at, updated_at)
+            VALUES (@TaskId, @repositories, @Workspace, @Title, @Description, @pending, @ResumeSessionId, @Agent, @Model, @Assignment, @now, @now)
             ON CONFLICT (task_id) DO UPDATE SET
-                repositories = excluded.repositories, title = excluded.title, description = excluded.description,
+                repositories = excluded.repositories, workspace = excluded.workspace, title = excluded.title, description = excluded.description,
                 status = excluded.status, session_id = excluded.session_id, agent = excluded.agent, model = excluded.model, next_message = NULL,
                 assignment = excluded.assignment, release_pending = 0, updated_at = excluded.updated_at
             WHERE local_tasks.status IN (@finished, @releasing)
@@ -59,6 +59,7 @@ public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> 
             {
                 assign.TaskId,
                 repositories = JsonSerializer.Serialize(assign.Repositories, ProtocolJson.Options),
+                assign.Workspace,
                 assign.Title,
                 assign.Description,
                 assign.ResumeSessionId,

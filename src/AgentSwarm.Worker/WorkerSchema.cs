@@ -84,6 +84,13 @@ internal static class WorkerSchema
             -- Until now every session was one of Claude Code.
             ALTER TABLE local_tasks ADD COLUMN agent TEXT NOT NULL DEFAULT 'claude';
             """),
+        new(
+            17,
+            "the workspace of a task",
+            """
+            -- Null for a task on one repository alone, and for any from before.
+            ALTER TABLE local_tasks ADD COLUMN workspace TEXT;
+            """),
     ];
 }
 

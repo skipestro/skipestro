@@ -45,7 +45,7 @@ public sealed class ForgePublisher(SqliteDatabase database, ILogger<ForgePublish
                 SELECT c.task_id AS TaskId, c.repository AS Repository, c.branch AS Branch,
                        c.pr_number AS PullNumber, c.pr_url AS PullUrl, c.pr_body AS PullBody,
                        r.base_branch AS BaseBranch, t.title AS Title, t.issue_number AS IssueNumber,
-                       t.issue_url AS IssueUrl, t.repository AS TaskRepository
+                       t.issue_url AS IssueUrl, t.issue_repository AS IssueRepository
                 FROM task_changes c
                 JOIN tasks t ON t.id = c.task_id
                 LEFT JOIN task_repositories r ON r.task_id = c.task_id AND r.repository = c.repository
@@ -104,7 +104,7 @@ public sealed class ForgePublisher(SqliteDatabase database, ILogger<ForgePublish
         {
             rows = (await connection.QueryAsync<IssueRow>(
                 """
-                SELECT t.id AS TaskId, t.repository AS Repository, t.status AS Status, t.issue_number AS IssueNumber,
+                SELECT t.id AS TaskId, t.issue_repository AS Repository, t.status AS Status, t.issue_number AS IssueNumber,
                        t.issue_reported AS Reported, t.error AS Error, t.end_status AS EndStatus,
                        (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id) AS Changes,
                        (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id AND c.pr_number IS NULL) AS ChangesWithoutPullRequest,
@@ -112,7 +112,7 @@ public sealed class ForgePublisher(SqliteDatabase database, ILogger<ForgePublish
                        CASE WHEN t.status = @inReview AND NOT EXISTS (SELECT 1 FROM task_changes c WHERE c.task_id = t.id)
                             THEN (SELECT r.report FROM task_runs r WHERE r.task_id = t.id ORDER BY r.number DESC LIMIT 1) END AS Report
                 FROM tasks t
-                WHERE t.issue_number IS NOT NULL AND t.status <> @draft AND t.repository IN @repositories
+                WHERE t.issue_number IS NOT NULL AND t.status <> @draft AND t.issue_repository IN @repositories
                 """,
                 new { draft = SwarmTaskStatus.Draft, inReview = SwarmTaskStatus.InReview, repositories = forge.Repositories.Select(r => r.Name) })).ToList();
         }
@@ -169,7 +169,7 @@ public sealed class ForgePublisher(SqliteDatabase database, ILogger<ForgePublish
         var body = new StringBuilder();
         if (row.IssueNumber is { } issue)
         {
-            body.Append(row.TaskRepository == row.Repository ? $"Closes #{issue.ToString(CultureInfo.InvariantCulture)}" : $"Part of {row.IssueUrl}").Append("\n\n");
+            body.Append(row.IssueRepository == row.Repository ? $"Closes #{issue.ToString(CultureInfo.InvariantCulture)}" : $"Part of {row.IssueUrl}").Append("\n\n");
         }
 
         var siblings = changes.Where(c => c.Repository != row.Repository && c.PullUrl is not null).ToList();
@@ -252,6 +252,6 @@ public sealed class ForgePublisher(SqliteDatabase database, ILogger<ForgePublish
         public string Title { get; init; } = "";
         public long? IssueNumber { get; init; }
         public string? IssueUrl { get; init; }
-        public string TaskRepository { get; init; } = "";
+        public string? IssueRepository { get; init; }
     }
 }

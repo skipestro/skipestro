@@ -49,15 +49,16 @@ public sealed class WorkerCommandsTests : IDisposable
     }
 
     [Fact]
-    public async Task Repositories_not_given_are_asked_for()
+    public async Task What_to_take_tasks_on_is_asked_for_when_not_given()
     {
         _terminal.Chosen["Repositories"] = ["app", "docs"];
+        _terminal.Chosen["Workspaces"] = ["shop"];
 
         await _commands.AddAsync(new AddWorker("agent@laptop"), Ct);
 
-        Assert.Equal([new Choice("app"), new Choice("docs")], Assert.Single(_terminal.Lists));
+        Assert.Equal([[new Choice("app"), new Choice("docs")], [new Choice("shop")]], _terminal.Lists);
         Assert.Contains(_terminal.Lines, l => l.StartsWith("No components are published", StringComparison.Ordinal));
-        Assert.Contains("install -Target agent@laptop -Source -WorkerId laptop-7 -Repositories app,docs", _machine.Steps);
+        Assert.Contains("install -Target agent@laptop -Source -WorkerId laptop-7 -Repositories app,docs -Workspaces shop", _machine.Steps);
     }
 
     [Fact]

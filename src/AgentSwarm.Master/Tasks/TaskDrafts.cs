@@ -1,4 +1,3 @@
-using System.Text.Json;
 using AgentSwarm.Forges;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Messaging.Sqlite;
@@ -8,13 +7,14 @@ using Microsoft.Extensions.Options;
 namespace AgentSwarm.Master.Tasks;
 
 /// <summary>
-/// What a draft is queued with; what is left out stays as the draft has it. The optional request body of
-/// POST /tasks/{id}/queue.
+/// What a draft is queued with; what is left out stays as the draft has it. A repository or a workspace replaces what the
+/// draft is on. The optional request body of POST /tasks/{id}/queue.
 /// </summary>
 public sealed record QueueDraftRequest(
     string? Title = null,
     string? Description = null,
-    IReadOnlyList<string>? Members = null,
+    string? Repository = null,
+    string? Workspace = null,
     IReadOnlyDictionary<string, string>? BaseBranches = null,
     string? Model = null,
     IReadOnlyDictionary<string, string>? Branches = null,
@@ -31,6 +31,12 @@ public sealed record QueueDraftResult(ControlOutcome Outcome, IDictionary<string
 }
 
 /// <summary>
+/// What an issue's labels put its task on: a workspace, with the root as the repository, or a repository alone; or why they do not
+/// tell, with the issue's own repository.
+/// </summary>
+internal sealed record IssueTarget(string Repository, string? Workspace = null, string? Error = null);
+
+/// <summary>
 /// Tasks not ready for an agent yet: written by hand, or following an open issue nobody is assigned to. No worker
 /// gets a draft; its working copy and branches are worked out when it is queued, with the spec it is given then.
 /// </summary>
@@ -43,30 +49,35 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    /// <summary>Keeps a draft for an issue nobody is assigned to, as the issue reads now; an issue that has another task is left to it.</summary>
-    internal async Task TrackIssueAsync(string repository, SourceIssue issue, string? model, IReadOnlyList<string> members, IReadOnlyList<string> requires, CancellationToken cancellationToken)
+    /// <summary>
+    /// Keeps a draft for an issue as it reads now; an issue that has another task is left to it. One whose labels pick no
+    /// target is on the issue's own repository, and the draft's error says why it cannot be queued like that.
+    /// </summary>
+    internal async Task TrackIssueAsync(string issueRepository, SourceIssue issue, IssueTarget target, string? model, IReadOnlyList<string> requires, CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(
             """
-            INSERT INTO tasks (id, repository, title, description, status, model, draft_members, requires, issue_number, issue_url, created_at, updated_at)
-            VALUES (@id, @repository, @Title, @description, @draft, @model, @members, @requires, @Number, @Url, @now, @now)
-            ON CONFLICT (repository, issue_number) WHERE issue_number IS NOT NULL DO UPDATE SET
-                title = excluded.title, description = excluded.description, model = excluded.model,
-                draft_members = excluded.draft_members, requires = excluded.requires, updated_at = excluded.updated_at
+            INSERT INTO tasks (id, repository, workspace, title, description, status, model, requires, error, issue_repository, issue_number, issue_url, created_at, updated_at)
+            VALUES (@id, @Repository, @Workspace, @Title, @description, @draft, @model, @requires, @Error, @issueRepository, @Number, @Url, @now, @now)
+            ON CONFLICT (issue_repository, issue_number) WHERE issue_number IS NOT NULL DO UPDATE SET
+                repository = excluded.repository, workspace = excluded.workspace, title = excluded.title, description = excluded.description,
+                model = excluded.model, requires = excluded.requires, error = excluded.error, updated_at = excluded.updated_at
             WHERE status = @draft AND (title <> excluded.title OR description <> excluded.description
-                OR model IS NOT excluded.model OR draft_members IS NOT excluded.draft_members
-                OR requires IS NOT excluded.requires)
+                OR repository <> excluded.repository OR workspace IS NOT excluded.workspace OR error IS NOT excluded.error
+                OR model IS NOT excluded.model OR requires IS NOT excluded.requires)
             """,
             new
             {
                 id = Guid.NewGuid().ToString("N"),
-                repository,
+                issueRepository,
+                target.Repository,
+                target.Workspace,
+                target.Error,
                 issue.Title,
                 description = DescriptionOf(issue.Body, issue.Url),
                 draft = SwarmTaskStatus.Draft,
                 model,
-                members = MembersJson(members),
                 requires = TaskRequirements.ToJson(requires),
                 issue.Number,
                 issue.Url,
@@ -79,8 +90,29 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         return await connection.QuerySingleOrDefaultAsync<string>(
-            "SELECT id FROM tasks WHERE repository = @repository AND issue_number = @issue AND status = @draft",
+            "SELECT id FROM tasks WHERE issue_repository = @repository AND issue_number = @issue AND status = @draft",
             new { repository, issue, draft = SwarmTaskStatus.Draft });
+    }
+
+    /// <summary>Why the labels of an issue pick no target for its draft, unless the issue was told that already.</summary>
+    internal async Task<string?> UntoldErrorAsync(string repository, long issue, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        return await connection.QuerySingleOrDefaultAsync<string>(
+            """
+            SELECT error FROM tasks
+            WHERE issue_repository = @repository AND issue_number = @issue AND status = @draft AND error IS NOT issue_reported
+            """,
+            new { repository, issue, draft = SwarmTaskStatus.Draft });
+    }
+
+    /// <summary>Notes that the issue of a draft was told of an error.</summary>
+    internal async Task ErrorToldAsync(string repository, long issue, string error, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        await connection.ExecuteAsync(
+            "UPDATE tasks SET issue_reported = @error WHERE issue_repository = @repository AND issue_number = @issue AND status = @draft",
+            new { error, repository, issue, draft = SwarmTaskStatus.Draft });
     }
 
     /// <summary>The issues of a repository that have drafts.</summary>
@@ -88,7 +120,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         return (await connection.QueryAsync<long>(
-            "SELECT issue_number FROM tasks WHERE repository = @repository AND issue_number IS NOT NULL AND status = @draft",
+            "SELECT issue_number FROM tasks WHERE issue_repository = @repository AND issue_number IS NOT NULL AND status = @draft",
             new { repository, draft = SwarmTaskStatus.Draft })).ToList();
     }
 
@@ -97,7 +129,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         await connection.ExecuteAsync(
-            "DELETE FROM tasks WHERE repository = @repository AND issue_number = @issue AND status = @draft",
+            "DELETE FROM tasks WHERE issue_repository = @repository AND issue_number = @issue AND status = @draft",
             new { repository, issue, draft = SwarmTaskStatus.Draft });
     }
 
@@ -127,8 +159,8 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
         await using var connection = await database.OpenAsync(cancellationToken);
         var draft = await connection.QuerySingleOrDefaultAsync<DraftRow>(
             """
-            SELECT repository AS Repository, title AS Title, description AS Description, status AS Status, agent AS Agent, model AS Model,
-                   draft_members AS Members, requires AS Requires, issue_number AS IssueNumber, issue_url AS IssueUrl
+            SELECT repository AS Repository, workspace AS Workspace, title AS Title, description AS Description, status AS Status, agent AS Agent,
+                   model AS Model, requires AS Requires, error AS Error, issue_repository AS IssueRepository, issue_number AS IssueNumber, issue_url AS IssueUrl
             FROM tasks WHERE id = @id
             """,
             new { id });
@@ -147,11 +179,25 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
             return QueueDraftResult.Refused("requires", misnamed);
         }
 
-        var members = request.Members ?? (draft.Members is null ? null : JsonSerializer.Deserialize<List<string>>(draft.Members));
-        var (target, errors) = TaskTargets.Resolve(options.Value, draft.Repository, members, request.BaseBranches, request.Branches);
+        var given = Given(request.Repository) is not null || Given(request.Workspace) is not null;
+        if (!given && draft.Error is { } unclear)
+        {
+            return QueueDraftResult.Refused("issue", unclear);
+        }
+
+        var (repository, workspace) = given
+            ? (request.Repository, request.Workspace)
+            : (draft.Workspace is null ? draft.Repository : null, draft.Workspace);
+        var (target, errors) = TaskTargets.Resolve(options.Value, repository, workspace, request.BaseBranches, request.Branches);
         if (target is null)
         {
-            return QueueDraftResult.Refused("repository", [.. errors]);
+            return QueueDraftResult.Refused(workspace is null ? "repository" : "workspace", [.. errors]);
+        }
+
+        if (target.Workspace is not null && draft.IssueRepository is not null
+            && TaskTargets.IssueError(options.Value, target.Workspace, draft.IssueRepository) is { } elsewhere)
+        {
+            return QueueDraftResult.Refused("workspace", elsewhere);
         }
 
         // Before the issue is taken: the import would queue the draft of a taken issue without the spec given here.
@@ -161,7 +207,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
             return QueueDraftResult.Refused("branches", [.. unnamed]);
         }
 
-        if (draft.IssueNumber is { } issue && await TakeIssueAsync(draft.Repository, issue, cancellationToken) is { } refusal)
+        if (draft.IssueNumber is { } issue && await TakeIssueAsync(draft.IssueRepository!, issue, cancellationToken) is { } refusal)
         {
             return QueueDraftResult.Refused("issue", refusal);
         }
@@ -176,8 +222,8 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
 
         var queued = await connection.ExecuteAsync(
             """
-            UPDATE tasks SET status = @queued, title = @title, description = @description, agent = @agent, model = @model, workspace = @workspace,
-                             requires = @requires, draft_members = NULL, updated_at = @now
+            UPDATE tasks SET status = @queued, title = @title, description = @description, agent = @agent, model = @model, repository = @Top,
+                             workspace = @Workspace, requires = @requires, error = NULL, issue_reported = NULL, updated_at = @now
             WHERE id = @id AND status = @draft
             """,
             new
@@ -188,7 +234,8 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
                 description = Given(request.Description) is { } spec ? DescriptionOf(spec, draft.IssueUrl) : draft.Description,
                 agent = AgentName.Given(request.Agent) ?? draft.Agent,
                 model = Given(request.Model) ?? draft.Model,
-                workspace = target.Workspace,
+                target.Top,
+                target.Workspace,
                 requires = request.Requires is null ? draft.Requires : TaskRequirements.ToJson(request.Requires),
                 now = at.ToString("O"),
                 id,
@@ -233,10 +280,6 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
     internal static string DescriptionOf(string text, string? issueUrl) =>
         issueUrl is null || text.Contains(issueUrl, StringComparison.Ordinal) ? text.Trim() : $"{text.Trim()}\n\nIssue: {issueUrl}".Trim();
 
-    /// <summary>The members a draft names, as the database keeps them; null for the workspace's defaults.</summary>
-    internal static string? MembersJson(IReadOnlyList<string>? members) =>
-        members is { Count: > 0 } ? JsonSerializer.Serialize(members) : null;
-
     private static string? Given(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private string Now() => timeProvider.GetUtcNow().ToString("O");
@@ -246,12 +289,14 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
     private sealed class DraftRow
     {
         public string Repository { get; init; } = "";
+        public string? Workspace { get; init; }
+        public string? Error { get; init; }
+        public string? IssueRepository { get; init; }
         public string Title { get; init; } = "";
         public string Description { get; init; } = "";
         public string Status { get; init; } = "";
         public string? Agent { get; init; }
         public string? Model { get; init; }
-        public string? Members { get; init; }
         public string? Requires { get; init; }
         public long? IssueNumber { get; init; }
         public string? IssueUrl { get; init; }

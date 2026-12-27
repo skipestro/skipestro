@@ -10,7 +10,8 @@ internal sealed record AddWorker(
     IReadOnlyList<string>? Repositories = null,
     IReadOnlyList<int>? Ports = null,
     bool Yes = false,
-    IReadOnlyList<string>? Components = null);
+    IReadOnlyList<string>? Components = null,
+    IReadOnlyList<string>? Workspaces = null);
 
 /// <summary>The build of the worker that comes with this program, and the script that installs it.</summary>
 internal sealed record WorkerPackage(string Script, string Source, string? Version)
@@ -68,9 +69,11 @@ internal sealed partial class WorkerCommands(
 
         if (machine.WorkerId is null && terminal.Interactive)
         {
+            var given = request.Repositories is { Count: > 0 } || request.Workspaces is { Count: > 0 };
             request = request with
             {
-                Repositories = request.Repositories is { Count: > 0 } ? request.Repositories : await setup.ChooseRepositoriesAsync([], cancellationToken),
+                Repositories = given ? request.Repositories : await setup.ChooseRepositoriesAsync([], cancellationToken),
+                Workspaces = given ? request.Workspaces : await setup.ChooseWorkspacesAsync([], cancellationToken),
                 Components = request.Components is { Count: > 0 } ? request.Components : await setup.ChooseComponentsAsync(cancellationToken),
             };
         }
@@ -272,8 +275,10 @@ internal sealed partial class WorkerCommands(
     private async Task<RemoteMachine> InstallAsync(AddWorker request, string id, RemoteMachine machine, CancellationToken cancellationToken)
     {
         var repositories = request.Repositories ?? [];
+        var workspaces = request.Workspaces ?? [];
+        var further = repositories.Count + workspaces.Count > 0;
         var current = machine.WorkerVersion is not null && machine.WorkerVersion == package.Version;
-        if (current && repositories.Count == 0)
+        if (current && !further)
         {
             terminal.Write($"The worker is installed already, {Brief(machine.WorkerVersion)}.");
             return machine;
@@ -284,7 +289,7 @@ internal sealed partial class WorkerCommands(
             // Never closed from here: it may be in the middle of a task.
             var running = $"The worker is running, {Brief(machine.WorkerVersion)}, so it was not changed";
             var close = machine.Controlled ? $"Close it with 'agentswarm worker stop {id}'" : "Close it with Ctrl+C in its terminal";
-            terminal.Write(current || (machine.Controlled && repositories.Count > 0)
+            terminal.Write(current || (machine.Controlled && further)
                 ? $"{running}. {close} and run this again to change its settings."
                 : machine.Controlled
                 ? $"The worker is running, {Brief(machine.WorkerVersion)}; the master brings it to its own version."
@@ -306,6 +311,11 @@ internal sealed partial class WorkerCommands(
         if (repositories.Count > 0)
         {
             arguments.AddRange(["-Repositories", string.Join(',', repositories)]);
+        }
+
+        if (workspaces.Count > 0)
+        {
+            arguments.AddRange(["-Workspaces", string.Join(',', workspaces)]);
         }
 
         // In this terminal, where the person sees how it goes.

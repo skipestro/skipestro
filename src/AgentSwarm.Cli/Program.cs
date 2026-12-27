@@ -18,12 +18,13 @@ var yesOption = new Option<bool>("--yes", "-y") { Description = "Answer yes to q
 
 var target = new Argument<string>("target") { Description = "The worker's machine and user, as ssh takes it: user@host, or a Host of ~/.ssh/config." };
 var id = new Option<string?>("--id") { Description = "The worker's id on its first installation; by default the computer's name." };
-var repositories = new Option<string[]>("--repository", "-r") { Description = "A repository of the master's catalog it is to serve; may be repeated." };
+var repositories = new Option<string[]>("--repository", "-r") { Description = "A repository of the master's catalog it is to take tasks on, alone; may be repeated." };
+var workspaces = new Option<string[]>("--workspace", "-w") { Description = "A workspace of the master's catalog it is to take tasks on; may be repeated." };
 var ports = new Option<int[]>("--port") { Description = "A further port of this machine's localhost its machine is to reach; may be repeated." };
 var components = new Option<string[]>("--component") { Description = "A published component to equip it with, such as an agent or a tool; may be repeated." };
 var add = new Command("add", "Set up a worker on a machine: Herdr, the master's way there and the worker itself. Safe to run again.")
 {
-    target, id, repositories, components, ports, yesOption,
+    target, id, repositories, workspaces, components, ports, yesOption,
 };
 add.SetAction((parsed, ct) => RunAsync(
     parsed,
@@ -34,7 +35,8 @@ add.SetAction((parsed, ct) => RunAsync(
             parsed.GetValue(repositories),
             parsed.GetValue(ports),
             parsed.GetValue(yesOption),
-            parsed.GetValue(components)),
+            parsed.GetValue(components),
+            parsed.GetValue(workspaces)),
         ct)));
 
 var list = new Command("list", "List the workers and the master's tunnels to their machines.");
@@ -59,10 +61,10 @@ plan.SetAction((parsed, ct) => RunSetupAsync(parsed, setup => setup.PlanAsync(pa
 var now = new Option<bool>("--now") { Description = "Do not wait for the worker's task to end: it goes on afterwards." };
 var purge = new Option<bool>("--purge") { Description = "Have components that are removed take their data with them." };
 var renew = new Option<string[]>("--renew-secrets") { Description = "A component whose secrets are to be asked for again; may be repeated." };
-var apply = new Command("apply", "Bring a worker to its description: install, change and remove components and repositories.") { name, now, purge, renew, yesOption };
+var apply = new Command("apply", "Bring a worker to its description: install, change and remove components, repositories and workspaces.") { name, now, purge, renew, yesOption };
 apply.SetAction((parsed, ct) => RunSetupAsync(parsed, setup => setup.ApplyAsync(
     parsed.GetValue(name)!, new ApplyOptions(parsed.GetValue(yesOption), parsed.GetValue(now), parsed.GetValue(purge), parsed.GetValue(renew)), ct)));
-var edit = new Command("edit", "Choose a worker's repositories and components from lists, and bring it to that.") { name, now, purge, yesOption };
+var edit = new Command("edit", "Choose a worker's repositories, workspaces and components from lists, and bring it to that.") { name, now, purge, yesOption };
 edit.SetAction((parsed, ct) => RunSetupAsync(parsed, setup => setup.EditAsync(
     parsed.GetValue(name)!, new ApplyOptions(parsed.GetValue(yesOption), parsed.GetValue(now), parsed.GetValue(purge)), ct)));
 var replace = new Option<bool>("--force") { Description = "Replace the description there is." };

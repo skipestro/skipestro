@@ -81,6 +81,9 @@ internal sealed class FakeMaster(FakeMachine machine) : IMaster
     public Task<IReadOnlyList<string>> GetRepositoriesAsync(CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<string>>(["app", "docs"]);
 
+    public Task<IReadOnlyList<string>> GetWorkspacesAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<string>>(["shop"]);
+
     public Task ControlWorkerAsync(string name, bool run, CancellationToken cancellationToken)
     {
         machine.Steps.Add($"{(run ? "start" : "stop")} {name}");
@@ -144,7 +147,7 @@ internal sealed class FakeMachine : IPrograms
         if (LocalAppData is null)
         {
             // A worker with nothing but its repositories.
-            onLine("""##agentswarm {"workerId":"laptop-7","running":false,"repositories":["app"],"components":[],"values":{},"present":[]}""");
+            onLine("""##agentswarm {"workerId":"laptop-7","running":false,"repositories":["app"],"workspaces":[],"components":[],"values":{},"present":[]}""");
             return Task.FromResult(Ok(""));
         }
 

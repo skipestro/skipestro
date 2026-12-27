@@ -25,7 +25,8 @@ internal sealed record WorkerInfo(
     string? Version,
     IReadOnlyList<string> Repositories,
     DateTimeOffset? LastSeenAt = null,
-    IReadOnlyList<WorkerComponent>? Components = null);
+    IReadOnlyList<WorkerComponent>? Components = null,
+    IReadOnlyList<string>? Workspaces = null);
 
 /// <summary>The master's API, as far as setting up workers needs it.</summary>
 internal interface IMaster
@@ -43,6 +44,9 @@ internal interface IMaster
 
     /// <summary>The names of the repositories in the master's catalog.</summary>
     Task<IReadOnlyList<string>> GetRepositoriesAsync(CancellationToken cancellationToken);
+
+    /// <summary>The names of the workspaces there.</summary>
+    Task<IReadOnlyList<string>> GetWorkspacesAsync(CancellationToken cancellationToken);
 
     /// <summary>Has the master start a worker and keep it running, or close it. Throws if its machine did not do so.</summary>
     Task ControlWorkerAsync(string name, bool run, CancellationToken cancellationToken);
@@ -67,6 +71,9 @@ internal sealed class MasterClient(Uri address) : IMaster, IDisposable
 
     public Task<IReadOnlyList<string>> GetRepositoriesAsync(CancellationToken cancellationToken) =>
         ListAsync<string>("repositories", cancellationToken);
+
+    public Task<IReadOnlyList<string>> GetWorkspacesAsync(CancellationToken cancellationToken) =>
+        ListAsync<string>("workspaces", cancellationToken);
 
     public async Task SaveTunnelAsync(
         string name, string target, IReadOnlyList<string> hostKeys, IReadOnlyList<int> ports, CancellationToken cancellationToken)

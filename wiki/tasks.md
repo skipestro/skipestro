@@ -5,24 +5,31 @@ title: Tasks on the Master
 ## Creation and the working copy
 
 `POST /tasks` → `Queued`. `TaskTargets` works out the task's working copy from the catalog (a repository alone, or
-a workspace's root with members, defaults and test dependencies) into `task_repositories`, each with its task
+a workspace: its root and all its members) into `task_repositories`, each with its task
 branch ([branch-names.md](branch-names.md)). `CatalogValidator` stops the master from starting with a catalog whose
 workspaces point at nothing.
+
+A task is on a repository or on a workspace, and what it is on settles its working copy: a repository is worked on alone whatever
+workspaces it is in, and a workspace always comes whole, so that a session finds the layout its instructions speak of. Another set of
+repositories is another workspace. `tasks.repository` of a workspace task is the root; the repository of its issue is
+apart from it, in `tasks.issue_repository` ([forge.md](forge.md)).
 
 ## Drafts
 
 A `Draft` is a task no worker gets: written by hand (`POST /tasks` with `draft`) or following a free issue
 ([forge.md](forge.md)). `TaskDrafts.QueueAsync` (`POST /tasks/{id}/queue`, MCP `queue_draft`)
 turns the same task into a queued one, with the spec given then. `task_repositories` is filled only at that moment,
-so that a draft reserves no branch name and its branch is named after the final title; the members it asks for wait in
-`tasks.draft_members`.
+so that a draft reserves no branch name and its branch is named after the final title.
 
 ## Scheduling
 
-`Scheduler` (on a timer) picks a registered, online worker that serves every one of those repositories, runs no
+`Scheduler` (on a timer) picks a registered, online worker that is allowed what the task is on, by its name, runs no
 other task and registered the task's agent and the components it needs as ready, sets `Assigned` and enqueues `AssignTask` in one
 transaction. `AssignTask` carries the workspace layout appended to the prompt, and per repository its branch and the forge user the
 master acts as (`IForge.GetUserAsync`) as the author of the agent's commits.
+
+Being allowed a workspace allows no task on its repositories alone, nor the other way round: which of the two a worker takes is for
+the person who sets it up. The worker checks it once more when it runs the task, as its settings may have changed since it registered.
 
 A task without an agent of its own gets `Master:DefaultAgent` when it is first assigned, and keeps it from then on: only
 the agent that ran a session can resume it. The scheduler never falls back to another agent; `TaskAttention` says what

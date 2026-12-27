@@ -404,5 +404,20 @@ internal static class MasterSchema
             UPDATE task_changes SET review_cursor = (SELECT t.review_cursor FROM tasks t WHERE t.id = task_changes.task_id);
             ALTER TABLE tasks DROP COLUMN review_cursor;
             """),
+        new(
+            42,
+            "tasks on a repository or on a workspace",
+            """
+            -- An issue may ask for a task on another repository than its own, or on a workspace; tasks.repository is then
+            -- the one at the top of the working copy.
+            ALTER TABLE tasks ADD COLUMN issue_repository TEXT;
+            UPDATE tasks SET issue_repository = repository WHERE issue_number IS NOT NULL;
+            DROP INDEX tasks_issue;
+            CREATE UNIQUE INDEX tasks_issue ON tasks (issue_repository, issue_number) WHERE issue_number IS NOT NULL;
+            ALTER TABLE tasks DROP COLUMN draft_members;
+
+            -- The workspaces a worker takes tasks on, as a JSON array; its repositories are those it takes tasks on alone.
+            ALTER TABLE workers ADD COLUMN workspaces TEXT NOT NULL DEFAULT '[]';
+            """),
     ];
 }

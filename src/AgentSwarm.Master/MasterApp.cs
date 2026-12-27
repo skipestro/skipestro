@@ -19,16 +19,16 @@ using Microsoft.Extensions.Options;
 namespace AgentSwarm.Master;
 
 /// <summary>
-/// Request body of POST /tasks. A task on a repository of a workspace runs in that workspace, with
-/// the members named here (or its defaults) and, per repository, a base branch other than the catalog's and the name
+/// Request body of POST /tasks. A task is on a repository alone or on a workspace with all its members, so one of the two is
+/// named; with it goes, per repository, a base branch other than the catalog's and the name
 /// of its task branch where the branch template should not make it. Without an agent or a model it runs on the master's default.
 /// What it requires adds to what the catalog does. A draft waits for POST /tasks/{id}/queue, needs no description and takes its branches there.
 /// </summary>
 public sealed record CreateTaskRequest(
-    string Repository,
+    string? Repository,
     string Title,
     string? Description,
-    IReadOnlyList<string>? Members = null,
+    string? Workspace = null,
     IReadOnlyDictionary<string, string>? BaseBranches = null,
     string? Model = null,
     IReadOnlyDictionary<string, string>? Branches = null,
@@ -167,6 +167,7 @@ public static class MasterApp
 
         // What a worker can be set up to serve.
         app.MapGet("/repositories", (IOptions<MasterOptions> options) => options.Value.Repositories.Keys.Order(StringComparer.Ordinal));
+        app.MapGet("/workspaces", (IOptions<MasterOptions> options) => options.Value.Workspaces.Keys.Order(StringComparer.Ordinal));
 
         // Takes a worker out of the swarm for good; its tasks move to other workers.
         workers.MapDelete("/{id}", async (string id, WorkerRegistry registry, CancellationToken ct) =>

@@ -11,12 +11,14 @@ namespace AgentSwarm.Master.Tasks;
 /// review, and <paramref name="Note"/> says why, or why no worker can take a queued one. <paramref name="Stopping"/> is set
 /// for a stopped one that nothing can be done with until its worker confirms the stop. <paramref name="Tokens"/> are
 /// those in and out together; the cost is null when no model it ran on has a price. <paramref name="TakenAt"/> is when
-/// the worker that has the task now was given it, or null while none works on it.
+/// the worker that has the task now was given it, or null while none works on it. The repository of a task on a
+/// workspace is the workspace's root.
 /// </summary>
 public sealed record BoardCard(
     string Id,
     string Title,
     string Repository,
+    string? Workspace,
     string Status,
     bool Waiting,
     bool Stopping,
@@ -54,7 +56,7 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
         await using var connection = await database.OpenAsync(cancellationToken);
         var rows = (await connection.QueryAsync<CardRow>(
             """
-            SELECT t.id AS Id, t.title AS Title, t.repository AS Repository, t.status AS Status, t.worker_id AS WorkerId, t.agent AS Agent,
+            SELECT t.id AS Id, t.title AS Title, t.repository AS Repository, t.workspace AS Workspace, t.status AS Status, t.worker_id AS WorkerId, t.agent AS Agent,
                    t.status = @stopped AND t.stop_pending AS Stopping,
                    t.error AS Error, t.issue_number AS IssueNumber, t.issue_url AS IssueUrl, t.updated_at AS UpdatedAt,
                    (SELECT SUM(u.input_tokens + u.cache_creation_tokens + u.cache_read_tokens + u.output_tokens)
@@ -98,6 +100,7 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
                 row.Id,
                 row.Title,
                 row.Repository,
+                row.Workspace,
                 row.Status,
                 atTerminal || row.Status is SwarmTaskStatus.Stopped or SwarmTaskStatus.Failed,
                 row.Stopping != 0,
@@ -125,6 +128,7 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
         public string Id { get; init; } = "";
         public string Title { get; init; } = "";
         public string Repository { get; init; } = "";
+        public string? Workspace { get; init; }
         public string Status { get; init; } = "";
         public string? WorkerId { get; init; }
         public string? Agent { get; init; }

@@ -14,25 +14,16 @@ public sealed class TaskCreation(TaskStore store, IOptions<MasterOptions> option
     public async Task<TaskCreationResult> CreateAsync(CreateTaskRequest request, CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
-        TaskTarget? target = null;
         var id = Guid.NewGuid().ToString("N");
-        if (string.IsNullOrWhiteSpace(request.Repository))
+        var resolved = TaskTargets.Resolve(options.Value, request.Repository, request.Workspace, request.BaseBranches, request.Branches);
+        if (resolved.Target is not { } target)
         {
-            errors["repository"] = ["Required."];
+            errors[string.IsNullOrWhiteSpace(request.Workspace) ? "repository" : "workspace"] = [.. resolved.Errors];
         }
-        else
+        else if (!request.Draft && !string.IsNullOrWhiteSpace(request.Title) &&
+            await store.BranchErrorsAsync(id, target, request.Title.Trim(), cancellationToken) is { Count: > 0 } unnamed)
         {
-            var resolved = TaskTargets.Resolve(options.Value, request.Repository.Trim(), request.Members, request.BaseBranches, request.Branches);
-            target = resolved.Target;
-            if (resolved.Errors.Count > 0)
-            {
-                errors["repository"] = [.. resolved.Errors];
-            }
-            else if (!request.Draft && !string.IsNullOrWhiteSpace(request.Title) &&
-                await store.BranchErrorsAsync(id, target!, request.Title.Trim(), cancellationToken) is { Count: > 0 } unnamed)
-            {
-                errors["branches"] = [.. unnamed];
-            }
+            errors["branches"] = [.. unnamed];
         }
 
         if (string.IsNullOrWhiteSpace(request.Title))
@@ -62,10 +53,10 @@ public sealed class TaskCreation(TaskStore store, IOptions<MasterOptions> option
 
         var model = string.IsNullOrWhiteSpace(request.Model) ? null : request.Model.Trim();
         var agent = AgentName.Given(request.Agent);
-        var (repository, title, description) = (request.Repository.Trim(), request.Title.Trim(), request.Description ?? "");
+        var (title, description) = (request.Title.Trim(), request.Description ?? "");
         var task = request.Draft
-            ? await store.CreateDraftAsync(repository, title, description, request.Members, model, agent, cancellationToken, request.Requires)
-            : await store.CreateAsync(repository, title, description, cancellationToken, target, model, id, agent, request.Requires);
+            ? await store.CreateDraftAsync(resolved.Target!, title, description, model, agent, cancellationToken, request.Requires)
+            : await store.CreateAsync(resolved.Target!.Top, title, description, cancellationToken, resolved.Target, model, id, agent, request.Requires);
         return new TaskCreationResult(task, errors);
     }
 }
