@@ -32,7 +32,7 @@ internal static class SelfCheck
             try
             {
                 var reply = await nats.RequestAsync(
-                    Subjects.Check,
+                    Subjects.Check(id),
                     ProtocolJson.Serialize(new CheckRequest(id, Protocol.Version, NodeVersion.Current)),
                     requestSerializer: NatsRawSerializer<byte[]>.Default,
                     replySerializer: NatsRawSerializer<byte[]>.Default,

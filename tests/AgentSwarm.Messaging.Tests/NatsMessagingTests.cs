@@ -43,11 +43,13 @@ public sealed class NatsMessagingTests(NatsServer nats) : IClassFixture<NatsServ
         var subject = Subjects.TaskEvents("dedup-worker", "t1");
         var id = Guid.NewGuid();
 
+        // Other tests write to the same stream.
+        var before = (await jetStream.GetStreamAsync(Subjects.EventsStream, cancellationToken: ct)).Info.State.Messages;
         await publisher.PublishAsync(subject, id, new byte[] { 1 }, ct);
         await publisher.PublishAsync(subject, id, new byte[] { 1 }, ct);
 
         var stream = await jetStream.GetStreamAsync(Subjects.EventsStream, cancellationToken: ct);
-        Assert.Equal(1L, stream.Info.State.Messages);
+        Assert.Equal(before + 1, stream.Info.State.Messages);
     }
 
     [Fact]
@@ -103,6 +105,41 @@ public sealed class NatsMessagingTests(NatsServer nats) : IClassFixture<NatsServ
 
         Assert.Equal(1, applied);
         Assert.Equal(1, await CountNotesAsync(workerDb.Database));
+    }
+
+    [Fact]
+    public async Task Event_in_the_name_of_another_worker_or_sent_elsewhere_is_dropped()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var connection = nats.Connect();
+        var jetStream = NatsServer.JetStream(connection);
+        await StreamTopology.EnsureStreamsAsync(jetStream, NullLogger.Instance, ct);
+        await using var db = await TestDatabase.CreateAsync(Notes);
+        var publisher = new NatsPublisher(jetStream);
+        foreach (var (subject, sender, meant) in ((string, string, string)[])[("liar", "victim", "liar"), ("victim", "victim", "moved"), ("victim", "victim", "victim")])
+        {
+            var sent = new Envelope(
+                Guid.NewGuid(), sender, "names", 1, MessageTypes.TaskProgress, Protocol.Version, DateTimeOffset.UtcNow,
+                ProtocolJson.ToElement(new TaskProgress("names", ProgressKind.SessionStarted, $"{subject} {meant}")),
+                Subjects.TaskEvents(meant, "names"));
+            await publisher.PublishAsync(Subjects.TaskEvents(subject, "names"), sent.MessageId, ProtocolJson.Serialize(sent), ct);
+        }
+
+        var consumer = await StreamTopology.EnsureMasterConsumerAsync(jetStream, NullLogger.Instance, ct);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var run = EnvelopeConsumer.RunAsync(
+            consumer,
+            new InboxProcessor(db.Database, new Inbox(TimeProvider.System), new Outbox("master", TimeProvider.System)),
+            (envelope, tx, _) => tx.Connection!.ExecuteAsync("INSERT INTO notes (text) VALUES (@t)", new { t = envelope.Payload.ToString() }, tx),
+            NullLogger.Instance,
+            stop.Token,
+            senderOf: Subjects.EventSender);
+        await WaitUntilAsync(async () => await CountNotesAsync(db.Database) == 1, ct);
+        await stop.CancelAsync();
+        await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(5), ct));
+
+        await using var read = await db.Database.OpenAsync(ct);
+        Assert.Contains("victim victim", Assert.Single(await read.QueryAsync<string>("SELECT text FROM notes")), StringComparison.Ordinal);
     }
 
     private static async Task<long> PendingAsync(NATS.Client.JetStream.NatsJSContext jetStream)

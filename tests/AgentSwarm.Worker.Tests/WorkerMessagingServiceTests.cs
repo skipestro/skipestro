@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using AgentSwarm.Contracts;
 using AgentSwarm.Messaging;
+using AgentSwarm.Messaging.Nats;
 using AgentSwarm.Messaging.Tests;
 using AgentSwarm.Worker.Agents;
 using AgentSwarm.Worker.Execution;
@@ -109,7 +110,7 @@ public sealed class WorkerMessagingServiceTests : IAsyncLifetime
             await NextRegistrationAsync(registrations, 1);
             var command = new Envelope(
                 Guid.NewGuid(), "master", "t1", 1, MessageTypes.ContinueTask, Protocol.Version + 1, DateTimeOffset.UtcNow, ProtocolJson.ToElement(new ContinueTask("t1", "Go on.")));
-            await new AgentSwarm.Messaging.Nats.NatsPublisher(NatsServer.JetStream(masterConnection))
+            await new NatsPublisher(NatsServer.JetStream(masterConnection))
                 .PublishAsync(Subjects.WorkerCommands("worker-1"), command.MessageId, ProtocolJson.Serialize(command), Ct);
 
             await NextRegistrationAsync(registrations, 2);
@@ -165,12 +166,15 @@ public sealed class WorkerMessagingServiceTests : IAsyncLifetime
         public IAsyncEnumerable<AgentEvent> RunAsync(AgentRunRequest request, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
-    /// <summary>Plays the master: accepts each registration and keeps it.</summary>
+    /// <summary>Plays the master: accepts each registration, once there is something for the worker to read from, and keeps it.</summary>
     private static Task AnswerRegistrationsAsync(NatsConnection connection, ConcurrentQueue<RegisterRequest> registrations, CancellationToken cancellationToken) =>
         Task.Run(
             async () =>
             {
-                await foreach (var message in connection.SubscribeAsync(Subjects.Register, serializer: NatsRawSerializer<byte[]>.Default, cancellationToken: cancellationToken))
+                var jetStream = NatsServer.JetStream(connection);
+                await StreamTopology.EnsureStreamsAsync(jetStream, NullLogger.Instance, cancellationToken);
+                await StreamTopology.EnsureWorkerConsumerAsync(jetStream, "worker-1", NullLogger.Instance, cancellationToken);
+                await foreach (var message in connection.SubscribeAsync(Subjects.AllRegistrations, serializer: NatsRawSerializer<byte[]>.Default, cancellationToken: cancellationToken))
                 {
                     registrations.Enqueue(ProtocolJson.Deserialize<RegisterRequest>(message.Data ?? []));
                     await message.ReplyAsync(ProtocolJson.Serialize(new RegisterReply(true)), serializer: NatsRawSerializer<byte[]>.Default, cancellationToken: cancellationToken);

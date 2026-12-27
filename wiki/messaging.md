@@ -18,7 +18,8 @@ ack before the commit.
 - Stream `COMMANDS` (`swarm.worker.<workerId>.cmd`, work queue, one durable consumer per worker) carries
   master→worker commands.
 - Stream `EVENTS` (`swarm.evt.<workerId>.<taskId>`) carries worker→master events to the `master` consumer.
-- Registration is a core NATS request on `swarm.master.register`, sent at start-up and again each time the worker's
+- Only the master creates streams and consumers, a worker's consumer when it takes the worker in: whoever can create one can read what is meant for others.
+- Registration is a core NATS request on `swarm.master.register.<workerId>`, sent at start-up and again each time the worker's
   NATS connection is restored. It lists the tasks the worker holds a row for, each with its assignment number, and
   the master reconciles that list with its own records ([tasks.md](tasks.md)).
 - Heartbeats are core publishes on `swarm.worker.<workerId>.hb` (`Worker:HeartbeatInterval`), which the master
@@ -26,8 +27,11 @@ ack before the commit.
   `Master:WorkerOfflineAfter`.
 
 Subject tokens must match `Subjects.IsValidToken`. The correlation id of task messages is the task id. Every subject
-a worker writes to starts with its own id, so that per-worker NKey permissions can be written as prefixes; a subject
-keyed by the task alone would let any worker publish events for any task.
+a worker writes to names the worker, so that NATS can limit a worker to its own; a subject
+keyed by the task alone would let any worker publish events for any task. The names inside a message are only claims: the master takes nothing whose
+subject names another worker, and a new kind of message needs the same check (`senderOf`, `Subjects.RequestSender`). Replies to a worker go to an inbox of its own (`Subjects.WorkerInbox`).
+NATS does not check where a client has the answers to its requests sent, so a worker could have its own commands delivered to another worker: an envelope
+names the subject it was meant for, and is dropped on any other.
 
 ## Why NATS and not Temporal
 

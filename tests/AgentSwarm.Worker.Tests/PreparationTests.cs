@@ -142,7 +142,7 @@ public sealed class PreparationTests : IAsyncLifetime
 
     private async Task<Master> AnswerAsync(RegisterReply reply)
     {
-        var subscription = await _connection.SubscribeCoreAsync(Subjects.Check, serializer: NatsRawSerializer<byte[]>.Default, cancellationToken: Ct);
+        var subscription = await _connection.SubscribeCoreAsync(Subjects.AllChecks, serializer: NatsRawSerializer<byte[]>.Default, cancellationToken: Ct);
         await _connection.PingAsync(Ct);
         return new Master(subscription, reply);
     }

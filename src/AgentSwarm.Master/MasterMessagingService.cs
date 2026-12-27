@@ -31,7 +31,7 @@ public sealed class MasterMessagingService(
             AnswerRegistrationsAsync(stoppingToken),
             AnswerChecksAsync(stoppingToken),
             RecordHeartbeatsAsync(stoppingToken),
-            EnvelopeConsumer.RunAsync(consumer, inboxProcessor, eventHandler.HandleAsync, logger, stoppingToken));
+            EnvelopeConsumer.RunAsync(consumer, inboxProcessor, eventHandler.HandleAsync, logger, stoppingToken, senderOf: Subjects.EventSender));
     }
 
     /// <summary>
@@ -68,7 +68,7 @@ public sealed class MasterMessagingService(
     private async Task AnswerChecksAsync(CancellationToken stoppingToken)
     {
         await foreach (var message in nats.SubscribeAsync(
-            Subjects.Check,
+            Subjects.AllChecks,
             serializer: NatsRawSerializer<byte[]>.Default,
             cancellationToken: stoppingToken))
         {
@@ -76,7 +76,7 @@ public sealed class MasterMessagingService(
             try
             {
                 var request = ProtocolJson.Deserialize<CheckRequest>(message.Data ?? []);
-                reply = WorkerRegistry.Judge(request.WorkerId, request.ProtocolVersion);
+                reply = Mismatch(message.Subject, request.WorkerId) ?? WorkerRegistry.Judge(request.WorkerId, request.ProtocolVersion);
                 logger.LogInformation("Version {Version} on trial for worker {WorkerId}: {Result}.", request.Version, request.WorkerId, reply.Accepted ? "accepted" : reply.Reason);
             }
             catch (JsonException)
@@ -91,10 +91,16 @@ public sealed class MasterMessagingService(
         }
     }
 
+    /// <summary>Refuses a request in another worker's name: the server lets a worker ask only on its own subjects.</summary>
+    private static RegisterReply? Mismatch(string subject, string workerId) =>
+        string.Equals(Subjects.RequestSender(subject), workerId, StringComparison.Ordinal)
+            ? null
+            : new RegisterReply(false, $"'{workerId}' cannot be registered on {subject}.");
+
     private async Task AnswerRegistrationsAsync(CancellationToken stoppingToken)
     {
         await foreach (var message in nats.SubscribeAsync(
-            Subjects.Register,
+            Subjects.AllRegistrations,
             serializer: NatsRawSerializer<byte[]>.Default,
             cancellationToken: stoppingToken))
         {
@@ -102,9 +108,11 @@ public sealed class MasterMessagingService(
             try
             {
                 var request = ProtocolJson.Deserialize<RegisterRequest>(message.Data ?? []);
-                reply = await registry.RegisterAsync(request, stoppingToken);
+                reply = Mismatch(message.Subject, request.WorkerId) ?? await registry.RegisterAsync(request, stoppingToken);
                 if (reply.Accepted)
                 {
+                    // Before the reply, after which the worker reads from it.
+                    await StreamTopology.EnsureWorkerConsumerAsync(jetStream, request.WorkerId, logger, stoppingToken);
                     try
                     {
                         await reconciler.ReconcileAsync(request.WorkerId, request.Tasks ?? [], stoppingToken);

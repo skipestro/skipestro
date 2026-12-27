@@ -17,11 +17,11 @@ public static partial class Subjects
     /// <summary>All subjects of the <see cref="EventsStream"/>.</summary>
     public const string AllEvents = "swarm.evt.>";
 
-    /// <summary>Core request/reply subject for worker registration.</summary>
-    public const string Register = "swarm.master.register";
+    /// <summary>All core request/reply subjects workers register on.</summary>
+    public const string AllRegistrations = "swarm.master.register.*";
 
-    /// <summary>Core request/reply subject on which a version of the worker on trial asks whether it would be taken in.</summary>
-    public const string Check = "swarm.master.check";
+    /// <summary>All core request/reply subjects on which versions of a worker on trial ask whether they would be taken in.</summary>
+    public const string AllChecks = "swarm.master.check.*";
 
     /// <summary>All heartbeat subjects, which core NATS carries.</summary>
     public const string AllHeartbeats = "swarm.worker.*.hb";
@@ -29,6 +29,29 @@ public static partial class Subjects
     public static string WorkerCommands(string workerId) => $"swarm.worker.{Token(workerId)}.cmd";
 
     public static string WorkerHeartbeat(string workerId) => $"swarm.worker.{Token(workerId)}.hb";
+
+    public static string Registration(string workerId) => $"swarm.master.register.{Token(workerId)}";
+
+    public static string Check(string workerId) => $"swarm.master.check.{Token(workerId)}";
+
+    /// <summary>What the subjects of the replies to a worker start with, in place of the prefix all clients share: no worker is to read another's.</summary>
+    public static string WorkerInbox(string workerId) => $"_INBOX_{Token(workerId)}";
+
+    /// <summary>The worker a registration or a check comes from, or null if the subject is neither.</summary>
+    public static string? RequestSender(string subject)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        var parts = subject.Split('.');
+        return parts is ["swarm", "master", "register" or "check", var id] && IsValidToken(id) ? id : null;
+    }
+
+    /// <summary>The worker an event comes from, or null if the subject is not one of events.</summary>
+    public static string? EventSender(string subject)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+        var parts = subject.Split('.');
+        return parts is ["swarm", "evt", var id, _] && IsValidToken(id) ? id : null;
+    }
 
     /// <summary>The worker a heartbeat subject names, or null if the subject is no heartbeat subject.</summary>
     public static string? HeartbeatSender(string subject)

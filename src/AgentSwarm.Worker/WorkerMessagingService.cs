@@ -50,7 +50,6 @@ public sealed class WorkerMessagingService(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var settings = options.Value;
-        await StreamTopology.EnsureStreamsAsync(jetStream, logger, stoppingToken);
         await CheckComponentsAsync(stoppingToken);
         if (!_components.Any(c => c.Kind == WorkerComponent.AgentKind))
         {
@@ -70,7 +69,7 @@ public sealed class WorkerMessagingService(
         nats.ConnectionOpened += OnOpened;
         try
         {
-            var consumer = await StreamTopology.EnsureWorkerConsumerAsync(jetStream, settings.Id, logger, stoppingToken);
+            var consumer = await StreamTopology.GetWorkerConsumerAsync(jetStream, settings.Id, logger, stoppingToken);
             logger.LogInformation("Worker {WorkerId} is waiting for tasks.", settings.Id);
             await Task.WhenAll(
                 ConsumeCommandsAsync(consumer, settings, stoppingToken),
@@ -247,7 +246,7 @@ public sealed class WorkerMessagingService(
                     icons,
                     settings.Workspaces);
                 var reply = await nats.RequestAsync(
-                    Subjects.Register,
+                    Subjects.Registration(settings.Id),
                     ProtocolJson.Serialize(request),
                     requestSerializer: NatsRawSerializer<byte[]>.Default,
                     replySerializer: NatsRawSerializer<byte[]>.Default,

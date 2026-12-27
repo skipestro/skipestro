@@ -6,7 +6,8 @@ using NATS.Client.JetStream.Models;
 namespace AgentSwarm.Messaging.Nats;
 
 /// <summary>
-/// JetStream streams and consumers of the swarm, created idempotently on start-up.
+/// JetStream streams and consumers of the swarm. The master alone creates them, idempotently: a worker that could would also be able
+/// to read what is meant for others.
 /// </summary>
 public static class StreamTopology
 {
@@ -64,6 +65,15 @@ public static class StreamTopology
             Subjects.WorkerCommands(workerId),
             logger,
             cancellationToken);
+
+    /// <summary>The consumer of a worker's commands, which the master has made once it has taken the worker in.</summary>
+    public static async Task<INatsJSConsumer> GetWorkerConsumerAsync(
+        INatsJSContext jetStream, string workerId, ILogger logger, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(jetStream);
+        return await UntilAnsweredAsync(
+            () => jetStream.GetConsumerAsync(Subjects.CommandsStream, WorkerConsumer(workerId), cancellationToken), logger, cancellationToken);
+    }
 
     public static Task<INatsJSConsumer> EnsureMasterConsumerAsync(
         INatsJSContext jetStream,

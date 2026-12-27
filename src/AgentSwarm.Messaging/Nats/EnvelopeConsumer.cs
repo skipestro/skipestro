@@ -12,7 +12,9 @@ namespace AgentSwarm.Messaging.Nats;
 /// </summary>
 /// <remarks>
 /// With <c>ownProtocolOnly</c> it returns at the first envelope of another protocol version and leaves it, and what comes after
-/// it, in the stream for a version that understands them.
+/// it, in the stream for a version that understands them. With <c>senderOf</c> it drops what names another sender than its subject does:
+/// the server lets a node write only to its own subjects, while an envelope can say anything. A message sent to another subject than
+/// it is found on is dropped too: a node may have the server deliver what is its own to anybody, as a reply.
 /// </remarks>
 public static class EnvelopeConsumer
 {
@@ -25,7 +27,8 @@ public static class EnvelopeConsumer
         EnvelopeHandler handler,
         ILogger logger,
         CancellationToken cancellationToken,
-        bool ownProtocolOnly = false)
+        bool ownProtocolOnly = false,
+        Func<string, string?>? senderOf = null)
     {
         ArgumentNullException.ThrowIfNull(consumer);
         ArgumentNullException.ThrowIfNull(processor);
@@ -43,6 +46,20 @@ public static class EnvelopeConsumer
             catch (JsonException ex)
             {
                 logger.LogError(ex, "Dropping a message on {Subject} that is not a valid envelope.", message.Subject);
+                await message.AckTerminateAsync(cancellationToken: cancellationToken);
+                continue;
+            }
+
+            if (senderOf is not null && !string.Equals(senderOf(message.Subject), envelope.Sender, StringComparison.Ordinal))
+            {
+                logger.LogError("Dropping a {Type} on {Subject} that says it is from {Sender}.", envelope.Type, message.Subject, envelope.Sender);
+                await message.AckTerminateAsync(cancellationToken: cancellationToken);
+                continue;
+            }
+
+            if (envelope.Subject is not null && envelope.Subject != message.Subject)
+            {
+                logger.LogError("Dropping a {Type} on {Subject} that was sent to {Meant}.", envelope.Type, message.Subject, envelope.Subject);
                 await message.AckTerminateAsync(cancellationToken: cancellationToken);
                 continue;
             }

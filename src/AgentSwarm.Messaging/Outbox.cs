@@ -39,7 +39,8 @@ public sealed class Outbox(string senderId, TimeProvider timeProvider)
             type,
             Protocol.Version,
             timeProvider.GetUtcNow(),
-            ProtocolJson.ToElement(payload));
+            ProtocolJson.ToElement(payload),
+            subject);
 
         await connection.ExecuteAsync(
             """

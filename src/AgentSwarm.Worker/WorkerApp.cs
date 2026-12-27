@@ -38,7 +38,7 @@ public static class WorkerApp
             throw new InvalidOperationException($"Worker id '{options.Id}' may contain only letters, digits, '-' and '_'.");
         }
 
-        builder.Services.AddSwarmMessaging(options.Id, options.DatabasePath, options.NatsUrl, WorkerSchema.Migrations);
+        builder.Services.AddSwarmMessaging(options.Id, options.DatabasePath, options.NatsUrl, WorkerSchema.Migrations, inbox: Subjects.WorkerInbox(options.Id));
         builder.Services.AddSingleton<GitWorkspaceManager>();
         builder.Services.AddSingleton<ComponentChecker>();
         builder.Services.AddSingleton<RepositoryHooks>();

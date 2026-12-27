@@ -13,6 +13,7 @@ namespace AgentSwarm.Contracts;
 /// <param name="ProtocolVersion">Version of the protocol the sender speaks.</param>
 /// <param name="CreatedAt">When the sender created the message.</param>
 /// <param name="Payload">Type-specific body.</param>
+/// <param name="Subject">The subject it was sent to, so that a copy that turns up on another one is known for what it is.</param>
 public sealed record Envelope(
     Guid MessageId,
     string Sender,
@@ -21,7 +22,8 @@ public sealed record Envelope(
     string Type,
     int ProtocolVersion,
     DateTimeOffset CreatedAt,
-    JsonElement Payload)
+    JsonElement Payload,
+    string? Subject = null)
 {
     public T PayloadAs<T>() =>
         Payload.Deserialize<T>(ProtocolJson.Options)

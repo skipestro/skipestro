@@ -45,6 +45,17 @@ public class ContractsTests
     }
 
     [Fact]
+    public void Subjects_a_worker_writes_to_name_it()
+    {
+        Assert.Equal("worker-a", Subjects.EventSender(Subjects.TaskEvents("worker-a", "t1")));
+        Assert.Equal("worker-a", Subjects.RequestSender(Subjects.Registration("worker-a")));
+        Assert.Equal("worker-a", Subjects.RequestSender(Subjects.Check("worker-a")));
+        Assert.Null(Subjects.EventSender("swarm.evt.worker-a.t1.more"));
+        Assert.Null(Subjects.EventSender(Subjects.Registration("worker-a")));
+        Assert.Null(Subjects.RequestSender("swarm.master.register"));
+    }
+
+    [Fact]
     public void Heartbeat_subject_names_its_worker()
     {
         Assert.Equal("swarm.worker.worker-a.hb", Subjects.WorkerHeartbeat("worker-a"));
