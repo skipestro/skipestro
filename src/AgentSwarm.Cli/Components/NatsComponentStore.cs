@@ -86,7 +86,7 @@ internal sealed class NatsComponentStore(Uri address, string keyPath) : ICompone
         }
         catch (NatsException ex)
         {
-            throw new CliException($"NATS at {address} did not do what was asked: {ex.Message}");
+            throw new CliException($"NATS at {address} did not do what was asked: {ex.GetBaseException().Message}");
         }
     }
 }

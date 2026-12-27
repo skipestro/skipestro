@@ -72,6 +72,18 @@ function Set-NodeSettingsVariable([string]$Service, [string]$Settings, [hashtabl
     Set-ItemProperty -Path $key -Name Environment -Type MultiString -Value ($own + $others)
 }
 
+# Runs the script with these variables set in this session's environment, and as they were again afterwards.
+function Invoke-WithEnvironment([hashtable]$Variables, [scriptblock]$Script) {
+    $before = @{}
+    foreach ($name in $Variables.Keys) {
+        $before[$name] = [Environment]::GetEnvironmentVariable($name)
+        [Environment]::SetEnvironmentVariable($name, $Variables[$name])
+    }
+
+    try { & $Script }
+    finally { foreach ($name in $before.Keys) { [Environment]::SetEnvironmentVariable($name, $before[$name]) } }
+}
+
 function Invoke-Icacls {
     icacls @args /Q | Out-Null
     if ($LASTEXITCODE -ne 0) {

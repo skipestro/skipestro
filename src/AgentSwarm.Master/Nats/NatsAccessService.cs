@@ -39,7 +39,7 @@ public sealed class NatsAccessService(
                 var workers = await tunnels.ListNatsWorkersAsync(stoppingToken);
                 access.Write(workers);
                 await ReloadAsync(stoppingToken);
-                logger.LogInformation("NATS lets in the workers {Workers}.", string.Join(", ", workers.Select(w => w.Id)));
+                logger.LogInformation("NATS lets in the workers {Workers}.", workers.Count == 0 ? "(none yet)" : string.Join(", ", workers.Select(w => w.Id)));
             }
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {

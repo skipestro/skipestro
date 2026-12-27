@@ -186,6 +186,25 @@ AUTH="Authorization: Bearer $(cat /c/ProgramData/AgentSwarm/Access/api-key)"
 
 For another key, remove the file and restart the service `AgentSwarm-Master`, as an administrator.
 
+### Keys for NATS
+
+An installed NATS server lets in only nodes with a key of their own. The master, the `agentswarm` command and every worker make theirs themselves, and
+`agentswarm worker add` tells the master the public half of a worker's; there is nothing to copy by hand. A worker may then send its own messages and
+read its own commands and the releases, no more. `agentswarm components` uses `C:\ProgramData\AgentSwarm\Access\nats-components.key`, which the same people can read
+as the key of the API. The server of `compose.yaml` asks for no keys.
+
+An installation whose NATS lets everybody in yet, or whose workers have no keys, is brought there in this order, so that no worker is locked out:
+
+1. Update the master, by its button or the installer's build, and wait until the workers are at its version, with which they make their keys.
+2. Run `agentswarm worker add user@host` for every worker, which may go on running. It says that NATS lets the worker in with its own key.
+3. Run `deploy/install-master.ps1`, as an administrator. From then on NATS asks for keys.
+
+A worker that was off meanwhile comes too late to update itself: `agentswarm worker stop <id>`, then `agentswarm worker add user@host`, which installs the
+new version and hands over its key. If a worker's key may be known to others, close the worker, remove `data\nats.key` in its folder, start it, which makes
+another that NATS does not know yet, and run `agentswarm worker add` again.
+
+A worker's agent runs as the worker's user and can read its key, so it can pass itself off as that one worker.
+
 ### Tasks by hand
 
 Create a task and follow it:
@@ -540,7 +559,7 @@ Invoke-RestMethod -Method Post http://localhost:5080/update -Headers (agentswarm
 The service `AgentSwarm-Updater` then replaces the master and the `agentswarm` command, which takes the master off for a
 moment; the workers go on meanwhile. A version that does not come up gives way to the last one. NATS and the services
 themselves are changed only by the installer, which also has to be run once for the updater to be there. A version that brings the [key](#the-key-of-the-api) to
-a master installed before it had one lets nobody in until the installer was run.
+a master installed before it had one lets nobody in until the installer was run. [Keys for NATS](#keys-for-nats) are asked for only after that as well.
 
 ## Installing a worker on Windows
 
@@ -559,7 +578,7 @@ agentswarm worker remove <id>                               # closes the tunnel;
 ```
 
 It adds the machine to Herdr, lets the master's key in there for port forwarding and for starting and stopping the worker,
-has the master open its tunnel to NATS and the forge (`--port` adds ports), installs the worker and has the master start it.
+has the master open its tunnel to NATS and the forge (`--port` adds ports), installs the worker, has [NATS let it in](#keys-for-nats) and has the master start it.
 A new worker's repositories, workspaces and components are chosen from lists unless they are given; `agentswarm worker edit <id>` changes them later.
 Every step is skipped where it is done already, so run it again after a failure, or, with the worker stopped, to change its
 settings. The worker's user must not be an administrator there.
@@ -573,7 +592,8 @@ A worker on the master's own machine is set up the same way, for a user of its o
 (`deploy/setup-ssh-server.ps1`, [Preparing a machine](#preparing-a-machine)):
 `agentswarm worker add agent@localhost`. It gets no tunnel, as it reaches everything without one.
 
-To do without the master's hand on it, or to set further options, run the worker's installer itself:
+To do without the master's hand on it, or to set further options, run the worker's installer itself; an installed NATS server lets it in only after
+`agentswarm worker add`:
 
 ```powershell
 pwsh deploy/publish.ps1                                                   # if not built yet

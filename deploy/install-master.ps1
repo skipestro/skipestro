@@ -15,18 +15,21 @@
       <InstallRoot>\Cli                          the agentswarm command, on the machine's PATH, with the worker it installs
       <InstallRoot>\Updater                      replaces the master and the command by a newer release, as a service with the
                                                  system's rights that the master may start but not tell what to install
-      <DataRoot>\NATS                            NATS configuration and JetStream storage
+      <DataRoot>\NATS                            NATS configuration and JetStream storage; access\ has who NATS lets in, which the
+                                                 master writes
       <DataRoot>\Master\appsettings.json         the master's settings of this installation;
                                                  readable only by the service and administrators
       <DataRoot>\Master\data                     the master's database, the catalog with it; copies from before updates are in ..\backup
       <DataRoot>\Updater                         how far an update has come
       %ProgramData%\AgentSwarm\Access\api-key    the key of the master's API and MCP server, made by the master; readable by the
                                                  service, administrators and the people the installer was run for
+      %ProgramData%\AgentSwarm\Access\nats-components.key   the key the agentswarm command publishes components with, likewise
 
     Everything under <DataRoot> is closed to other users of the machine; to look at the database or the logs, be an administrator.
 
     NATS and the master listen on localhost only: workers on other machines reach them through the master's tunnels, which
-    `agentswarm worker add` sets up.
+    `agentswarm worker add` sets up. NATS lets in only who has a key: the master, the agentswarm command, and the workers whose key
+    `agentswarm worker add` has given to the master.
 
 .EXAMPLE
     pwsh deploy/publish.ps1
@@ -151,7 +154,6 @@ $natsLog = (Join-Path $natsData 'nats.log').Replace('\', '/')
 @"
 # Written by install-master.ps1; replaced on every install.
 listen: 127.0.0.1:4222
-http: 127.0.0.1:8222
 jetstream {
   store_dir: "$store"
 }
@@ -159,9 +161,13 @@ jetstream {
 log_file: "$natsLog"
 logfile_size_limit: 10MB
 logfile_max_num: 5
+# Who may connect, and what they may do; written by the master.
+include 'access/access.conf'
 "@ | Set-Content -Path $natsConfig -Encoding utf8NoBOM
 Set-NodeService $natsService 'AgentSwarm NATS' "`"$(Join-Path $natsProgram 'nats-server.exe')`" --config `"$natsConfig`"" 'The NATS server with JetStream that carries the AgentSwarm messages.'
 Grant-ServiceAccess $natsData $natsService
+# Of NATS' files the master may change this folder's alone.
+$natsAccess = Join-Path $natsData 'access'
 
 # The master: the program replaced, the settings written only once.
 Copy-Program $Source $masterProgram
@@ -183,9 +189,25 @@ Set-NodeService $masterService 'AgentSwarm Master' "`"$(Join-Path $masterProgram
 Grant-ServiceAccess (Join-Path $masterData 'data') $masterService
 Protect-Secret $settings $masterService
 Set-KeyFolder $access $masterService $userSid
-Set-NodeSettingsVariable $masterService $settings @{
+Grant-ServiceAccess $natsAccess $masterService
+$natsSettings = @{
+    Master__NatsAccess__File = (Join-Path $natsAccess 'access.conf')
+    Master__NatsAccess__ComponentsKeyPath = (Join-Path $access 'nats-components.key')
+}
+Set-NodeSettingsVariable $masterService $settings (@{
     Master__Releases__StatusPath = (Join-Path $updaterData 'status.json')
     Master__ApiKeyPath = (Join-Path $access 'api-key')
+} + $natsSettings)
+
+# NATS starts before the master, so it has to know the master's key by then.
+Invoke-WithEnvironment ($natsSettings + @{ AGENTSWARM_CONFIG = $settings }) {
+    & (Join-Path $masterProgram 'AgentSwarm.Master.exe') nats-access
+    if ($LASTEXITCODE -ne 0) { throw "The keys for NATS could not be made (exit code $LASTEXITCODE)." }
+}
+
+$problems = & (Join-Path $natsProgram 'nats-server.exe') -t --config $natsConfig 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) {
+    throw "NATS would not start with $natsConfig, so it and the master stay off: $problems"
 }
 
 # The updater; its folder is closed to others, as it writes there with the system's rights.
@@ -218,6 +240,7 @@ foreach ($dependent in $dependents) {
 
 Write-Host "The master $(Get-ProgramVersion (Join-Path $masterProgram 'AgentSwarm.Master.exe')) is running: $Url/ (settings: $settings)."
 Write-Host "$User may use it, with the key in $access."
+Write-Host 'NATS lets in only workers whose key the master has; for one that does not come online: agentswarm worker add user@host.'
 Write-Host 'The panel in Herdr has to know the key too: agentswarm dashboard install, in a new terminal, without administrator rights.'
 Write-Host 'What it works on, in a new terminal: agentswarm forge add <name>, then agentswarm repository add.'
 Write-Host 'Workers on other machines: agentswarm worker add user@host, in a new terminal, without administrator rights.'

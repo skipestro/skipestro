@@ -272,7 +272,8 @@ public sealed class WorkerMessagingService(
             }
             catch (NatsException ex)
             {
-                logger.LogWarning("The master did not answer the registration ({Reason}); retrying.", ex.Message);
+                // The client says only that it could not connect; why, such as a key NATS does not know, is further in.
+                logger.LogWarning("The master did not answer the registration ({Reason}); retrying.", ex.GetBaseException().Message);
                 await Task.Delay(RegisterRetryDelay, timeProvider, stoppingToken);
             }
         }

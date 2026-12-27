@@ -23,7 +23,7 @@ the rights on the folder it lies in are the whole of the authorization: Windows 
 - It keeps out other users, not programs of a person who may read it. And whoever takes the port while the master is off gets the key from
   the panel, which goes on asking: accepted, as only TLS would prevent it. A key that may be known is replaced by removing its file.
 - The key would be worth little if the database could be read past it, and `ProgramData` lets every user read. So the installer closes the whole of
-  `ProgramData\AgentSwarm`, and a folder in it is open only to whom it is granted. The person sees the names there and the key, nothing more.
+  `ProgramData\AgentSwarm`, and a folder in it is open only to whom it is granted. The person sees the names there and the keys in `Access`, nothing more.
 
 ## Who may do what in NATS
 
@@ -37,7 +37,8 @@ and asked for later.
 - The swarm's streams are in the account of those who are not said to be in another. Naming an account for them would start anew with empty streams.
 - The system account, which has the server read the file again, has a key of its own, so that no other connection can do so.
 - The master writes the file again at every start, but NATS starts first. So the file lets the master in before it ever ran
-  (`AgentSwarm.Master.exe nats-access`), and a key of the master that was removed takes the installer.
+  (`AgentSwarm.Master.exe nats-access`, run by the installer), and a key of the master that was removed takes the installer. Of NATS' folder the master may
+  change only `access`: the rest of the server's settings is not its business.
 - A worker may write only to subjects that name it, and read its own commands and the releases. A new subject or stream has to be
   added in `NatsAccess`, or the server drops it, which the sender hears nothing of but a timeout.
 - An agent runs as its worker's user, so it can read that key and pass itself off as that worker, but as no other and not as the master.
