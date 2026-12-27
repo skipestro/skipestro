@@ -1261,6 +1261,8 @@ public sealed class ForgeFlowTests : IAsyncLifetime
             return Task.CompletedTask;
         }
 
+        public Task<IReadOnlyList<ForgeProject>> GetProjectsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<ForgeUser> GetUserAsync(CancellationToken cancellationToken) =>
             Unreachable ? throw new ForgeException("no connection") : Task.FromResult(new ForgeUser("Swarm Bot", "bot@forge"));
     }

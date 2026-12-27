@@ -21,6 +21,9 @@ public interface IForgeRegistry
 
     /// <summary>The repository by catalog name, or null if it is not on a forge.</summary>
     ForgeRepository? Find(string name);
+
+    /// <summary>A configured forge by its name, also one without repositories; null if there is none.</summary>
+    IForge? FindForge(string name);
 }
 
 /// <summary>Connects to every configured forge, through the factory of its type, and anew when its settings change.</summary>
@@ -40,6 +43,8 @@ public sealed class ForgeRegistry(ICatalog catalog, IOptions<MasterOptions> opti
     public IReadOnlyList<ForgeRepository> Repositories => [.. Now().Repositories.Values];
 
     public ForgeRepository? Find(string name) => Now().Repositories.GetValueOrDefault(name);
+
+    public IForge? FindForge(string name) => Now().Connected.GetValueOrDefault(name);
 
     public void Dispose()
     {
@@ -92,8 +97,8 @@ public sealed class ForgeRegistry(ICatalog catalog, IOptions<MasterOptions> opti
             .Select(g => new ConnectedForge(g.Key, connections[g.Key].Connection.Watcher, [.. g.OrderBy(r => r.Name, StringComparer.Ordinal)]))
             .Select(f => before.FirstOrDefault(b => b.Name == f.Name && b.Watcher == f.Watcher && b.Repositories.SequenceEqual(f.Repositories)) ?? f)
             .ToList();
-        return new Known(content, forges, repositories);
+        return new Known(content, forges, repositories, connections.ToDictionary(c => c.Key, c => c.Value.Connection.Forge, StringComparer.Ordinal));
     }
 
-    private sealed record Known(CatalogContent Content, IReadOnlyList<ConnectedForge> Forges, IReadOnlyDictionary<string, ForgeRepository> Repositories);
+    private sealed record Known(CatalogContent Content, IReadOnlyList<ConnectedForge> Forges, IReadOnlyDictionary<string, ForgeRepository> Repositories, IReadOnlyDictionary<string, IForge> Connected);
 }

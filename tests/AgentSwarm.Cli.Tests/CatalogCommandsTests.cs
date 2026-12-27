@@ -1,0 +1,252 @@
+using System.CommandLine;
+using System.Text;
+using AgentSwarm.Cli.Catalog;
+
+namespace AgentSwarm.Cli.Tests;
+
+public sealed class CatalogCommandsTests : IDisposable
+{
+    private readonly FakeTerminal _terminal = new();
+    private readonly FakeCatalogMaster _master = new();
+    private readonly LocalMachine _machine = new();
+    private readonly FakeMaster _workers;
+    private readonly CatalogCommands _commands;
+    private readonly string _folder = Directory.CreateTempSubdirectory("cli-catalog").FullName;
+
+    public CatalogCommandsTests()
+    {
+        _workers = new FakeMaster(new FakeMachine());
+        _machine.LocalAppData = _folder;
+        _commands = new CatalogCommands(_terminal, _master, new RepositoryReach(_machine, _workers));
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public void Dispose()
+    {
+        // Git writes its objects read-only.
+        foreach (var file in new DirectoryInfo(_folder).EnumerateFiles("*", SearchOption.AllDirectories))
+        {
+            file.Attributes = FileAttributes.Normal;
+        }
+
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    [Fact]
+    public async Task Forge_is_added_with_a_token_that_is_asked_for_and_tried()
+    {
+        _master.Forges.Clear();
+        _terminal.Answer = "https://forge.example";
+        _terminal.Secret = "secret";
+
+        await _commands.AddForgeAsync("main", null, null, null, Ct);
+
+        Assert.Equal("forge main forgejo https://forge.example secret", Assert.Single(_master.Changes));
+        Assert.Contains(_terminal.Lines, l => l.Contains("can write to 2 repositories", StringComparison.Ordinal));
+        Assert.DoesNotContain(_terminal.Lines, l => l.Contains("secret", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Forge_that_refuses_the_token_is_told_of()
+    {
+        _master.ForgeError = "Forgejo answered 401";
+
+        await _commands.EditForgeAsync("main", null, "wrong", Ct);
+
+        Assert.Equal("The master cannot use it yet: Forgejo answered 401", _terminal.Lines[^1]);
+    }
+
+    [Fact]
+    public async Task Another_address_asks_for_the_token_anew_and_another_token_for_nothing()
+    {
+        _terminal.Interactive = false;
+        await _commands.EditForgeAsync("main", null, "other", Ct);
+        Assert.Equal("forge main forgejo https://forge.example other", _master.Changes[^1]);
+
+        var refused = await Assert.ThrowsAsync<CliException>(() => _commands.EditForgeAsync("main", "https://new.example", null, Ct));
+
+        Assert.Contains("--token-file", refused.Message, StringComparison.Ordinal);
+        Assert.Single(_master.Changes);
+    }
+
+    [Fact]
+    public async Task List_of_forges_has_the_kinds_that_are_not_configured()
+    {
+        _master.ForgeTypes.Add("github");
+
+        await _commands.ListForgesAsync(Ct);
+
+        Assert.Equal(["FORGE  TYPE     STATE           ADDRESS", "main   forgejo  configured      https://forge.example", "-      github   not configured"], _terminal.Lines);
+    }
+
+    [Fact]
+    public async Task Repositories_are_chosen_from_those_of_the_forge_that_the_catalog_lacks()
+    {
+        _terminal.Chosen["Repositories"] = ["team/docs"];
+
+        await _commands.AddRepositoryAsync(null, new RepositoryOptions(Requires: ["docker"]), check: false, Ct);
+
+        Assert.Equal([new Choice("team/docs")], Assert.Single(_terminal.Lists));
+        Assert.Equal("repository docs ssh://git@forge/team/docs.git trunk  main team/docs [docker]", Assert.Single(_master.Changes));
+    }
+
+    [Fact]
+    public async Task Repository_named_on_the_command_line_takes_what_is_missing_from_the_forge()
+    {
+        _terminal.Interactive = false;
+
+        await _commands.AddRepositoryAsync("manual", new RepositoryOptions(Project: "team/docs", BaseBranch: "develop"), check: false, Ct);
+        await _commands.AddRepositoryAsync(null, new RepositoryOptions(Url: "git@elsewhere:team/tool.git"), check: false, Ct);
+
+        Assert.Equal(
+            ["repository manual ssh://git@forge/team/docs.git develop  main team/docs []", "repository tool git@elsewhere:team/tool.git main    []"],
+            _master.Changes);
+        var unknown = await Assert.ThrowsAsync<CliException>(() => _commands.AddRepositoryAsync(null, new RepositoryOptions(Project: "team/ghost"), false, Ct));
+        Assert.Contains("cannot write to 'team/ghost'", unknown.Message, StringComparison.Ordinal);
+        var there = await Assert.ThrowsAsync<CliException>(() => _commands.AddRepositoryAsync("app", new RepositoryOptions(Url: "x"), false, Ct));
+        Assert.Contains("repository edit app", there.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Edit_changes_only_what_is_given_and_an_empty_value_clears()
+    {
+        await _commands.EditRepositoryAsync("app", new RepositoryOptions(BaseBranch: "develop"), check: false, Ct);
+        await _commands.EditRepositoryAsync("app", new RepositoryOptions(BranchTemplate: "", Forge: "", Requires: [""]), check: false, Ct);
+
+        Assert.Equal(
+            ["repository app ssh://git@forge/team/app.git develop x/{slug} main team/app [docker]", "repository app ssh://git@forge/team/app.git main    []"],
+            _master.Changes);
+    }
+
+    [Fact]
+    public async Task Workspace_is_made_of_repositories_chosen_from_lists_or_given()
+    {
+        _master.Repositories["api"] = new RepositoryInfo("x", "main");
+        _terminal.One["Root"] = "app";
+        _terminal.Chosen["Members"] = ["api"];
+        await _commands.AddWorkspaceAsync("shop", new WorkspaceOptions(), Ct);
+
+        _terminal.Interactive = false;
+        await _commands.AddWorkspaceAsync("other", new WorkspaceOptions("app", ["api=services/api"], ["docker"]), Ct);
+
+        Assert.Equal(["workspace shop app api=api []", "workspace other app api=services/api [docker]"], _master.Changes);
+        await Assert.ThrowsAsync<CliException>(() => _commands.AddWorkspaceAsync("third", new WorkspaceOptions(), Ct));
+    }
+
+    [Fact]
+    public async Task Nothing_is_removed_without_a_yes()
+    {
+        _terminal.Interactive = false;
+
+        await Assert.ThrowsAsync<CliException>(() => _commands.RemoveRepositoryAsync("app", yes: false, Ct));
+        await _commands.RemoveRepositoryAsync("app", yes: true, Ct);
+
+        Assert.Equal("remove repository app", Assert.Single(_master.Changes));
+    }
+
+    [Fact]
+    public async Task Worker_s_machine_tells_whether_it_gets_at_a_repository_and_its_branch()
+    {
+        var remote = Path.Combine(_folder, "remote");
+        await GitAsync("init", "--quiet", remote);
+        await GitAsync("-C", remote, "symbolic-ref", "HEAD", "refs/heads/main");
+        await GitAsync("-C", remote, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "--quiet", "--allow-empty", "-m", "x");
+        var worker = Directory.CreateDirectory(Path.Combine(_folder, "AgentSwarm", "Worker")).FullName;
+        var key = Path.Combine(_folder, "key");
+        await File.WriteAllTextAsync(key + ".pub", "ssh-ed25519 AAAAworker\n", Ct);
+        await File.WriteAllTextAsync(
+            Path.Combine(worker, "appsettings.json"), System.Text.Json.JsonSerializer.Serialize(new { Worker = new { SshKeyPath = key } }), Ct);
+        await _workers.SaveTunnelAsync("w1", "agent@laptop", [], [], Ct);
+
+        _master.Repositories["app"] = new RepositoryInfo(remote, "main");
+        await _commands.CheckRepositoryAsync("app", Ct);
+        Assert.Equal("  w1: reaches it", _terminal.Lines[^1]);
+
+        _master.Repositories["app"] = new RepositoryInfo(remote, "trunk");
+        await _commands.CheckRepositoryAsync("app", Ct);
+        Assert.Equal("  w1: reaches it, but there is no branch 'trunk'", _terminal.Lines[^1]);
+
+        _master.Repositories["app"] = new RepositoryInfo(Path.Combine(_folder, "ghost.git"), "main");
+        await _commands.CheckRepositoryAsync("app", Ct);
+        Assert.StartsWith("  w1: does not reach it: ", _terminal.Lines[^1], StringComparison.Ordinal);
+        Assert.EndsWith("ssh-ed25519 AAAAworker", _terminal.Lines[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Address_is_read_from_the_command_line()
+    {
+        var option = new Option<Uri>("--master") { CustomParser = CatalogCommandLine.Address };
+        var command = new RootCommand { option };
+
+        Assert.Equal(new Uri("http://localhost:15080"), command.Parse(["--master", "http://localhost:15080"]).GetValue(option));
+        Assert.Contains("is not an address", Assert.Single(command.Parse(["--master", "here"]).Errors).Message, StringComparison.Ordinal);
+    }
+
+    private static async Task GitAsync(params string[] arguments)
+    {
+        var result = await new SystemPrograms().RunAsync("git", arguments, Ct);
+        Assert.True(result.ExitCode == 0, result.Error);
+    }
+
+    /// <summary>A worker's machine that is this one: what ssh is to run there runs here.</summary>
+    private sealed class LocalMachine : IPrograms
+    {
+        public string LocalAppData { get; set; } = "";
+
+        public Task<ProgramResult> RunAsync(string program, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+        {
+            Assert.Equal("ssh", program);
+            var script = $"$env:LOCALAPPDATA = {RemoteScripts.Quote(LocalAppData)}\n{Encoding.Unicode.GetString(Convert.FromBase64String(arguments[^1].Split(' ')[^1]))}";
+            return new SystemPrograms().RunAsync(
+                "pwsh", ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(script))], cancellationToken);
+        }
+
+        public Task<ProgramResult> RunWithInputAsync(string program, IReadOnlyList<string> arguments, string input, Action<string> onLine, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<int> RunHereAsync(string program, IReadOnlyList<string> arguments, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    private sealed class FakeCatalogMaster : ICatalogMaster
+    {
+        public Dictionary<string, ForgeInfo> Forges { get; } = new() { ["main"] = new("forgejo", "https://forge.example", true) };
+
+        public Dictionary<string, RepositoryInfo> Repositories { get; } =
+            new() { ["app"] = new("ssh://git@forge/team/app.git", "main", "x/{slug}", "main", "team/app", ["docker"]) };
+
+        public List<string> ForgeTypes { get; } = ["forgejo"];
+
+        public List<string> Changes { get; } = [];
+
+        public string? ForgeError { get; set; }
+
+        public Task<CatalogInfo> GetCatalogAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(new CatalogInfo(Repositories, new Dictionary<string, WorkspaceInfo>(), Forges, ForgeTypes));
+
+        public Task<IReadOnlyList<ProjectInfo>> GetProjectsAsync(string forge, CancellationToken cancellationToken) =>
+            ForgeError is null
+                ? Task.FromResult<IReadOnlyList<ProjectInfo>>([new("team/app", "ssh://git@forge/team/app.git", "main"), new("team/docs", "ssh://git@forge/team/docs.git", "trunk")])
+                : throw new CliException(ForgeError);
+
+        public Task SaveForgeAsync(string name, string type, string url, string? token, CancellationToken cancellationToken) => Note($"forge {name} {type} {url} {token}");
+
+        public Task SaveRepositoryAsync(string name, RepositoryInfo repository, CancellationToken cancellationToken) =>
+            Note($"repository {name} {repository.Url} {repository.BaseBranch} {repository.BranchTemplate} {repository.Forge} {repository.Project} [{string.Join(',', repository.Requires ?? [])}]");
+
+        public Task SaveWorkspaceAsync(string name, WorkspaceInfo workspace, CancellationToken cancellationToken) =>
+            Note($"workspace {name} {workspace.Root} {string.Join(',', workspace.Members.Select(m => $"{m.Key}={m.Value}"))} [{string.Join(',', workspace.Requires ?? [])}]");
+
+        public Task RemoveForgeAsync(string name, CancellationToken cancellationToken) => Note($"remove forge {name}");
+
+        public Task RemoveRepositoryAsync(string name, CancellationToken cancellationToken) => Note($"remove repository {name}");
+
+        public Task RemoveWorkspaceAsync(string name, CancellationToken cancellationToken) => Note($"remove workspace {name}");
+
+        private Task Note(string change)
+        {
+            Changes.Add(change);
+            return Task.CompletedTask;
+        }
+    }
+}

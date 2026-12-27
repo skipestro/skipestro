@@ -21,6 +21,9 @@ internal interface ITerminal
 
     /// <summary>The names chosen from a list, in its order; those selected beforehand when nobody is there to choose.</summary>
     IReadOnlyList<string> Choose(string question, IReadOnlyList<Choice> choices);
+
+    /// <summary>The one name chosen from a list; somebody has to be there.</summary>
+    string ChooseOne(string question, IReadOnlyList<Choice> choices);
 }
 
 internal sealed class SystemTerminal : ITerminal
@@ -75,10 +78,15 @@ internal sealed class SystemTerminal : ITerminal
             return [.. choices.Where(c => c.Selected).Select(c => c.Name)];
         }
 
-        return AnsiConsole.Profile.Capabilities is { Interactive: true, Ansi: true }
-            ? ChoiceList.Show(AnsiConsole.Console, question, choices)
-            : throw new CliException("This terminal cannot show a list to choose from: run the command in Windows Terminal.");
+        return ChoiceList.Show(Lists(), question, choices);
     }
+
+    public string ChooseOne(string question, IReadOnlyList<Choice> choices) => ChoiceList.ShowOne(Lists(), question, choices);
+
+    private static IAnsiConsole Lists() =>
+        AnsiConsole.Profile.Capabilities is { Interactive: true, Ansi: true }
+            ? AnsiConsole.Console
+            : throw new CliException("This terminal cannot show a list to choose from: run the command in Windows Terminal.");
 }
 
 /// <summary>Something the person has to know or do before the command can go on; shown without a stack trace.</summary>

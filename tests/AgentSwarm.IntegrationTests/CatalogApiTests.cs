@@ -59,6 +59,10 @@ public sealed class CatalogApiTests : IAsyncLifetime, IDisposable
             Assert.Equal("app", catalog.GetProperty("workspaces").GetProperty("shop").GetProperty("root").GetString());
             Assert.Equal("forgejo", Assert.Single(catalog.GetProperty("forgeTypes").EnumerateArray()).GetString());
 
+            // Nothing listens where the forge is said to be.
+            using var projects = await http.GetAsync("/forges/main/projects", ct);
+            Assert.Equal(HttpStatusCode.BadGateway, projects.StatusCode);
+
             using var moved = await http.PutAsJsonAsync("/forges/main", new ForgeRequest("forgejo", "http://localhost:2"), ct);
             using var used = await http.DeleteAsync("/repositories/app", ct);
             using var gone = await http.DeleteAsync("/workspaces/ghost", ct);

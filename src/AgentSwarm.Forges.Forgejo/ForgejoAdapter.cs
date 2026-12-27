@@ -177,6 +177,22 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
 
     public void Dispose() => _http.Dispose();
 
+    public async Task<IReadOnlyList<ForgeProject>> GetProjectsAsync(CancellationToken cancellationToken)
+    {
+        var projects = new List<ForgeProject>();
+        for (var page = 1; ; page++)
+        {
+            var batch = await GetAsync<List<ProjectDto>>($"user/repos?page={page}&limit={PageSize}", cancellationToken);
+            projects.AddRange(batch
+                .Where(p => p is { Archived: false, Permissions.Push: true })
+                .Select(p => new ForgeProject(p.FullName, p.SshUrl, string.IsNullOrEmpty(p.DefaultBranch) ? "main" : p.DefaultBranch)));
+            if (batch.Count < PageSize)
+            {
+                return projects;
+            }
+        }
+    }
+
     public async Task<ForgeUser> GetUserAsync(CancellationToken cancellationToken)
     {
         var user = await UserAsync(cancellationToken);
@@ -257,6 +273,10 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
     }
 
     private sealed record RepositoryDto(string? DefaultMergeStyle, bool DefaultDeleteBranchAfterMerge);
+
+    private sealed record ProjectDto(string FullName, string SshUrl, string? DefaultBranch, bool Archived, PermissionsDto? Permissions);
+
+    private sealed record PermissionsDto(bool Push);
 
     private sealed record UserDto(string Login, string? FullName, string? Email);
 

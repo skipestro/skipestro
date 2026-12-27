@@ -37,6 +37,11 @@ internal sealed class FakeTerminal : ITerminal
         return Chosen.GetValueOrDefault(question.Split(' ')[0]) ?? [.. choices.Where(c => c.Selected).Select(c => c.Name)];
     }
 
+    /// <summary>What is picked from a list to pick one from, by the first word of its question; its first choice where it has nothing.</summary>
+    public Dictionary<string, string> One { get; } = [];
+
+    public string ChooseOne(string question, IReadOnlyList<Choice> choices) => One.GetValueOrDefault(question.Split(' ')[0]) ?? choices[0].Name;
+
     public bool Confirm(string question) => Interactive;
 }
 

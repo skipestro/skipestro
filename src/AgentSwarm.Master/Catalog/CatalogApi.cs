@@ -1,3 +1,6 @@
+using AgentSwarm.Forges;
+using AgentSwarm.Master.Forges;
+
 namespace AgentSwarm.Master.Catalog;
 
 /// <summary>A forge as asked for; without a token the one there is stays, unless the address changes.</summary>
@@ -61,6 +64,24 @@ internal static class CatalogApi
             Answer(await catalog.SaveForgeAsync(name, request.Type ?? "", request.Url ?? "", request.Token, ct)));
         app.MapDelete("/forges/{name}", async (string name, CatalogService catalog, CancellationToken ct) =>
             Answer(await catalog.RemoveForgeAsync(name, ct)));
+
+        // What the catalog could take from a forge; also tells whether the forge takes the token.
+        app.MapGet("/forges/{name}/projects", async (string name, IForgeRegistry forges, CancellationToken ct) =>
+        {
+            if (forges.FindForge(name) is not { } forge)
+            {
+                return Answer(CatalogChange.NotFound);
+            }
+
+            try
+            {
+                return Results.Ok(await forge.GetProjectsAsync(ct));
+            }
+            catch (ForgeException ex)
+            {
+                return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status502BadGateway);
+            }
+        });
     }
 
     private static CatalogView View(CatalogService catalog)

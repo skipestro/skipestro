@@ -130,6 +130,8 @@ public sealed class PollingForgeWatcherTests
 
         public Task UpdatePullRequestBodyAsync(string project, long number, string body, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public Task<IReadOnlyList<ForgeProject>> GetProjectsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<ForgeUser> GetUserAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

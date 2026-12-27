@@ -195,4 +195,5 @@ foreach ($dependent in $dependents) {
 }
 
 Write-Host "The master $(Get-ProgramVersion (Join-Path $masterProgram 'AgentSwarm.Master.exe')) is running: $Url/ (settings: $settings)."
+Write-Host 'What it works on, in a new terminal: agentswarm forge add <name>, then agentswarm repository add.'
 Write-Host 'Workers on other machines: agentswarm worker add user@host, in a new terminal, without administrator rights.'

@@ -25,6 +25,11 @@ public sealed record ForgeUser(string Name, string? Email);
 /// <summary>A pull request as the forge numbers and shows it.</summary>
 public sealed record PullRequest(long Number, string Url);
 
+/// <summary>
+/// A repository on the forge: its path there, the address to clone it from over SSH and its default branch.
+/// </summary>
+public sealed record ForgeProject(string Project, string Url, string DefaultBranch);
+
 /// <summary>Where a pull request stands.</summary>
 public enum PullRequestState
 {
@@ -99,6 +104,9 @@ public interface IForge
 
     /// <summary>Replaces the pull request's description.</summary>
     Task UpdatePullRequestBodyAsync(string project, long number, string body, CancellationToken cancellationToken);
+
+    /// <summary>The repositories the user the master acts as can push to, without archived ones.</summary>
+    Task<IReadOnlyList<ForgeProject>> GetProjectsAsync(CancellationToken cancellationToken);
 
     /// <summary>
     /// The user the master acts as, who is also the author of the agent's commits.

@@ -1,0 +1,40 @@
+namespace AgentSwarm.Cli.Catalog;
+
+/// <summary>A forge as the master tells of it.</summary>
+internal sealed record ForgeInfo(string Type, string Url, bool HasToken);
+
+internal sealed record RepositoryInfo(
+    string Url, string BaseBranch, string? BranchTemplate = null, string? Forge = null, string? Project = null, IReadOnlyList<string>? Requires = null);
+
+internal sealed record WorkspaceInfo(string Root, IReadOnlyDictionary<string, string> Members, IReadOnlyList<string>? Requires = null);
+
+internal sealed record CatalogInfo(
+    IReadOnlyDictionary<string, RepositoryInfo> Repositories,
+    IReadOnlyDictionary<string, WorkspaceInfo> Workspaces,
+    IReadOnlyDictionary<string, ForgeInfo> Forges,
+    IReadOnlyList<string> ForgeTypes);
+
+/// <summary>A repository on a forge that the master's user there can write to.</summary>
+internal sealed record ProjectInfo(string Project, string Url, string DefaultBranch);
+
+/// <summary>What the master's catalog can be asked for and told. What the master refuses is a <see cref="CliException"/> with its reason.</summary>
+internal interface ICatalogMaster
+{
+    Task<CatalogInfo> GetCatalogAsync(CancellationToken cancellationToken);
+
+    /// <summary>The repositories the master can work with on one of its forges.</summary>
+    Task<IReadOnlyList<ProjectInfo>> GetProjectsAsync(string forge, CancellationToken cancellationToken);
+
+    /// <summary>Adds or replaces a forge; without a token it keeps the one it has.</summary>
+    Task SaveForgeAsync(string name, string type, string url, string? token, CancellationToken cancellationToken);
+
+    Task SaveRepositoryAsync(string name, RepositoryInfo repository, CancellationToken cancellationToken);
+
+    Task SaveWorkspaceAsync(string name, WorkspaceInfo workspace, CancellationToken cancellationToken);
+
+    Task RemoveForgeAsync(string name, CancellationToken cancellationToken);
+
+    Task RemoveRepositoryAsync(string name, CancellationToken cancellationToken);
+
+    Task RemoveWorkspaceAsync(string name, CancellationToken cancellationToken);
+}

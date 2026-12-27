@@ -47,6 +47,12 @@ The master keeps these connections itself (`Tunnels/`), one `ssh` per tunnel.
 - `ssh` tells that the ports are forwarded only with `-v`, so the state is read from its debug lines.
 - A worker on the master's own machine is reached at `localhost` and gets no connection: the ports would be taken.
 
+## Setting up the catalog
+
+`agentswarm repository add` tries from the workers' machines whether they reach the repository, over the SSH of the person at the terminal as `worker add` does:
+the master's own key there runs nothing but `control.ps1`. The check reads the worker's settings for its key and changes nothing. It warns only, as the key is
+often let in on the forge after that.
+
 ## Starting and stopping workers
 
 The master starts the workers it is told to run (`tunnels.runs`) and starts them again when they go offline

@@ -24,6 +24,16 @@ public sealed class ChoiceListTests
     }
 
     [Fact]
+    public void One_is_picked()
+    {
+        using var console = new TestConsole().Interactive().EmitAnsiSequences();
+        console.Input.PushKey(ConsoleKey.DownArrow);
+        console.Input.PushKey(ConsoleKey.Enter);
+
+        Assert.Equal("b", ChoiceList.ShowOne(console, "Which [one]?", [new Choice("a", "The [first]"), new Choice("b")]));
+    }
+
+    [Fact]
     public void Nothing_can_be_chosen()
     {
         using var console = new TestConsole().Interactive().EmitAnsiSequences();

@@ -16,6 +16,8 @@ internal sealed class FakeForges(IReadOnlyList<ForgeRepository> repositories, IR
 
     public ForgeRepository? Find(string name) => _repositories.FirstOrDefault(r => r.Name == name);
 
+    public IForge? FindForge(string name) => _repositories.FirstOrDefault(r => r.Catalog.Forge == name)?.Forge;
+
     /// <summary>Changes the repositories, as the catalog does while the master runs.</summary>
     public void Set(IReadOnlyList<ForgeRepository> now) => (_repositories, Forges) = (now, Grouped(now, watchers));
 

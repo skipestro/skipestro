@@ -1,17 +1,20 @@
 using System.CommandLine;
 using AgentSwarm.Cli;
+using AgentSwarm.Cli.Catalog;
 using AgentSwarm.Cli.Components;
 
 var masterOption = new Option<Uri>("--master")
 {
     Description = "Address of the master.",
     DefaultValueFactory = _ => new Uri("http://localhost:5080/"),
+    CustomParser = CatalogCommandLine.Address,
     Recursive = true,
 };
 var natsOption = new Option<Uri>("--nats")
 {
     Description = "Address of the master's NATS server, where components are published.",
     DefaultValueFactory = _ => new Uri("nats://localhost:4222"),
+    CustomParser = CatalogCommandLine.Address,
     Recursive = true,
 };
 var yesOption = new Option<bool>("--yes", "-y") { Description = "Answer yes to questions that need only a yes." };
@@ -106,12 +109,17 @@ install.SetAction((parsed, ct) => GuardAsync(() =>
     return new DashboardInstaller(new SystemTerminal(), new SystemPrograms(), DashboardInstaller.DefaultCommand(), home).InstallAsync(ct);
 }));
 
-var root = new RootCommand("Sets up AgentSwarm's workers and its dashboard. Run it as the user whose Herdr shows them.")
+var root = new RootCommand("Sets up AgentSwarm: the master's catalog, its workers and its dashboard. Run it as the user whose Herdr shows them.")
 {
     new Command("worker", "Workers and their machines.") { add, list, edit, plan, apply, export, start, stop, remove },
     new Command("components", "What workers can be equipped with, such as agents and Docker.") { publish, published, prepare, trust },
     new Command("dashboard", "AgentSwarm in your Herdr app.") { install },
 };
+foreach (var command in CatalogCommandLine.Create(RunCatalogAsync))
+{
+    root.Subcommands.Add(command);
+}
+
 root.Options.Add(masterOption);
 root.Options.Add(natsOption);
 return await root.Parse(args).InvokeAsync();
@@ -124,6 +132,12 @@ Task<int> RunAsync(ParseResult parsed, Func<WorkerCommands, Task> run) => Connec
 });
 
 Task<int> RunSetupAsync(ParseResult parsed, Func<WorkerSetup, Task> run) => ConnectAsync(parsed, (_, setup) => run(setup));
+
+async Task<int> RunCatalogAsync(ParseResult parsed, Func<CatalogCommands, Task> run)
+{
+    using var master = new MasterClient(parsed.GetValue(masterOption)!);
+    return await GuardAsync(() => run(new CatalogCommands(new SystemTerminal(), master, new RepositoryReach(new SystemPrograms(), master))));
+}
 
 async Task<int> ConnectAsync(ParseResult parsed, Func<MasterClient, WorkerSetup, Task> run)
 {

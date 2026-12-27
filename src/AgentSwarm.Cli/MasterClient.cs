@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using AgentSwarm.Cli.Catalog;
 using AgentSwarm.Contracts;
 
 namespace AgentSwarm.Cli;
@@ -52,7 +53,7 @@ internal interface IMaster
     Task ControlWorkerAsync(string name, bool run, CancellationToken cancellationToken);
 }
 
-internal sealed class MasterClient(Uri address) : IMaster, IDisposable
+internal sealed class MasterClient(Uri address) : IMaster, ICatalogMaster, IDisposable
 {
     private readonly HttpClient _http = new() { BaseAddress = address, Timeout = TimeSpan.FromSeconds(100) };
 
@@ -92,6 +93,35 @@ internal sealed class MasterClient(Uri address) : IMaster, IDisposable
         }
     }
 
+    public async Task<CatalogInfo> GetCatalogAsync(CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Get, "catalog", null, cancellationToken);
+        await CheckAsync(response, cancellationToken);
+        return (await response.Content.ReadFromJsonAsync<CatalogInfo>(cancellationToken))!;
+    }
+
+    public async Task<IReadOnlyList<ProjectInfo>> GetProjectsAsync(string forge, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Get, $"forges/{Uri.EscapeDataString(forge)}/projects", null, cancellationToken);
+        await CheckChangeAsync(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<List<ProjectInfo>>(cancellationToken) ?? [];
+    }
+
+    public Task SaveForgeAsync(string name, string type, string url, string? token, CancellationToken cancellationToken) =>
+        ChangeAsync(HttpMethod.Put, "forges", name, new { type, url, token }, cancellationToken);
+
+    public Task SaveRepositoryAsync(string name, RepositoryInfo repository, CancellationToken cancellationToken) =>
+        ChangeAsync(HttpMethod.Put, "repositories", name, repository, cancellationToken);
+
+    public Task SaveWorkspaceAsync(string name, WorkspaceInfo workspace, CancellationToken cancellationToken) =>
+        ChangeAsync(HttpMethod.Put, "workspaces", name, workspace, cancellationToken);
+
+    public Task RemoveForgeAsync(string name, CancellationToken cancellationToken) => ChangeAsync(HttpMethod.Delete, "forges", name, null, cancellationToken);
+
+    public Task RemoveRepositoryAsync(string name, CancellationToken cancellationToken) => ChangeAsync(HttpMethod.Delete, "repositories", name, null, cancellationToken);
+
+    public Task RemoveWorkspaceAsync(string name, CancellationToken cancellationToken) => ChangeAsync(HttpMethod.Delete, "workspaces", name, null, cancellationToken);
+
     public async Task ControlWorkerAsync(string name, bool run, CancellationToken cancellationToken)
     {
         using var response = await SendAsync(HttpMethod.Post, $"workers/{Uri.EscapeDataString(name)}/{(run ? "start" : "stop")}", null, cancellationToken);
@@ -100,16 +130,7 @@ internal sealed class MasterClient(Uri address) : IMaster, IDisposable
             return;
         }
 
-        string? error = null;
-        try
-        {
-            error = (await response.Content.ReadFromJsonAsync<ErrorDto>(cancellationToken))?.Error;
-        }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException)
-        {
-            // An older master, which does not know the request.
-        }
-
+        var error = await ErrorOfAsync(response, cancellationToken);
         if (error is null)
         {
             await CheckAsync(response, cancellationToken);
@@ -119,6 +140,37 @@ internal sealed class MasterClient(Uri address) : IMaster, IDisposable
     }
 
     public void Dispose() => _http.Dispose();
+
+    private async Task ChangeAsync(HttpMethod method, string kind, string name, object? change, CancellationToken cancellationToken)
+    {
+        using var body = change is null ? null : JsonContent.Create(change);
+        using var response = await SendAsync(method, $"{kind}/{Uri.EscapeDataString(name)}", body, cancellationToken);
+        await CheckChangeAsync(response, cancellationToken);
+    }
+
+    /// <summary>As <see cref="CheckAsync"/>, with the master's own reason where it gives one.</summary>
+    private async Task CheckChangeAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (!response.IsSuccessStatusCode && await ErrorOfAsync(response, cancellationToken) is { } error)
+        {
+            throw new CliException(error);
+        }
+
+        await CheckAsync(response, cancellationToken);
+    }
+
+    /// <summary>Why the master refused, or null from an older one, which does not know the request.</summary>
+    private static async Task<string?> ErrorOfAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (await response.Content.ReadFromJsonAsync<ErrorDto>(cancellationToken))?.Error;
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException)
+        {
+            return null;
+        }
+    }
 
     private async Task<IReadOnlyList<T>> ListAsync<T>(string path, CancellationToken cancellationToken)
     {

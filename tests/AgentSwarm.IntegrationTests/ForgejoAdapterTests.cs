@@ -31,6 +31,20 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
     }
 
     [Fact]
+    public async Task Projects_are_those_the_bot_can_push_to()
+    {
+        var token = await fixture.Server.CreateUserWithTokenAsync("lister");
+        await fixture.RepositoryAsync();
+        var project = await fixture.Server.CreateRepositoryAsync("shared", "lister");
+        using var adapter = new ForgejoAdapter(fixture.Server.Url, token);
+
+        var found = Assert.Single(await adapter.GetProjectsAsync(Ct));
+
+        Assert.Equal((project, "main"), (found.Project, found.DefaultBranch));
+        Assert.EndsWith("root/shared.git", found.Url, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task User_the_master_acts_as_is_that_of_the_token_by_full_name_else_by_login()
     {
         using var named = new ForgejoAdapter(fixture.Server.Url, await fixture.Server.CreateUserWithTokenAsync("named", "Swarm Bot"));

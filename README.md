@@ -16,7 +16,7 @@ still to do is in the issues, ideas not yet decided on the
 | `src/AgentSwarm.Contracts` | Message envelope, message types and NATS subjects shared by master and worker |
 | `src/AgentSwarm.Messaging` | SQLite storage, transactional outbox and inbox, NATS publishing and consuming |
 | `src/AgentSwarm.Master` | Master: task API, worker registry, scheduler, worker event handling |
-| `src/AgentSwarm.Cli` | The `agentswarm` command, which sets up workers on other machines |
+| `src/AgentSwarm.Cli` | The `agentswarm` command, which sets up the catalog and workers on other machines |
 | `src/AgentSwarm.Worker` | Worker: git worktrees, sessions in herdr terminals, task execution |
 | `tests/` | .NET tests, including full-cycle tests with a fake herdr-core |
 | `compose.yaml` | Local NATS server with JetStream |
@@ -53,17 +53,17 @@ dotnet run --project src/AgentSwarm.Master
 ```
 
 ```powershell
-$app = @{ url = "ssh://git@forge.example/team/app.git"; baseBranch = "main" }
-Invoke-RestMethod -Method Put http://localhost:5080/repositories/app -ContentType application/json -Body ($app | ConvertTo-Json)
+dotnet run --project src/AgentSwarm.Cli -- repository add app --url ssh://git@forge.example/team/app.git --base main
 ```
 
-The catalog is in the master's database and changes while it runs: `GET /catalog` shows it, `PUT` and `DELETE` on
-`/repositories/<name>`, `/workspaces/<name>` and `/forges/<name>` change it, an entry always as a whole. What unfinished tasks need cannot be
-removed. A catalog in the settings (`Master:Repositories`, `Master:Workspaces`, `Master:Forges`), where it used to be, is taken over at the first start
+The master's installer puts that program on the PATH as `agentswarm`, as which it goes here from now on. `agentswarm repository`, `agentswarm workspace` and
+`agentswarm forge` each `add`, `list`, `edit` and `remove`; at a terminal they ask for what is not given, and `--help` tells the options.
+The catalog is in the master's database and changes while it runs. What unfinished tasks need cannot be removed. The commands use the API: `GET /catalog`, and
+`PUT` and `DELETE` on `/repositories/<name>`, `/workspaces/<name>` and `/forges/<name>`, an entry always as a whole. A catalog in the settings (`Master:Repositories`, `Master:Workspaces`, `Master:Forges`), where it used to be, is taken over at the first start
 with one and not read again; take it out of there then, the tokens above all.
 
 Task branches are named once, when a task is created, from a template: `Master:BranchTemplate`
-(`agent/{issue}-{slug}` in `appsettings.json`), or a repository's own `branchTemplate` in the catalog, such as `feature/{issue}-{slug}`. A template takes `{issue}`
+(`agent/{issue}-{slug}` in `appsettings.json`), or a repository's own (`agentswarm repository edit app --branch-template "feature/{issue}-{slug}"`). A template takes `{issue}`
 (the issue number), `{slug}` (the title in lower-case Latin letters and digits, joined by hyphens, at most 40
 characters), `{taskId}`, `{shortId}` (the id's first eight characters) and `{repo}`. When the template gives no
 usable name (the task has no issue, the title is mostly not in Latin letters, the name is longer than 100
@@ -110,11 +110,13 @@ master learns from it whose issues to take), `write:issue` and `write:repository
 write access: as the key of a machine user with write access, or as a deploy key per repository. Then tell the master about the forge and put the repository on it:
 
 ```powershell
-$forge = @{ type = "forgejo"; url = "https://forgejo.example/"; token = "<bot token>" }
-Invoke-RestMethod -Method Put http://localhost:5080/forges/forgejo -ContentType application/json -Body ($forge | ConvertTo-Json)
-$app = @{ url = "ssh://git@forgejo.example/team/app.git"; forge = "forgejo"; project = "team/app" }
-Invoke-RestMethod -Method Put http://localhost:5080/repositories/app -ContentType application/json -Body ($app | ConvertTo-Json)
+agentswarm forge add forgejo --url https://forgejo.example/    # asks for the token
+agentswarm repository add                                      # choose from those the bot can write to
+agentswarm repository add app --project team/app               # or name one
 ```
+
+The clone URL and the base branch are the forge's unless given. `repository add` then tries from every worker's machine whether its worker gets at the
+repository, and shows the key that has to be let in where it does not; `agentswarm repository check app` tries again.
 
 The token is kept encrypted for the account the master runs as, and never shown again. A master on Linux cannot keep it: there the forge goes into the
 settings (`Master:Forges:forgejo:Url` and `:Token`) and stays there.
@@ -225,8 +227,8 @@ scripts, docs) with the member repositories in fixed folders inside it. Every re
 catalog entry of its own; the workspace says where the members go:
 
 ```powershell
-$shop = @{ root = "shop"; members = @{ backend = "backend"; frontend = "frontend"; deploy = "ops/deploy" } }  # member -> folder inside the root
-Invoke-RestMethod -Method Put http://localhost:5080/workspaces/shop -ContentType application/json -Body ($shop | ConvertTo-Json)
+agentswarm workspace add shop                                  # choose them from lists
+agentswarm workspace add shop --root shop --member backend --member frontend --member deploy=ops/deploy
 ```
 
 A task is on a repository, which it works on alone, or on a workspace, whose root and members it gets all. For another set of
@@ -254,8 +256,10 @@ A worker tells the master its components: its agents, the tools it has and its p
 `arm64`). `GET /workers` lists them. A repository or a workspace names those its tasks need, and only a worker that has all of
 them ready gets such a task:
 
-Both have `requires` in the catalog, such as `["windows"]`: what a repository names holds for any task with it in its working copy, what a workspace names for
-any task on the workspace, beyond what its repositories need.
+```powershell
+agentswarm repository edit app --require windows               # any task with app in its working copy
+agentswarm workspace edit shop --require docker                # any task on the workspace, beyond what its repositories need
+```
 
 A single task can need more: labels such as `requires:gpu` on its issue (`Master:RequirementLabelPrefix`), or `requires` in `POST /tasks` and
 in the MCP tools `create_task` and `queue_draft`. They add to what the catalog requires and are read from the issue until its task is queued.
