@@ -113,6 +113,18 @@ the master keeps in `workers.version`. `deploy/publish.ps1` builds both nodes an
 version from GitVersion (`GitVersion.yml`: trunk-based, no tags, every commit on master raises it by its Conventional
 Commits type; the tool is pinned in `.config/dotnet-tools.json`); ordinary builds stay `1.0.0`.
 
+## Releases
+
+`deploy/release.ps1` runs by hand on the machine with the signing key, not in CI: a job runs whatever a pull request holds, and CI
+on Linux skips what only Windows can test ([testing.md](testing.md)).
+
+- Forgejo overwrites no file of a package, so `latest` is changed file by file: the manifest goes first and comes back last. In
+  between a master finds no release, and an updater that was downloading fails on a missing or different file, before it has
+  touched the master. Keep that order, and the updater's of fetching everything before it stops the master.
+- The feed sends no token. The packages of a public organization can be read without one, even though the repository is private: by
+  whoever reaches this Forgejo, which includes the workers' machines through their tunnels.
+- No tags are made: GitVersion would take them for the source of versions.
+
 ## Updates of workers
 
 A worker follows the master: the version it is to run is always the master's own, whose build brings the worker's along

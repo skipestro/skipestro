@@ -479,12 +479,26 @@ pwsh deploy/new-release-key.ps1
 
 The private half stays in `~\.agentswarm\release-key.pem`; keep a copy, since nodes accept nothing signed with another key.
 From then on `publish.ps1` signs what it builds and puts the whole of it into `artifacts/publish/release`. Tell the master
-where to look for that, in its settings: the folder itself, which the service has to be able to read, or an `https` address
-that serves its files.
+where to look for releases, in its settings: an `https` address that serves the files (`http` on localhost will do), or the
+folder itself, which the service has to be able to read. A folder offers the master whatever was built last, of any branch.
 
 ```json
-"Master": { "Releases": { "Source": "D:\\Repositories\\Agent-Swarm\\artifacts\\publish\\release" } }
+"Master": { "Releases": { "Source": "http://localhost:3300/api/packages/Its-my-diy/generic/agentswarm/latest" } }
 ```
+
+That address is where `release.ps1` publishes to, the packages of Forgejo:
+
+```powershell
+pwsh deploy/release.ps1
+```
+
+It releases what is on Forgejo's `master` and nothing else: runs all tests, builds, signs, and uploads the release under its
+version and as `latest`. If it was cut off, run it again. It needs a Forgejo token with the scope `write:package`, of a user
+who may write to the organization, in `~\.agentswarm\forgejo-token`.
+
+Every release takes some 200 MB, in Forgejo's backups too. A cleanup rule in the organization's settings (**Packages**)
+removes old ones: type *Generic*, apply the pattern to the full package name, keep the most recent 3 and those matching
+`agentswarm/latest`, remove those matching `agentswarm/.+`.
 
 The master looks there every minute. The dashboard in Herdr shows its version and offers a newer one with a button; without
 Herdr, `GET /update` tells what was found, and `POST /update` installs it:

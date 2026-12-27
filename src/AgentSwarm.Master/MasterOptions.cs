@@ -169,8 +169,8 @@ public sealed class SupervisorOptions
 public sealed class ReleaseOptions
 {
     /// <summary>
-    /// A folder or an https address with the files deploy/publish.ps1 writes to <c>release</c>; without one the master is
-    /// updated by its installer only.
+    /// A folder or an address (https, or http on localhost) with the files deploy/publish.ps1 writes to <c>release</c>;
+    /// without one the master is updated by its installer only.
     /// </summary>
     public string? Source { get; set; }
 
