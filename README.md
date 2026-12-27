@@ -489,6 +489,25 @@ too old, and where Windows Update is off, it offers Microsoft's package from win
 restarted. WSL may need a restart of the machine, which the script asks for and leaves to you. A user who already has a
 profile may have to sign in again to get winget, but not the rest.
 
+## Installing the command
+
+The `agentswarm` command is installed for a person, without administrator rights, into `%LOCALAPPDATA%\Programs\AgentSwarm\Cli`. In PowerShell 7:
+
+```powershell
+pwsh deploy/publish.ps1       # self-contained build into artifacts/publish
+pwsh deploy/install-cli.ps1   # puts the command on your PATH
+```
+
+Without a clone of the repository, unpack `cli.zip` of a [release](#signed-releases) and run the `install-cli.ps1` in it. `-Releases` names where newer versions
+are looked for; by default that is this project's package in Forgejo. From then on the command brings itself, and the dashboard in Herdr if you have it, to newer versions:
+
+```powershell
+agentswarm versions           # what is installed, and what there is
+agentswarm upgrade            # to the latest version
+agentswarm upgrade 0.112.0    # or to another that is no older than the installed one
+agentswarm upgrade --source artifacts/publish/release   # to a build of your own, which has to be signed
+```
+
 ## Installing the master on Windows
 
 The master node installs as two Windows services, NATS and the master, from a build of this repository. In

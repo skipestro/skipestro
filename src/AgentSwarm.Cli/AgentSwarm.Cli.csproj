@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\AgentSwarm.Contracts\AgentSwarm.Contracts.csproj" />
+    <ProjectReference Include="..\AgentSwarm.Messaging\AgentSwarm.Messaging.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="NATS.Net" />

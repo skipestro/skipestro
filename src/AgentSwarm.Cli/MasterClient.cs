@@ -61,6 +61,20 @@ internal sealed class MasterClient(Uri address, MasterKey key) : IMaster, ICatal
 {
     private readonly HttpClient _http = new() { BaseAddress = address, Timeout = TimeSpan.FromSeconds(100) };
 
+    /// <summary>The master's version, or null if it does not answer.</summary>
+    public async Task<string?> GetVersionAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await SendAsync(HttpMethod.Get, "version", null, cancellationToken);
+            return response.IsSuccessStatusCode ? (await response.Content.ReadFromJsonAsync<VersionDto>(cancellationToken))?.Version : null;
+        }
+        catch (Exception ex) when (ex is CliException or JsonException)
+        {
+            return null;
+        }
+    }
+
     public async Task<string> GetKeyAsync(CancellationToken cancellationToken)
     {
         using var response = await SendAsync(HttpMethod.Get, "tunnel-key", null, cancellationToken);
@@ -226,6 +240,8 @@ internal sealed class MasterClient(Uri address, MasterKey key) : IMaster, ICatal
     }
 
     private sealed record KeyDto(string PublicKey);
+
+    private sealed record VersionDto(string? Version);
 
     private sealed record ErrorDto(string? Error);
 }

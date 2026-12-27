@@ -6,7 +6,7 @@
 .DESCRIPTION
     A self-contained build of the master, of the worker and of the agentswarm command for 64-bit Windows, so that a node
     needs no .NET installed. The installers' -Source points at what it writes.
-    The command's folder holds the worker's build and installer too, which it sets up workers from.
+    The command's folder holds the worker's build and installer too, which it sets up workers from, and its own installer.
 
     All carry the version GitVersion works out for the commit built (GitVersion.yml) as their product version, with
     the commit after a '+'. It needs the full history of the repository, not a shallow clone.
@@ -68,7 +68,7 @@ if ($LASTEXITCODE -ne 0) {
 
 $cli = Join-Path $Output 'cli'
 Copy-Item (Join-Path $Output 'worker') (Join-Path $cli 'worker') -Recurse
-Copy-Item (Join-Path $PSScriptRoot 'install-herdr-worker.ps1') $cli
+Copy-Item (Join-Path $PSScriptRoot 'install-herdr-worker.ps1'), (Join-Path $PSScriptRoot 'install-cli.ps1') $cli
 
 # Writes the manifest of the files in a folder and signs it, the manifest last: a release without one is none yet.
 function Write-Release([string]$Folder, [string[]]$Files) {

@@ -1,0 +1,162 @@
+using System.IO.Compression;
+using AgentSwarm.HerdrMods;
+using AgentSwarm.Messaging.Releases;
+
+namespace AgentSwarm.Cli.Upgrades;
+
+/// <summary>This command as it is installed.</summary>
+/// <param name="Folder">The folder it runs from.</param>
+/// <param name="Version">Its version.</param>
+internal sealed record InstalledCommand(string Folder, string Version)
+{
+    public string Program => Path.Combine(Folder, OperatingSystem.IsWindows() ? "agentswarm.exe" : "agentswarm");
+}
+
+/// <summary>
+/// Brings what is installed here to one version. The command goes first, and its next version does the rest: whatever is installed
+/// follows the version of the command, so an upgrade that was cut short goes on when it is run again.
+/// </summary>
+internal sealed class UpgradeCommands(
+    ITerminal terminal,
+    IPrograms programs,
+    InstalledCommand command,
+    CliSettings settings,
+    ReleaseTrust trust,
+    HttpClient http,
+    Func<CancellationToken, Task<string?>> masterVersion,
+    DashboardInstaller dashboard)
+{
+    /// <summary>Copies the command from the folder it runs from to where it is to stay.</summary>
+    public void Install(string target, string? source)
+    {
+        var origin = Path.TrimEndingDirectorySeparator(Path.GetFullPath(command.Folder));
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(target));
+        if (string.Equals(origin, full, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new CliException($"This is the command in {full} already; run the one of another build.");
+        }
+
+        var folder = new ProgramFolder(full);
+        using (folder.Lock())
+        {
+            Clear(folder.Next);
+            foreach (var file in Directory.GetFiles(origin, "*", SearchOption.AllDirectories))
+            {
+                var copy = Path.Combine(folder.Next, Path.GetRelativePath(origin, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                File.Copy(file, copy);
+            }
+
+            folder.Replace();
+        }
+
+        if (source is not null)
+        {
+            settings.SaveSource(new ReleaseSource(source, http).Location);
+        }
+
+        terminal.Write($"Installed agentswarm {Brief(command.Version)} into {full}.");
+    }
+
+    public async Task ListAsync(string? source, CancellationToken cancellationToken)
+    {
+        terminal.Write($"agentswarm  {Brief(command.Version)}");
+        terminal.Write($"master      {(await masterVersion(cancellationToken) is { } master ? Brief(master) : "does not answer")}");
+        terminal.Write($"dashboard   {(dashboard.Revision is not { } revision ? "not installed" : revision == HerdrMod.Revision ? "up to date" : "of another version")}");
+
+        var from = Source(source);
+        var versions = await GuardAsync(() => from.ListAsync(trust, cancellationToken));
+        terminal.Write($"Versions in {from.Location}:");
+        foreach (var version in versions)
+        {
+            var note = SemVersion.AreSame(version, command.Version) ? "  installed" : SemVersion.IsOlder(version, command.Version) ? "" : "  newer";
+            terminal.Write($"  {version}{note}");
+        }
+    }
+
+    /// <returns>The exit code of the next version, which did the rest, or 0.</returns>
+    public async Task<int> UpgradeAsync(string? version, string? source, IReadOnlyList<string> further, CancellationToken cancellationToken)
+    {
+        var from = Source(source);
+        if (version is not null && !SemVersion.TryParse(version, out _))
+        {
+            throw new CliException($"'{version}' is no version such as 0.112.0.");
+        }
+
+        var feed = from.Feed(version?.Split('+')[0]);
+        var manifest = await GuardAsync(() => feed.ReadAsync(trust, cancellationToken));
+        var next = manifest.Version.Split('+')[0];
+        if (version is not null && !SemVersion.AreSame(version, next))
+        {
+            throw new CliException($"{from.Location} has version {next}, not {version}.");
+        }
+
+        if (SemVersion.IsOlder(next, command.Version))
+        {
+            throw new CliException(
+                $"Version {next} is older than this command, {Brief(command.Version)}. Databases do not go back to an older version, so nothing was changed.");
+        }
+
+        if (!SemVersion.AreSame(next, command.Version))
+        {
+            await ReplaceAsync(feed, manifest, cancellationToken);
+            terminal.Write($"The command is at version {next}.");
+            return await programs.RunHereAsync(command.Program, ["upgrade", next, "--source", from.Location, .. further], cancellationToken);
+        }
+
+        terminal.Write($"The command is at version {next} already.");
+        if (dashboard.Revision is not null)
+        {
+            await dashboard.InstallAsync(cancellationToken);
+        }
+
+        return 0;
+    }
+
+    private async Task ReplaceAsync(ReleaseFeed feed, ReleaseManifest manifest, CancellationToken cancellationToken)
+    {
+        var folder = new ProgramFolder(command.Folder);
+        using (folder.Lock())
+        {
+            var download = Directory.CreateTempSubdirectory("agentswarm-").FullName;
+            try
+            {
+                terminal.Write($"Fetching version {manifest.Version.Split('+')[0]} of the command.");
+                var archive = await GuardAsync(() => feed.DownloadAsync(manifest, ReleaseManifest.Cli, download, cancellationToken));
+                Clear(folder.Next);
+                await ZipFile.ExtractToDirectoryAsync(archive, folder.Next, cancellationToken);
+            }
+            finally
+            {
+                Directory.Delete(download, recursive: true);
+            }
+
+            folder.Replace();
+        }
+    }
+
+    private ReleaseSource Source(string? given) => new(
+        given ?? settings.ReadSource() ?? throw new CliException("Name the address or folder of the releases with --source."), http);
+
+    private static void Clear(string folder)
+    {
+        if (Directory.Exists(folder))
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private static async Task<T> GuardAsync<T>(Func<Task<T>> read)
+    {
+        try
+        {
+            return await read();
+        }
+        catch (ReleaseException ex)
+        {
+            throw new CliException(ex.Message);
+        }
+    }
+
+    private static string Brief(string version) => version.Split('+')[0];
+}

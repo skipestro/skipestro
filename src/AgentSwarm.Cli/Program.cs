@@ -2,7 +2,10 @@ using System.CommandLine;
 using AgentSwarm.Cli;
 using AgentSwarm.Cli.Catalog;
 using AgentSwarm.Cli.Components;
+using AgentSwarm.Cli.Upgrades;
 using AgentSwarm.Contracts;
+using AgentSwarm.Messaging;
+using AgentSwarm.Messaging.Releases;
 
 var masterOption = new Option<Uri>("--master")
 {
@@ -122,11 +125,41 @@ install.SetAction((parsed, ct) => GuardAsync(() =>
     return new DashboardInstaller(new SystemTerminal(), new SystemPrograms(), DashboardInstaller.DefaultCommand(), home).InstallAsync(ct);
 }));
 
+var source = new Option<string?>("--source")
+{
+    Description = "The address or folder of the releases; by default the one the command was installed with.",
+};
+var versions = new Command("versions", "Show the installed versions and those there are to upgrade to.") { source, appHome };
+versions.SetAction((parsed, ct) => RunUpgradeAsync(parsed, async upgrades =>
+{
+    await upgrades.ListAsync(parsed.GetValue(source), ct);
+    return 0;
+}));
+var version = new Argument<string?>("version") { Description = "The version to go to; by default the latest.", Arity = ArgumentArity.ZeroOrOne };
+var upgrade = new Command("upgrade", "Bring this command, and the dashboard if you have it, to another version. Safe to run again.") { version, source, appHome };
+upgrade.SetAction((parsed, ct) => RunUpgradeAsync(parsed, upgrades => upgrades.UpgradeAsync(
+    parsed.GetValue(version),
+    parsed.GetValue(source),
+    ["--app-home", Path.GetFullPath(parsed.GetValue(appHome)!), "--master", parsed.GetValue(masterOption)!.ToString(), "--key-file", parsed.GetValue(keyOption)!],
+    ct)));
+var to = new Option<string>("--to") { Description = "The folder to install into.", Required = true };
+// For deploy/install-cli.ps1, which sees to the PATH.
+var installSelf = new Command("install", "Copy this command to where it is to stay.") { to, source };
+installSelf.Hidden = true;
+installSelf.SetAction((parsed, _) => RunUpgradeAsync(parsed, upgrades =>
+{
+    upgrades.Install(parsed.GetValue(to)!, parsed.GetValue(source));
+    return Task.FromResult(0);
+}));
+
 var root = new RootCommand("Sets up AgentSwarm: the master's catalog, its workers and its dashboard. Run it as the user whose Herdr shows them.")
 {
     new Command("worker", "Workers and their machines.") { add, list, edit, plan, apply, export, start, stop, remove },
     new Command("components", "What workers can be equipped with, such as agents and Docker.") { publish, published, prepare, trust },
     new Command("dashboard", "AgentSwarm in your Herdr app.") { install },
+    versions,
+    upgrade,
+    installSelf,
 };
 foreach (var command in CatalogCommandLine.Create(RunCatalogAsync))
 {
@@ -155,6 +188,26 @@ Task<int> RunAsync(ParseResult parsed, Func<WorkerCommands, Task> run) => Connec
 });
 
 Task<int> RunSetupAsync(ParseResult parsed, Func<WorkerSetup, Task> run) => ConnectAsync(parsed, (_, setup) => run(setup));
+
+async Task<int> RunUpgradeAsync(ParseResult parsed, Func<UpgradeCommands, Task<int>> run)
+{
+    using var master = new MasterClient(parsed.GetValue(masterOption)!, new MasterKey(parsed.GetValue(keyOption)!));
+    using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+    var home = Path.GetFullPath(parsed.GetValue(appHome) ?? DashboardInstaller.DefaultHome());
+    Environment.SetEnvironmentVariable(DashboardInstaller.HomeVariable, home);
+    var (terminal, programs) = (new SystemTerminal(), new SystemPrograms());
+    var exitCode = 0;
+    var failed = await GuardAsync(async () => exitCode = await run(new UpgradeCommands(
+        terminal,
+        programs,
+        new InstalledCommand(AppContext.BaseDirectory, NodeVersion.Current),
+        new CliSettings(UserFolder()),
+        ReleaseTrust.BuiltIn,
+        http,
+        master.GetVersionAsync,
+        new DashboardInstaller(terminal, programs, DashboardInstaller.DefaultCommand(), home))));
+    return failed != 0 ? failed : exitCode;
+}
 
 async Task<int> RunCatalogAsync(ParseResult parsed, Func<CatalogCommands, Task> run)
 {

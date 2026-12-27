@@ -33,6 +33,17 @@ internal sealed class DashboardInstaller(ITerminal terminal, IPrograms programs,
             ? named
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "herdr-app");
 
+    /// <summary>The revision of the installed mod, empty for one that tells none; null if there is no mod.</summary>
+    public string? Revision
+    {
+        get
+        {
+            var mod = Path.Combine(home, "mods", "projects");
+            var path = Path.Combine(mod, "revision.txt");
+            return File.Exists(path) ? File.ReadAllText(path).Trim() : File.Exists(Path.Combine(mod, "mod.json")) ? "" : null;
+        }
+    }
+
     /// <summary>Installs the mod and sees to its places in the layout "projects". Safe to run again.</summary>
     public async Task InstallAsync(CancellationToken cancellationToken)
     {

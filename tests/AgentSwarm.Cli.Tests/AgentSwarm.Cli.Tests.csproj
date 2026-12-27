@@ -13,6 +13,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\AgentSwarm.Messaging.Tests\NatsServer.cs" Link="Shared\NatsServer.cs" />
+    <Compile Include="..\Shared\TestRelease.cs" Link="Shared\TestRelease.cs" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

@@ -109,6 +109,13 @@ what is there instead of keeping a record of what was done.
 It refuses a user who is an administrator of the worker's machine: Windows' OpenSSH reads such a user's keys from another
 file, and a worker should not have those rights anyway.
 
+It is installed per person, in their profile, and `agentswarm upgrade` replaces it there by the next version, which then does the rest: whatever else
+is installed follows the version of the command. So an upgrade that was cut short goes on when it is run again.
+
+- Windows lets nobody overwrite the files of a running program or rename their folder, but rename the files. So they are moved aside, and a later run removes them.
+- The list of versions comes from Forgejo's API and is not signed. The release fetched is, and has to be of the version asked for.
+- An older version is refused: `SchemaMigrator` would run it on a newer database without complaint.
+
 ## Published components
 
 What workers can be equipped with is not part of AgentSwarm: whoever provides components puts them into the bucket
