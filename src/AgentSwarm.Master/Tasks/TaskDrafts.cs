@@ -1,4 +1,5 @@
 using AgentSwarm.Forges;
+using AgentSwarm.Master.Catalog;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
@@ -45,7 +46,7 @@ internal sealed record IssueTarget(string Repository, string? Workspace = null, 
 /// queue a draft as it stands. The gate keeps the two apart, so that an import that sees the new assignee first
 /// cannot queue the draft without its spec.
 /// </remarks>
-public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, IOptions<MasterOptions> options, TimeProvider timeProvider) : IDisposable
+public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, ICatalog catalog, IOptions<MasterOptions> options, TimeProvider timeProvider) : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -188,21 +189,22 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
         var (repository, workspace) = given
             ? (request.Repository, request.Workspace)
             : (draft.Workspace is null ? draft.Repository : null, draft.Workspace);
-        var (target, errors) = TaskTargets.Resolve(options.Value, repository, workspace, request.BaseBranches, request.Branches);
+        var (target, errors) = TaskTargets.Resolve(catalog.Current, repository, workspace, request.BaseBranches, request.Branches);
         if (target is null)
         {
             return QueueDraftResult.Refused(workspace is null ? "repository" : "workspace", [.. errors]);
         }
 
         if (target.Workspace is not null && draft.IssueRepository is not null
-            && TaskTargets.IssueError(options.Value, target.Workspace, draft.IssueRepository) is { } elsewhere)
+            && TaskTargets.IssueError(catalog.Current, target.Workspace, draft.IssueRepository) is { } elsewhere)
         {
             return QueueDraftResult.Refused("workspace", elsewhere);
         }
 
         // Before the issue is taken: the import would queue the draft of a taken issue without the spec given here.
         var title = Given(request.Title) ?? draft.Title;
-        if ((await TaskStore.NameBranchesAsync(connection, null, id, target, options.Value, title, draft.IssueNumber)).Errors is { Count: > 0 } unnamed)
+        var templates = new BranchTemplates(catalog.Current, options.Value.BranchTemplate);
+        if ((await TaskStore.NameBranchesAsync(connection, null, id, target, templates, title, draft.IssueNumber)).Errors is { Count: > 0 } unnamed)
         {
             return QueueDraftResult.Refused("branches", [.. unnamed]);
         }
@@ -214,7 +216,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
 
         var at = timeProvider.GetUtcNow();
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        var (named, taken) = await TaskStore.NameBranchesAsync(connection, transaction, id, target, options.Value, title, draft.IssueNumber);
+        var (named, taken) = await TaskStore.NameBranchesAsync(connection, transaction, id, target, templates, title, draft.IssueNumber);
         if (taken.Count > 0)
         {
             return QueueDraftResult.Refused("branches", [.. taken]);

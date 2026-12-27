@@ -19,7 +19,7 @@ public sealed class TaskBoardTests : IAsyncLifetime
         _db = await TestDatabase.CreateAsync([.. MasterSchema.Migrations]);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         var options = Options.Create(new MasterOptions { Repositories = { ["app"] = new CatalogRepository { Url = "x", BaseBranch = "trunk" } } });
-        _board = new TaskBoard(_db.Database, new TaskAttention(_db.Database, options, TimeProvider.System), options, TimeProvider.System);
+        _board = new TaskBoard(_db.Database, new TaskAttention(_db.Database, new FakeCatalog(options.Value), options, TimeProvider.System), new FakeCatalog(options.Value), TimeProvider.System);
     }
 
     public async ValueTask DisposeAsync() => await _db.DisposeAsync();

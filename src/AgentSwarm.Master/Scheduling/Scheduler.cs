@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using AgentSwarm.Contracts;
 using AgentSwarm.Forges;
+using AgentSwarm.Master.Catalog;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Master.Workers;
@@ -23,6 +24,7 @@ public sealed class Scheduler(
     SqliteDatabase database,
     Outbox outbox,
     IForgeRegistry forges,
+    ICatalog catalog,
     IOptions<MasterOptions> options,
     TimeProvider timeProvider,
     ILogger<Scheduler> logger)
@@ -74,13 +76,13 @@ public sealed class Scheduler(
             transaction)).ToLookup(r => r.TaskId);
 
         var assigned = 0;
-        var catalog = options.Value.Repositories;
+        var content = catalog.Current;
         foreach (var task in queued)
         {
             var repositories = new List<TaskRepository>();
             foreach (var part in parts[task.Id])
             {
-                if (!catalog.TryGetValue(part.Repository, out var entry))
+                if (!content.Repositories.TryGetValue(part.Repository, out var entry))
                 {
                     logger.LogWarning("Task {TaskId} waits: repository {Repository} is not in the catalog.", task.Id, part.Repository);
                     repositories.Clear();
@@ -100,7 +102,7 @@ public sealed class Scheduler(
 
             var agent = task.Agent ?? options.Value.DefaultAgent;
             var names = repositories.Select(r => r.Name).ToList();
-            var needed = options.Value.RequiredComponents(task.Workspace, names, TaskRequirements.FromJson(task.Requires));
+            var needed = content.RequiredComponents(task.Workspace, names, TaskRequirements.FromJson(task.Requires));
             var worker = repositories.Count == 0
                 ? null
                 : workers.FirstOrDefault(w => w.Idle && w.Offer.Runs(agent) && w.Offer.Serves(task.Repository, task.Workspace) && w.Offer.Lacks(needed).Count == 0);

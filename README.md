@@ -46,27 +46,30 @@ docker compose up -d
 ```
 
 The master keeps the repository catalog: the name tasks refer to, the URL workers clone from and push to, and
-the base branch task branches start from. Start it with one entry, here through environment variables in
-PowerShell; its API listens on `http://localhost:5080`:
+the base branch task branches start from. Start it and add an entry; its API listens on `http://localhost:5080`:
 
 ```powershell
-$env:Master__Repositories__app__Url = "ssh://git@forge.example/team/app.git"
-$env:Master__Repositories__app__BaseBranch = "main"
 dotnet run --project src/AgentSwarm.Master
 ```
 
+```powershell
+$app = @{ url = "ssh://git@forge.example/team/app.git"; baseBranch = "main" }
+Invoke-RestMethod -Method Put http://localhost:5080/repositories/app -ContentType application/json -Body ($app | ConvertTo-Json)
+```
+
+The catalog is in the master's database and changes while it runs: `GET /catalog` shows it, `PUT` and `DELETE` on
+`/repositories/<name>`, `/workspaces/<name>` and `/forges/<name>` change it, an entry always as a whole. What unfinished tasks need cannot be
+removed. A catalog in the settings (`Master:Repositories`, `Master:Workspaces`, `Master:Forges`), where it used to be, is taken over at the first start
+with one and not read again; take it out of there then, the tokens above all.
+
 Task branches are named once, when a task is created, from a template: `Master:BranchTemplate`
-(`agent/{issue}-{slug}` in `appsettings.json`), or a repository's own `BranchTemplate`. A template takes `{issue}`
+(`agent/{issue}-{slug}` in `appsettings.json`), or a repository's own `branchTemplate` in the catalog, such as `feature/{issue}-{slug}`. A template takes `{issue}`
 (the issue number), `{slug}` (the title in lower-case Latin letters and digits, joined by hyphens, at most 40
 characters), `{taskId}`, `{shortId}` (the id's first eight characters) and `{repo}`. When the template gives no
 usable name (the task has no issue, the title is mostly not in Latin letters, the name is longer than 100
 characters, refused by git or another task's branch in the repository), the branch is called `agent/{issue}-{slug}-{shortId}`, without the
 parts the task has none of, and the task's log says why. To choose a name yourself, give `branches` in `POST /tasks` or the MCP
 `create_task` and `queue_draft`; one that git refuses or another task has is refused with the reason.
-
-```powershell
-$env:Master__Repositories__app__BranchTemplate = "feature/{issue}-{slug}"
-```
 
 Tell the worker which catalog repositories it takes tasks on, each alone, and how it reaches them. The machine's SSH key in
 `Worker:SshKeyPath` serves every repository that names no key of its own; a repository's `SshKeyPath` overrides it,
@@ -107,11 +110,14 @@ master learns from it whose issues to take), `write:issue` and `write:repository
 write access: as the key of a machine user with write access, or as a deploy key per repository. Then tell the master about the forge and put the repository on it:
 
 ```powershell
-$env:Master__Forges__forgejo__Url = "https://forgejo.example/"
-$env:Master__Forges__forgejo__Token = "<bot token>"
-$env:Master__Repositories__app__Forge = "forgejo"
-$env:Master__Repositories__app__Project = "team/app"
+$forge = @{ type = "forgejo"; url = "https://forgejo.example/"; token = "<bot token>" }
+Invoke-RestMethod -Method Put http://localhost:5080/forges/forgejo -ContentType application/json -Body ($forge | ConvertTo-Json)
+$app = @{ url = "ssh://git@forgejo.example/team/app.git"; forge = "forgejo"; project = "team/app" }
+Invoke-RestMethod -Method Put http://localhost:5080/repositories/app -ContentType application/json -Body ($app | ConvertTo-Json)
 ```
+
+The token is kept encrypted for the account the master runs as, and never shown again. A master on Linux cannot keep it: there the forge goes into the
+settings (`Master:Forges:forgejo:Url` and `:Token`) and stays there.
 
 An open issue nobody is assigned to is listed as a draft (see *Drafts* below) and left alone until it is ready for an
 agent. An open issue assigned to the bot becomes a task, once: the task's state lives in the master and is shown in the
@@ -219,10 +225,8 @@ scripts, docs) with the member repositories in fixed folders inside it. Every re
 catalog entry of its own; the workspace says where the members go:
 
 ```powershell
-$env:Master__Workspaces__shop__Root = "shop"                      # catalog name of the root repository
-$env:Master__Workspaces__shop__Members__backend = "backend"       # member -> folder inside the root
-$env:Master__Workspaces__shop__Members__frontend = "frontend"
-$env:Master__Workspaces__shop__Members__deploy = "ops/deploy"
+$shop = @{ root = "shop"; members = @{ backend = "backend"; frontend = "frontend"; deploy = "ops/deploy" } }  # member -> folder inside the root
+Invoke-RestMethod -Method Put http://localhost:5080/workspaces/shop -ContentType application/json -Body ($shop | ConvertTo-Json)
 ```
 
 A task is on a repository, which it works on alone, or on a workspace, whose root and members it gets all. For another set of
@@ -250,10 +254,8 @@ A worker tells the master its components: its agents, the tools it has and its p
 `arm64`). `GET /workers` lists them. A repository or a workspace names those its tasks need, and only a worker that has all of
 them ready gets such a task:
 
-```powershell
-$env:Master__Repositories__app__Requires__0 = "windows"           # any task with app in its working copy
-$env:Master__Workspaces__shop__Requires__0 = "docker"             # any task in the workspace, beyond what its repositories need
-```
+Both have `requires` in the catalog, such as `["windows"]`: what a repository names holds for any task with it in its working copy, what a workspace names for
+any task on the workspace, beyond what its repositories need.
 
 A single task can need more: labels such as `requires:gpu` on its issue (`Master:RequirementLabelPrefix`), or `requires` in `POST /tasks` and
 in the MCP tools `create_task` and `queue_draft`. They add to what the catalog requires and are read from the issue until its task is queued.
@@ -459,10 +461,9 @@ as their product version, with the commit after a `+`; the installers print it, 
 `GET /version` and each worker's in `GET /workers`; Herdr shows both.
 
 The programs go to `C:\Program Files\AgentSwarm`, the data and the settings to `C:\ProgramData\AgentSwarm`. The
-master's settings are in `C:\ProgramData\AgentSwarm\Master\appsettings.json`, written once with an empty catalog and
-readable only by the service and administrators, since they hold the forge token: fill in `Repositories`,
-`Workspaces` and `Forges` as described above (as JSON rather than environment variables) and restart the service with
-`Restart-Service AgentSwarm-Master`. The installer waits for `http://localhost:5080/health`.
+master's settings are in `C:\ProgramData\AgentSwarm\Master\appsettings.json`, written once and
+readable only by the service and administrators; a change there takes `Restart-Service AgentSwarm-Master`. The catalog is in its database and
+needs no restart. The installer waits for `http://localhost:5080/health`.
 
 Running the installer again upgrades the programs and keeps the data and the settings. `-Uninstall` removes the
 services and the programs, `-Uninstall -RemoveData` the data and the settings too; the NATS winget package stays.

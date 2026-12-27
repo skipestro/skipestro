@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using AgentSwarm.Master.Catalog;
 using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master.Tunnels;
@@ -8,6 +9,7 @@ namespace AgentSwarm.Master.Tunnels;
 public sealed class TunnelService(
     TunnelStore store,
     TunnelConnection connection,
+    ICatalog catalog,
     IOptions<MasterOptions> options,
     TimeProvider timeProvider,
     ILogger<TunnelService> logger,
@@ -49,6 +51,7 @@ public sealed class TunnelService(
             while (true)
             {
                 var wait = Timeout.InfiniteTimeSpan;
+                var seen = catalog.Current;
                 try
                 {
                     await ApplyAsync(stoppingToken);
@@ -59,7 +62,11 @@ public sealed class TunnelService(
                     wait = options.Value.Tunnels.RetryDelay;
                 }
 
-                await _changed.WaitAsync(wait, stoppingToken);
+                // Another repository may be on a port the tunnels lack.
+                using var woken = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+                await Task.WhenAny(_changed.WaitAsync(wait, woken.Token), catalog.ChangedAsync(seen, woken.Token));
+                await woken.CancelAsync();
+                stoppingToken.ThrowIfCancellationRequested();
             }
         }
         finally
@@ -83,7 +90,7 @@ public sealed class TunnelService(
 
         foreach (var tunnel in wanted.Values.Where(t => !_runs.ContainsKey(t.Name)))
         {
-            var run = new Run(Fingerprint(tunnel), new Status(TunnelState.Connecting, timeProvider.GetUtcNow(), null));
+            var run = new Run(Fingerprint(tunnel), PortsOf(tunnel), new Status(TunnelState.Connecting, timeProvider.GetUtcNow(), null));
             run.Task = KeepAsync(tunnel, run, run.Stop.Token);
             _runs[tunnel.Name] = run;
         }
@@ -97,7 +104,7 @@ public sealed class TunnelService(
             return;
         }
 
-        var ports = PortsOf(tunnel);
+        var ports = run.Ports;
         while (!cancellationToken.IsCancellationRequested)
         {
             string error;
@@ -158,18 +165,20 @@ public sealed class TunnelService(
             tunnel.Name, tunnel.Target, PortsOf(tunnel), tunnel.Ports, status.State, status.Since, status.Error, tunnel.Runs, supervisor?.ProblemOf(tunnel.Name));
     }
 
-    private IReadOnlyList<int> PortsOf(Tunnel tunnel) => tunnel.IsLocal ? [] : TunnelPorts.For(options.Value, tunnel.Ports);
+    private IReadOnlyList<int> PortsOf(Tunnel tunnel) => tunnel.IsLocal ? [] : TunnelPorts.For(options.Value.NatsUrl, catalog.Current.Repositories.Values, tunnel.Ports);
 
     // Whether the worker is to run changes nothing about the connection.
-    private static string Fingerprint(Tunnel tunnel) => JsonSerializer.Serialize(tunnel with { Runs = false });
+    private string Fingerprint(Tunnel tunnel) => JsonSerializer.Serialize(tunnel with { Runs = false, Ports = PortsOf(tunnel) });
 
     private sealed record Status(TunnelState State, DateTimeOffset Since, string? Error);
 
-    private sealed class Run(string fingerprint, Status status)
+    private sealed class Run(string fingerprint, IReadOnlyList<int> ports, Status status)
     {
         private volatile Status _status = status;
 
         public string Fingerprint { get; } = fingerprint;
+
+        public IReadOnlyList<int> Ports { get; } = ports;
 
         public CancellationTokenSource Stop { get; } = new();
 

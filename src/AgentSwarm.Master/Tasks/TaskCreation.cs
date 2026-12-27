@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Options;
+using AgentSwarm.Master.Catalog;
 
 namespace AgentSwarm.Master.Tasks;
 
@@ -9,13 +9,13 @@ public sealed record TaskCreationResult(TaskView? Task, IDictionary<string, stri
 /// Checks a request for a hand-written task against the catalog and queues it, or keeps it as a draft; the HTTP API and the MCP tools
 /// both create tasks here.
 /// </summary>
-public sealed class TaskCreation(TaskStore store, IOptions<MasterOptions> options)
+public sealed class TaskCreation(TaskStore store, ICatalog catalog)
 {
     public async Task<TaskCreationResult> CreateAsync(CreateTaskRequest request, CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
         var id = Guid.NewGuid().ToString("N");
-        var resolved = TaskTargets.Resolve(options.Value, request.Repository, request.Workspace, request.BaseBranches, request.Branches);
+        var resolved = TaskTargets.Resolve(catalog.Current, request.Repository, request.Workspace, request.BaseBranches, request.Branches);
         if (resolved.Target is not { } target)
         {
             errors[string.IsNullOrWhiteSpace(request.Workspace) ? "repository" : "workspace"] = [.. resolved.Errors];

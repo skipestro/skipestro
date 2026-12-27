@@ -1,0 +1,245 @@
+using AgentSwarm.Forges;
+using AgentSwarm.Master.Catalog;
+using AgentSwarm.Master.Tasks;
+using AgentSwarm.Messaging.Tests;
+using Dapper;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace AgentSwarm.Master.Tests;
+
+public sealed class CatalogServiceTests : IAsyncLifetime
+{
+    private readonly List<CatalogService> _services = [];
+    private TestDatabase _db = null!;
+    private TaskStore _tasks = null!;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public async ValueTask InitializeAsync()
+    {
+        _db = await TestDatabase.CreateAsync([.. MasterSchema.Migrations]);
+        _tasks = new TaskStore(_db.Database, TimeProvider.System);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _services.ForEach(s => s.Dispose());
+        await _db.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Settings_are_taken_over_once_and_what_was_changed_since_stays()
+    {
+        var settings = Settings();
+        var catalog = await LoadAsync(settings);
+        Assert.Equal("ssh://forge/app.git", catalog.Current.Repositories["app"].Url);
+        Assert.Equal("services/api", catalog.Current.Workspaces["shop"].Members["api"]);
+        Assert.Equal("secret", catalog.Current.Forges["main"].Token);
+
+        Assert.Equal(CatalogChange.Done, await catalog.SaveRepositoryAsync("app", Repository("app", requires: ["docker"]), Ct));
+        settings.Repositories["late"] = Repository("late");
+        settings.Forges["main"].Token = "";
+
+        var again = await LoadAsync(settings);
+        Assert.Equal(["docker"], again.Current.Repositories["app"].Requires);
+        Assert.DoesNotContain("late", again.Current.Repositories.Keys);
+        Assert.Equal("secret", again.Current.Forges["main"].Token);
+    }
+
+    [Fact]
+    public async Task Settings_without_a_catalog_leave_it_to_a_later_start()
+    {
+        Assert.Empty((await LoadAsync(new MasterOptions())).Current.Repositories);
+
+        Assert.Equal(2, (await LoadAsync(Settings())).Current.Repositories.Count);
+    }
+
+    [Fact]
+    public async Task Settings_that_cannot_work_are_not_taken_over()
+    {
+        var settings = Settings();
+        settings.Repositories["app"].Forge = "gone";
+
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => LoadAsync(settings));
+
+        Assert.Contains("refers to forge 'gone'", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Token_is_not_in_the_database_as_it_is_and_one_that_cannot_be_read_is_missing()
+    {
+        await LoadAsync(Settings());
+        await using var connection = await _db.Database.OpenAsync(Ct);
+        var kept = await connection.QuerySingleAsync<byte[]>("SELECT token FROM forges");
+        Assert.DoesNotContain("secret", System.Text.Encoding.UTF8.GetString(kept), StringComparison.Ordinal);
+
+        Assert.Equal("", (await LoadAsync(new MasterOptions(), new FakeProtector { Readable = false })).Current.Forges["main"].Token);
+    }
+
+    [Fact]
+    public async Task Where_no_token_can_be_kept_the_settings_one_serves_for_its_own_address_only()
+    {
+        var nowhere = new FakeProtector { Available = false };
+        Assert.Equal("secret", (await LoadAsync(Settings(), nowhere)).Current.Forges["main"].Token);
+
+        var settings = Settings();
+        settings.Forges["main"].Url = "https://elsewhere.example";
+        var catalog = await LoadAsync(settings, nowhere);
+
+        Assert.Equal("", catalog.Current.Forges["main"].Token);
+        Assert.Contains("under Master:Forges", Assert.Single((await catalog.SaveForgeAsync("main", "fake", "https://forge.example", "new", Ct)).Errors), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Forge_keeps_its_token_unless_its_address_changes()
+    {
+        var catalog = await LoadAsync(new MasterOptions());
+        Assert.Equal("A forge needs a token.", Assert.Single((await catalog.SaveForgeAsync("main", "fake", "https://forge.example", null, Ct)).Errors));
+        Assert.Equal(CatalogChange.Done, await catalog.SaveForgeAsync("main", "Fake", "https://forge.example", "secret", Ct));
+        Assert.Equal(CatalogChange.Done, await catalog.SaveForgeAsync("main", "fake", "https://forge.example", null, Ct));
+        Assert.Equal("secret", (await LoadAsync(new MasterOptions())).Current.Forges["main"].Token);
+
+        var moved = await catalog.SaveForgeAsync("main", "fake", "https://evil.example", null, Ct);
+
+        Assert.Contains("needs its token anew", Assert.Single(moved.Errors), StringComparison.Ordinal);
+        Assert.Equal("https://forge.example", catalog.Current.Forges["main"].Url);
+        Assert.Equal(CatalogChange.Done, await catalog.SaveForgeAsync("main", "fake", "https://new.example", "other", Ct));
+        Assert.Equal("other", (await LoadAsync(new MasterOptions())).Current.Forges["main"].Token);
+    }
+
+    [Fact]
+    public async Task What_others_refer_to_is_not_removed()
+    {
+        var catalog = await LoadAsync(Settings());
+
+        Assert.Equal("Repositories are on it: 'app'.", (await catalog.RemoveForgeAsync("main", Ct)).InUse);
+        Assert.Equal("Workspaces have it: 'shop'.", (await catalog.RemoveRepositoryAsync("app", Ct)).InUse);
+        Assert.Equal(CatalogChange.NotFound, await catalog.RemoveRepositoryAsync("ghost", Ct));
+
+        Assert.Equal(CatalogChange.Done, await catalog.RemoveWorkspaceAsync("shop", Ct));
+        Assert.Equal(CatalogChange.Done, await catalog.RemoveRepositoryAsync("app", Ct));
+        Assert.Equal(CatalogChange.Done, await catalog.RemoveForgeAsync("main", Ct));
+        var left = (await LoadAsync(new MasterOptions())).Current;
+        Assert.Equal(["api"], left.Repositories.Keys);
+        Assert.Empty(left.Forges);
+    }
+
+    [Fact]
+    public async Task Repository_and_workspace_stay_while_their_tasks_have_not_ended()
+    {
+        var catalog = await LoadAsync(Settings());
+        var (target, _) = TaskTargets.Resolve(catalog.Current, null, "shop");
+        var task = await _tasks.CreateAsync(target!.Top, "Add a page", "", Ct, target);
+
+        Assert.Equal("Tasks that have not ended need it: 'Add a page'.", (await catalog.RemoveWorkspaceAsync("shop", Ct)).InUse);
+        Assert.Contains("'Add a page'", (await catalog.SaveRepositoryAsync("app", Repository("app", project: "team/other"), Ct)).InUse, StringComparison.Ordinal);
+        Assert.Equal(CatalogChange.Done, await catalog.SaveRepositoryAsync("app", Repository("app", requires: ["docker"]), Ct));
+
+        await using var connection = await _db.Database.OpenAsync(Ct);
+        await connection.ExecuteAsync("UPDATE tasks SET status = 'Done' WHERE id = @Id", new { task.Id });
+        Assert.Equal(CatalogChange.Done, await catalog.RemoveWorkspaceAsync("shop", Ct));
+    }
+
+    [Fact]
+    public async Task Drafts_of_a_repository_s_issues_go_with_it_and_those_by_hand_keep_it()
+    {
+        var settings = Settings();
+        settings.Workspaces.Clear();
+        var catalog = await LoadAsync(settings);
+        await using var connection = await _db.Database.OpenAsync(Ct);
+        var issue = await _tasks.CreateDraftAsync(TaskTarget.Alone("app"), "From an issue", "", null, null, Ct);
+        await connection.ExecuteAsync("UPDATE tasks SET issue_repository = 'app', issue_number = 7 WHERE id = @Id", new { issue.Id });
+        var own = await _tasks.CreateDraftAsync(TaskTarget.Alone("app"), "By hand", "", null, null, Ct);
+
+        Assert.Equal("Tasks that have not ended need it: 'By hand'.", (await catalog.RemoveRepositoryAsync("app", Ct)).InUse);
+        Assert.NotNull(await _tasks.GetAsync(issue.Id, Ct));
+
+        await connection.ExecuteAsync("DELETE FROM tasks WHERE id = @Id", new { own.Id });
+        Assert.Equal(CatalogChange.Done, await catalog.RemoveRepositoryAsync("app", Ct));
+        Assert.Null(await _tasks.GetAsync(issue.Id, Ct));
+    }
+
+    [Theory]
+    [InlineData("../app", "ssh://forge/app.git", "main", "cannot be the name")]
+    [InlineData("app2", "", "main", "needs the URL")]
+    [InlineData("app2", "--upload-pack=calc", "main", "needs the URL")]
+    [InlineData("app2", "ssh://forge/app.git", "a b", "Base branch")]
+    public async Task Repository_that_cannot_work_is_refused(string name, string url, string branch, string error)
+    {
+        var catalog = await LoadAsync(Settings());
+        var seen = catalog.Current;
+
+        var change = await catalog.SaveRepositoryAsync(name, new CatalogRepository { Url = url, BaseBranch = branch }, Ct);
+
+        Assert.Contains(error, Assert.Single(change.Errors), StringComparison.Ordinal);
+        Assert.Same(seen, catalog.Current);
+    }
+
+    [Fact]
+    public async Task Who_waits_for_a_change_is_told_of_it_and_of_one_missed()
+    {
+        var catalog = await LoadAsync(Settings());
+        var seen = catalog.Current;
+        var waiting = catalog.ChangedAsync(seen, Ct);
+        Assert.False(waiting.IsCompleted);
+
+        await catalog.SaveWorkspaceAsync("other", new CatalogWorkspace { Root = "app" }, Ct);
+
+        await waiting.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        Assert.True(catalog.ChangedAsync(seen, Ct).IsCompleted);
+        Assert.Same(seen.Repositories["app"], catalog.Current.Repositories["app"]);
+    }
+
+    [Fact]
+    public void Windows_keeps_a_token_for_the_account()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "DPAPI is there on Windows only.");
+        var protector = new TokenProtector();
+
+        var kept = protector.Protect("secret");
+
+        Assert.Equal("secret", protector.Unprotect(kept));
+        kept[^1] ^= 1;
+        Assert.Null(protector.Unprotect(kept));
+    }
+
+    private async Task<CatalogService> LoadAsync(MasterOptions settings, TokenProtector? protector = null)
+    {
+        var service = new CatalogService(
+            _db.Database, protector ?? new FakeProtector(), [new FakeFactory()], Options.Create(settings), TimeProvider.System, NullLogger<CatalogService>.Instance);
+        _services.Add(service);
+        await service.LoadAsync(Ct);
+        return service;
+    }
+
+    private static MasterOptions Settings() => new()
+    {
+        Forges = { ["main"] = new ForgeOptions { Type = "fake", Url = "https://forge.example", Token = "secret" } },
+        Repositories = { ["app"] = Repository("app"), ["api"] = new CatalogRepository { Url = "ssh://forge/api.git" } },
+        Workspaces = { ["shop"] = new CatalogWorkspace { Root = "app", Members = { ["api"] = "services/api" } } },
+    };
+
+    private static CatalogRepository Repository(string name, string? project = null, List<string>? requires = null) =>
+        new() { Url = $"ssh://forge/{name}.git", Forge = "main", Project = project ?? $"team/{name}", Requires = requires ?? [] };
+
+    private sealed class FakeProtector : TokenProtector
+    {
+        public bool Available { get; init; } = true;
+
+        public bool Readable { get; init; } = true;
+
+        public override string? Unavailable => Available ? null : "Tokens stay under Master:Forges.";
+
+        public override byte[] Protect(string token) => [.. System.Text.Encoding.UTF8.GetBytes(token).Select(b => (byte)(b ^ 0x5A))];
+
+        public override string? Unprotect(byte[] kept) => Readable ? System.Text.Encoding.UTF8.GetString([.. kept.Select(b => (byte)(b ^ 0x5A))]) : null;
+    }
+
+    private sealed class FakeFactory : IForgeFactory
+    {
+        public string Type => "fake";
+
+        public ForgeConnection Connect(ForgeSettings settings) => throw new NotSupportedException();
+    }
+}

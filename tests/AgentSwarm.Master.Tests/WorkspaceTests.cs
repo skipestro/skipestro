@@ -1,4 +1,5 @@
 using AgentSwarm.Contracts;
+using AgentSwarm.Master.Catalog;
 using AgentSwarm.Master.Scheduling;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Master.Workers;
@@ -26,7 +27,7 @@ public sealed class WorkspaceTests : IAsyncLifetime
         _db = await TestDatabase.CreateAsync([.. MasterSchema.Migrations]);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         _registry = new WorkerRegistry(_db.Database, Options.Create(_options), TimeProvider.System);
-        _scheduler = new Scheduler(_db.Database, new Outbox("master", TimeProvider.System), new FakeForges([]), Options.Create(_options), TimeProvider.System, NullLogger<Scheduler>.Instance);
+        _scheduler = new Scheduler(_db.Database, new Outbox("master", TimeProvider.System), new FakeForges([]), new FakeCatalog(_options), Options.Create(_options), TimeProvider.System, NullLogger<Scheduler>.Instance);
     }
 
     public async ValueTask DisposeAsync() => await _db.DisposeAsync();
@@ -34,7 +35,7 @@ public sealed class WorkspaceTests : IAsyncLifetime
     [Fact]
     public void Task_on_a_workspace_gets_the_root_and_all_members()
     {
-        var (target, errors) = TaskTargets.Resolve(_options, null, "shop");
+        var (target, errors) = TaskTargets.Resolve(CatalogContent.Of(_options), null, "shop");
 
         Assert.Empty(errors);
         Assert.Equal("shop", target!.Workspace);
@@ -52,7 +53,7 @@ public sealed class WorkspaceTests : IAsyncLifetime
     [InlineData("site")]
     public void Task_on_a_repository_has_it_alone_whatever_workspaces_it_is_in(string repository)
     {
-        var (target, _) = TaskTargets.Resolve(_options, repository);
+        var (target, _) = TaskTargets.Resolve(CatalogContent.Of(_options), repository);
 
         Assert.Null(target!.Workspace);
         Assert.Equal([new TargetRepository(repository, "")], target.Repositories);
@@ -61,7 +62,7 @@ public sealed class WorkspaceTests : IAsyncLifetime
     [Fact]
     public void Base_branch_can_be_set_per_repository_of_the_task()
     {
-        var (target, _) = TaskTargets.Resolve(_options, null, "shop", new Dictionary<string, string> { ["backend"] = "feature/x" });
+        var (target, _) = TaskTargets.Resolve(CatalogContent.Of(_options), null, "shop", new Dictionary<string, string> { ["backend"] = "feature/x" });
 
         Assert.Equal("feature/x", target!.Repositories.Single(r => r.Repository == "backend").BaseBranch);
         Assert.Null(target.Repositories.Single(r => r.Repository == "root").BaseBranch);
@@ -73,13 +74,13 @@ public sealed class WorkspaceTests : IAsyncLifetime
     [InlineData(null, " ", "Name a repository or a workspace")]
     [InlineData("root", "shop", "not on both")]
     public void Request_that_does_not_fit_the_catalog_is_refused(string? repository, string? workspace, string error) =>
-        Assert.Contains(error, Assert.Single(TaskTargets.Resolve(_options, repository, workspace).Errors), StringComparison.Ordinal);
+        Assert.Contains(error, Assert.Single(TaskTargets.Resolve(CatalogContent.Of(_options), repository, workspace).Errors), StringComparison.Ordinal);
 
     [Fact]
     public void Base_branch_of_a_repository_the_task_has_not_is_refused() =>
         Assert.Contains(
             "not part of this task",
-            Assert.Single(TaskTargets.Resolve(_options, "deploy", null, new Dictionary<string, string> { ["backend"] = "x" }).Errors),
+            Assert.Single(TaskTargets.Resolve(CatalogContent.Of(_options), "deploy", null, new Dictionary<string, string> { ["backend"] = "x" }).Errors),
             StringComparison.Ordinal);
 
     [Fact]
@@ -88,12 +89,11 @@ public sealed class WorkspaceTests : IAsyncLifetime
         var options = Catalog();
         options.Workspaces["shop"].Members["ghost"] = "../ghost";
 
-        var result = new CatalogValidator().Validate(null, options);
+        var errors = CatalogRules.Errors(CatalogContent.Of(options), []);
 
-        Assert.True(result.Failed);
-        Assert.Contains(result.Failures!, f => f.Contains("member 'ghost' is not in the catalog", StringComparison.Ordinal));
-        Assert.Contains(result.Failures!, f => f.Contains("relative folder inside the root", StringComparison.Ordinal));
-        Assert.True(new CatalogValidator().Validate(null, Catalog()).Succeeded);
+        Assert.Contains(errors, f => f.Contains("member 'ghost' is not in the catalog", StringComparison.Ordinal));
+        Assert.Contains(errors, f => f.Contains("relative folder inside the root", StringComparison.Ordinal));
+        Assert.Empty(CatalogRules.Errors(CatalogContent.Of(Catalog()), []));
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class WorkspaceTests : IAsyncLifetime
         await _tasks.CreateAsync("backend", "Fix", "", Ct);
 
         Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
-        var attention = new TaskAttention(_db.Database, Options.Create(_options), TimeProvider.System);
+        var attention = new TaskAttention(_db.Database, new FakeCatalog(_options), Options.Create(_options), TimeProvider.System);
         Assert.Contains("serves backend", Assert.Single(await attention.ListAsync(Ct)).Reason, StringComparison.Ordinal);
 
         await RegisterAsync("w1", ["backend"], ["shop"]);
@@ -143,8 +143,8 @@ public sealed class WorkspaceTests : IAsyncLifetime
         _options.Repositories["backend"].Requires.AddRange(["dotnet-sdk", "docker"]);
         _options.Repositories["frontend"].Requires.Add("node");
 
-        Assert.Equal(["docker", "dotnet-sdk"], _options.RequiredComponents("shop", ["root", "backend"]));
-        Assert.Equal(["node"], _options.RequiredComponents(null, ["frontend"]));
+        Assert.Equal(["docker", "dotnet-sdk"], CatalogContent.Of(_options).RequiredComponents("shop", ["root", "backend"]));
+        Assert.Equal(["node"], CatalogContent.Of(_options).RequiredComponents(null, ["frontend"]));
     }
 
     [Theory]
@@ -156,7 +156,7 @@ public sealed class WorkspaceTests : IAsyncLifetime
         _options.Workspaces["shop"].Requires.Add(name);
         _options.Repositories["site"].Requires.Add(name);
 
-        var failures = new CatalogValidator().Validate(null, _options).Failures!.ToList();
+        var failures = CatalogRules.Errors(CatalogContent.Of(_options), []);
 
         Assert.Equal(2, failures.Count);
         Assert.All(failures, f => Assert.Contains($"'{name}' cannot be the name of a component", f, StringComparison.Ordinal));
@@ -196,7 +196,7 @@ public sealed class WorkspaceTests : IAsyncLifetime
 
     private Task<TaskView> CreateAsync(string workspace, string title, string description, string? model = null)
     {
-        var target = TaskTargets.Resolve(_options, null, workspace).Target!;
+        var target = TaskTargets.Resolve(CatalogContent.Of(_options), null, workspace).Target!;
         return _tasks.CreateAsync(target.Top, title, description, Ct, target, model);
     }
 

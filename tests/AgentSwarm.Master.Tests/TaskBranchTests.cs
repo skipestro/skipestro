@@ -36,9 +36,9 @@ public sealed class TaskBranchTests : IAsyncLifetime
         _db = await TestDatabase.CreateAsync([.. MasterSchema.Migrations]);
         var options = Options.Create(_options);
         var outbox = new Outbox("master", TimeProvider.System);
-        _tasks = new TaskStore(_db.Database, TimeProvider.System, options);
-        _creation = new TaskCreation(_tasks, options);
-        _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
+        _tasks = new TaskStore(_db.Database, TimeProvider.System, options, new FakeCatalog(options.Value));
+        _creation = new TaskCreation(_tasks, new FakeCatalog(options.Value));
+        _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _registry = new WorkerRegistry(_db.Database, options, TimeProvider.System);
         await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app", "lib"], [WorkerComponent.Agent("claude")]), Ct);
     }
@@ -72,7 +72,7 @@ public sealed class TaskBranchTests : IAsyncLifetime
     [Fact]
     public async Task Draft_is_queued_also_if_the_template_cannot_name_its_branch()
     {
-        using var drafts = new TaskDrafts(_db.Database, new FakeForges([]), Options.Create(_options), TimeProvider.System);
+        using var drafts = new TaskDrafts(_db.Database, new FakeForges([]), new FakeCatalog(_options), Options.Create(_options), TimeProvider.System);
         var draft = await CreateAsync(new CreateTaskRequest("lib", "Retry the push", "", Draft: true));
 
         Assert.Equal(ControlOutcome.Done, (await drafts.QueueAsync(draft.Id, null, Ct)).Outcome);

@@ -33,7 +33,7 @@ public sealed class ReconciliationTests : IAsyncLifetime
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         _registry = new WorkerRegistry(_db.Database, options, TimeProvider.System);
         _reconciler = new WorkerReconciler(_db.Database, outbox, TimeProvider.System, NullLogger<WorkerReconciler>.Instance);
-        _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
+        _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(outbox, new UsagePricing(options), TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
         await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);

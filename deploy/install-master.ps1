@@ -6,7 +6,7 @@
 
 .DESCRIPTION
     Run as administrator. The first run installs the NATS server (winget package NATSAuthors.NATSServer),
-    registers it and the master as Windows services, writes a settings file to fill in and starts both.
+    registers it and the master as Windows services, writes a settings file and starts both.
     Later runs upgrade the programs and keep the data and the settings. -Uninstall removes the services
     and the programs; the data and the settings stay unless -RemoveData is given as well.
 
@@ -16,9 +16,9 @@
       <InstallRoot>\Updater                      replaces the master and the command by a newer release, as a service with the
                                                  system's rights that the master may start but not tell what to install
       <DataRoot>\NATS                            NATS configuration and JetStream storage
-      <DataRoot>\Master\appsettings.json         the master's settings: catalog, forges, the bot's token;
+      <DataRoot>\Master\appsettings.json         the master's settings of this installation;
                                                  readable only by the service and administrators
-      <DataRoot>\Master\data                     the master's database; copies from before updates are in ..\backup
+      <DataRoot>\Master\data                     the master's database, the catalog with it; copies from before updates are in ..\backup
       <DataRoot>\Updater                         how far an update has come
 
     NATS and the master listen on localhost only: workers on other machines reach them through the master's tunnels, which
@@ -162,13 +162,10 @@ if (-not (Test-Path $settings)) {
         Master = @{
             DatabasePath = (Join-Path $masterData 'data' 'master.db')
             NatsUrl = 'nats://127.0.0.1:4222'
-            Repositories = @{}
-            Workspaces = @{}
-            Forges = @{}
             Releases = @{ Source = '' }
         }
     } | ConvertTo-Json -Depth 5 | Set-Content -Path $settings -Encoding utf8NoBOM
-    Write-Host "Wrote the settings to fill in: $settings"
+    Write-Host "Wrote the settings: $settings"
 }
 
 Set-NodeService $masterService 'AgentSwarm Master' "`"$(Join-Path $masterProgram 'AgentSwarm.Master.exe')`"" 'Schedules AgentSwarm tasks onto workers and serves the API.' @($natsService)

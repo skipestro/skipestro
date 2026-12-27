@@ -419,5 +419,35 @@ internal static class MasterSchema
             -- The workspaces a worker takes tasks on, as a JSON array; its repositories are those it takes tasks on alone.
             ALTER TABLE workers ADD COLUMN workspaces TEXT NOT NULL DEFAULT '[]';
             """),
+        new(
+            43,
+            "the catalog",
+            """
+            -- token is encrypted for the account the master runs as.
+            CREATE TABLE forges (
+                name  TEXT PRIMARY KEY,
+                type  TEXT NOT NULL,
+                url   TEXT NOT NULL,
+                token BLOB
+            );
+            CREATE TABLE repositories (
+                name            TEXT PRIMARY KEY,
+                url             TEXT NOT NULL,
+                base_branch     TEXT NOT NULL,
+                branch_template TEXT,
+                forge           TEXT,
+                project         TEXT,
+                requires        TEXT NOT NULL DEFAULT '[]' -- JSON array
+            );
+            CREATE TABLE workspaces (
+                name     TEXT PRIMARY KEY,
+                root     TEXT NOT NULL,
+                members  TEXT NOT NULL DEFAULT '{}', -- JSON object: a repository's name to its folder
+                requires TEXT NOT NULL DEFAULT '[]'  -- JSON array
+            );
+
+            -- One row from when the catalog was first kept here; until then one in the settings is taken over.
+            CREATE TABLE catalog_kept (since TEXT NOT NULL);
+            """),
     ];
 }

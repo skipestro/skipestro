@@ -1,3 +1,4 @@
+using AgentSwarm.Master.Catalog;
 using AgentSwarm.Master.Tasks;
 
 namespace AgentSwarm.Master.Tests;
@@ -121,10 +122,7 @@ public sealed class BranchNamesTests
         var options = new MasterOptions { BranchTemplate = "agent/{ticket}-{slug}" };
         options.Repositories["app"] = new CatalogRepository { Url = "ssh://forge/app.git", BranchTemplate = "{owner}/{slug}" };
 
-        var result = new CatalogValidator().Validate(null, options);
-
-        Assert.True(result.Failed);
-        Assert.Contains(result.Failures!, f => f.Contains("'{ticket}' is not a placeholder", StringComparison.Ordinal));
-        Assert.Contains(result.Failures!, f => f.Contains("Repository 'app'", StringComparison.Ordinal) && f.Contains("{owner}", StringComparison.Ordinal));
+        Assert.Contains(new MasterOptionsValidator().Validate(null, options).Failures!, f => f.Contains("'{ticket}' is not a placeholder", StringComparison.Ordinal));
+        Assert.Contains(CatalogRules.Errors(CatalogContent.Of(options), []), f => f.Contains("Repository 'app'", StringComparison.Ordinal) && f.Contains("{owner}", StringComparison.Ordinal));
     }
 }

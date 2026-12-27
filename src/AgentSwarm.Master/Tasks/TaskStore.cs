@@ -1,3 +1,4 @@
+using AgentSwarm.Master.Catalog;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
 using Microsoft.Extensions.Options;
@@ -50,10 +51,19 @@ public enum RetryOutcome
     NotEnded,
 }
 
-/// <summary>Reads and creates tasks in the master's database; branch templates come from <paramref name="options"/>.</summary>
-public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider, IOptions<MasterOptions>? options = null)
+/// <summary>The templates task branches are named by: a repository's own, else the master's.</summary>
+internal sealed record BranchTemplates(CatalogContent Catalog, string Default)
+{
+    public string Of(string repository) =>
+        Catalog.Repositories.TryGetValue(repository, out var entry) && !string.IsNullOrWhiteSpace(entry.BranchTemplate) ? entry.BranchTemplate : Default;
+}
+
+/// <summary>Reads and creates tasks in the master's database; branch templates come from <paramref name="options"/> and <paramref name="catalog"/>.</summary>
+public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider, IOptions<MasterOptions>? options = null, ICatalog? catalog = null)
 {
     private readonly MasterOptions _options = options?.Value ?? new MasterOptions();
+
+    private BranchTemplates Templates => new(catalog?.Current ?? CatalogContent.Empty, _options.BranchTemplate);
 
     /// <summary>
     /// Queues a task on <paramref name="target"/>, or without one on <paramref name="repository"/> alone, and
@@ -95,7 +105,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
                 now,
             },
             transaction);
-        var (named, errors) = await NameBranchesAsync(connection, transaction, id, target, _options, title, issue: null);
+        var (named, errors) = await NameBranchesAsync(connection, transaction, id, target, Templates, title, issue: null);
         if (errors.Count > 0)
         {
             throw new InvalidOperationException(string.Join(' ', errors));
@@ -192,7 +202,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         System.Data.IDbTransaction? transaction,
         string taskId,
         TaskTarget target,
-        MasterOptions options,
+        BranchTemplates templates,
         string title,
         long? issue)
     {
@@ -204,7 +214,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
             var given = repository.Branch is not null;
             var result = given
                 ? BranchNameResult.Named(repository.Branch!)
-                : BranchNames.FromTemplate(TemplateOf(options, repository.Repository), facts);
+                : BranchNames.FromTemplate(templates.Of(repository.Repository), facts);
             if (result.Name is { } name && await IsBranchTakenAsync(connection, transaction, repository.Repository, name))
             {
                 result = BranchNames.Taken(name, repository.Repository);
@@ -232,7 +242,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
     {
         ArgumentNullException.ThrowIfNull(target);
         await using var connection = await database.OpenAsync(cancellationToken);
-        return (await NameBranchesAsync(connection, null, id, target, _options, title, issue: null)).Errors;
+        return (await NameBranchesAsync(connection, null, id, target, Templates, title, issue: null)).Errors;
     }
 
     /// <summary>
@@ -261,12 +271,6 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
             }
         }
     }
-
-    /// <summary>The template a repository's task branches are named by.</summary>
-    internal static string TemplateOf(MasterOptions options, string repository) =>
-        options.Repositories.TryGetValue(repository, out var entry) && !string.IsNullOrWhiteSpace(entry.BranchTemplate)
-            ? entry.BranchTemplate
-            : options.BranchTemplate;
 
     /// <summary>
     /// Whether a task's branch in the repository already has the name. Case is ignored, since a branch is a file in

@@ -25,6 +25,7 @@ public sealed class TunnelTests : IAsyncLifetime
     private TestDatabase _db = null!;
     private TunnelKey _key = null!;
     private TunnelService _service = null!;
+    private FakeCatalog _catalog = null!;
 
     private static string FakeSsh => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "AgentSwarm.FakeSsh.exe" : "AgentSwarm.FakeSsh");
 
@@ -34,6 +35,7 @@ public sealed class TunnelTests : IAsyncLifetime
     {
         _db = await TestDatabase.CreateAsync([.. MasterSchema.Migrations]);
         _key = new TunnelKey(_db.Database, Options.Create(_options));
+        _catalog = new FakeCatalog(_options);
         _service = CreateService();
     }
 
@@ -61,7 +63,7 @@ public sealed class TunnelTests : IAsyncLifetime
             },
         };
 
-        Assert.Equal([2222, 3300, 4222, 5555], TunnelPorts.For(options, [5555, 4222]));
+        Assert.Equal([2222, 3300, 4222, 5555], TunnelPorts.For(options.NatsUrl, options.Repositories.Values, [5555, 4222]));
     }
 
     [Theory]
@@ -69,7 +71,7 @@ public sealed class TunnelTests : IAsyncLifetime
     [InlineData("localhost:4333", "https://localhost/app.git", new[] { 443, 4333 })]
     [InlineData("nats://nats.example:4222", "ssh://git@forge.example/app.git", new int[0])]
     public void Ports_an_address_leaves_out_are_the_scheme_s(string nats, string repository, int[] expected) =>
-        Assert.Equal(expected, TunnelPorts.For(new MasterOptions { NatsUrl = nats, Repositories = { ["app"] = new CatalogRepository { Url = repository } } }, []));
+        Assert.Equal(expected, TunnelPorts.For(nats, [new CatalogRepository { Url = repository }], []));
 
     [Theory]
     [InlineData("agent@laptop", HostKey, 5555, null)]
@@ -182,12 +184,26 @@ public sealed class TunnelTests : IAsyncLifetime
         Assert.Equal(key, await _key.GetPublicKeyAsync(Ct));
     }
 
+    [Fact]
+    public async Task Repository_added_on_another_port_of_localhost_is_forwarded_without_a_restart()
+    {
+        await _service.StartAsync(Ct);
+        await _service.SaveAsync(new Tunnel("w1", "agent@up", [HostKey], []), Ct);
+        await WaitForAsync("w1", t => t.State == TunnelState.Connected);
+
+        _catalog.Change(_catalog.Current with { Repositories = new Dictionary<string, CatalogRepository> { ["app"] = new() { Url = "ssh://git@localhost:2222/team/app.git" } } });
+
+        await WaitForAsync("w1", t => t.State == TunnelState.Connected && t.Ports.Contains(2222));
+        await WaitUntilAsync(async () => (await ConnectionsAsync()).Any(c => IsRunning(c) && c.Contains("2222", StringComparison.Ordinal)));
+    }
+
     private TunnelService CreateService()
     {
         var options = Options.Create(_options);
         return new TunnelService(
             new TunnelStore(_db.Database),
             new TunnelConnection(_key, options, NullLogger<TunnelConnection>.Instance),
+            _catalog,
             options,
             TimeProvider.System,
             NullLogger<TunnelService>.Instance);

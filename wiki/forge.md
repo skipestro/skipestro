@@ -23,6 +23,9 @@ before a task ends or goes back to work, the forges are asked anew, for all its 
 The watcher deals with its forge's failures itself and its stream never ends; `ForgeSyncService` starts one anew that broke off all
 the same, which is a fault to be mended.
 
+When the catalog changes something about a forge (its settings, its repositories), it is followed anew: the loops before end after what they are doing, as
+a comment written but not noted would be written twice, and the new ones start once they have.
+
 ## Issues become tasks
 
 Open issues assigned to the master's forge user (the owner of its token) are imported as tasks, once per issue.

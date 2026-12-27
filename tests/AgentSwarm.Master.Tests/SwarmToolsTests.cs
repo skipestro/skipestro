@@ -36,15 +36,15 @@ public sealed class SwarmToolsTests : IAsyncLifetime
         });
         _store = new TaskStore(_db.Database, TimeProvider.System);
         _registry = new WorkerRegistry(_db.Database, options, TimeProvider.System);
-        _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
+        _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(outbox, new UsagePricing(options), TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
         var control = new TaskControl(_db.Database, outbox, TimeProvider.System);
-        _drafts = new TaskDrafts(_db.Database, new FakeForges([]), options, TimeProvider.System);
+        _drafts = new TaskDrafts(_db.Database, new FakeForges([]), new FakeCatalog(options.Value), options, TimeProvider.System);
         _tools = new SwarmTools(
             _store,
             new TaskRuns(_db.Database),
-            new TaskCreation(_store, options),
+            new TaskCreation(_store, new FakeCatalog(options.Value)),
             _drafts,
             control,
             new TaskDeletion(_db.Database, outbox),
@@ -75,7 +75,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
     [Fact]
     public async Task Draft_waits_until_it_is_queued_with_its_spec()
     {
-        var creation = new TaskCreation(_store, Options.Create(new MasterOptions { Repositories = { ["app"] = new CatalogRepository { Url = "x" } } }));
+        var creation = new TaskCreation(_store, new FakeCatalog(new MasterOptions { Repositories = { ["app"] = new CatalogRepository { Url = "x" } } }));
         var early = await creation.CreateAsync(new CreateTaskRequest("app", "Fix", null, Branches: new Dictionary<string, string> { ["app"] = "agent/fix" }, Draft: true), Ct);
         Assert.Equal(["draft"], early.Errors.Keys);
         var draft = (await creation.CreateAsync(new CreateTaskRequest("app", "Fix", null, Draft: true), Ct)).Task!;

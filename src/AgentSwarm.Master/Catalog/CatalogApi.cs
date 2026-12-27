@@ -1,0 +1,85 @@
+namespace AgentSwarm.Master.Catalog;
+
+/// <summary>A forge as asked for; without a token the one there is stays, unless the address changes.</summary>
+public sealed record ForgeRequest(string? Type, string? Url, string? Token = null);
+
+/// <summary>A repository as asked for, whole: what is left out is empty.</summary>
+public sealed record RepositoryRequest(
+    string? Url, string? BaseBranch = null, string? BranchTemplate = null, string? Forge = null, string? Project = null, IReadOnlyList<string>? Requires = null);
+
+/// <summary>A workspace as asked for, whole.</summary>
+public sealed record WorkspaceRequest(string? Root, IReadOnlyDictionary<string, string>? Members = null, IReadOnlyList<string>? Requires = null);
+
+/// <summary>A forge as told: whether there is a token, never which.</summary>
+public sealed record ForgeView(string Type, string Url, bool HasToken);
+
+public sealed record CatalogView(
+    IReadOnlyDictionary<string, CatalogRepository> Repositories,
+    IReadOnlyDictionary<string, CatalogWorkspace> Workspaces,
+    IReadOnlyDictionary<string, ForgeView> Forges,
+    IReadOnlyList<string> ForgeTypes);
+
+/// <summary>Shows the catalog and changes it.</summary>
+internal static class CatalogApi
+{
+    public static void Map(WebApplication app)
+    {
+        app.MapGet("/catalog", (CatalogService catalog) => View(catalog));
+
+        app.MapGet("/repositories", (ICatalog catalog) => catalog.Current.Repositories.Keys.Order(StringComparer.Ordinal));
+        app.MapPut("/repositories/{name}", async (string name, RepositoryRequest request, CatalogService catalog, CancellationToken ct) =>
+            Answer(await catalog.SaveRepositoryAsync(
+                name,
+                new CatalogRepository
+                {
+                    Url = request.Url?.Trim() ?? "",
+                    BaseBranch = Given(request.BaseBranch) ?? "main",
+                    BranchTemplate = Given(request.BranchTemplate),
+                    Forge = Given(request.Forge),
+                    Project = Given(request.Project),
+                    Requires = [.. request.Requires ?? []],
+                },
+                ct)));
+        app.MapDelete("/repositories/{name}", async (string name, CatalogService catalog, CancellationToken ct) =>
+            Answer(await catalog.RemoveRepositoryAsync(name, ct)));
+
+        app.MapGet("/workspaces", (ICatalog catalog) => catalog.Current.Workspaces.Keys.Order(StringComparer.Ordinal));
+        app.MapPut("/workspaces/{name}", async (string name, WorkspaceRequest request, CatalogService catalog, CancellationToken ct) =>
+            Answer(await catalog.SaveWorkspaceAsync(
+                name,
+                new CatalogWorkspace
+                {
+                    Root = request.Root?.Trim() ?? "",
+                    Members = (request.Members ?? new Dictionary<string, string>()).ToDictionary(m => m.Key, m => m.Value ?? "", StringComparer.Ordinal),
+                    Requires = [.. request.Requires ?? []],
+                },
+                ct)));
+        app.MapDelete("/workspaces/{name}", async (string name, CatalogService catalog, CancellationToken ct) =>
+            Answer(await catalog.RemoveWorkspaceAsync(name, ct)));
+
+        app.MapPut("/forges/{name}", async (string name, ForgeRequest request, CatalogService catalog, CancellationToken ct) =>
+            Answer(await catalog.SaveForgeAsync(name, request.Type ?? "", request.Url ?? "", request.Token, ct)));
+        app.MapDelete("/forges/{name}", async (string name, CatalogService catalog, CancellationToken ct) =>
+            Answer(await catalog.RemoveForgeAsync(name, ct)));
+    }
+
+    private static CatalogView View(CatalogService catalog)
+    {
+        var now = catalog.Current;
+        return new CatalogView(
+            now.Repositories,
+            now.Workspaces,
+            now.Forges.ToDictionary(f => f.Key, f => new ForgeView(f.Value.Type, f.Value.Url, f.Value.Token.Length > 0), StringComparer.Ordinal),
+            catalog.ForgeTypes);
+    }
+
+    private static IResult Answer(CatalogChange change) => change switch
+    {
+        { Missing: true } => Results.NotFound(new { error = "The catalog has nothing by that name." }),
+        { InUse: { } reason } => Results.Conflict(new { error = reason }),
+        { Errors.Count: > 0 } => Results.BadRequest(new { error = string.Join(" ", change.Errors) }),
+        _ => Results.NoContent(),
+    };
+
+    private static string? Given(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+}

@@ -3,20 +3,20 @@ using System.Text.RegularExpressions;
 namespace AgentSwarm.Master.Tunnels;
 
 /// <summary>
-/// The ports a worker on another machine needs by the master's settings: NATS and the catalog's clone URLs, where they
+/// The ports a worker on another machine needs: NATS and the catalog's clone URLs, where they
 /// name localhost. The same addresses then hold on both machines.
 /// </summary>
 internal static partial class TunnelPorts
 {
-    public static IReadOnlyList<int> For(MasterOptions options, IEnumerable<int> further)
+    public static IReadOnlyList<int> For(string natsUrl, IEnumerable<CatalogRepository> repositories, IEnumerable<int> further)
     {
         var ports = new SortedSet<int>(further);
-        foreach (var url in options.NatsUrl.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        foreach (var url in natsUrl.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
             Add(url.Contains("://", StringComparison.Ordinal) ? url : $"nats://{url}");
         }
 
-        foreach (var repository in options.Repositories.Values)
+        foreach (var repository in repositories)
         {
             Add(ScpLike().Match(repository.Url) is { Success: true } match ? $"ssh://{match.Groups["host"].Value}" : repository.Url);
         }

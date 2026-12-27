@@ -7,9 +7,9 @@ title: Installed Nodes
 `MasterApp` runs as the Windows service `AgentSwarm-Master` when started as one (content root then = its own folder);
 it serves `GET /health` and `GET /version`.
 
-The service runs as its own virtual account (`NT SERVICE\<name>`): no password to keep. The forge tokens go into the
-settings file, which only the service and administrators can read, never into the service's environment, which every
-user can read. NATS and the master listen on localhost only until NATS has TLS and per-worker NKeys.
+The service runs as its own virtual account (`NT SERVICE\<name>`): no password to keep, and a profile of its own, which DPAPI needs for
+the forge tokens ([architecture.md](architecture.md)). Its settings file only it and administrators can read; no secret goes into its environment, which
+every user can read. NATS and the master listen on localhost only until NATS has TLS and per-worker NKeys.
 
 ## A worker
 

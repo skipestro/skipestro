@@ -1,5 +1,6 @@
 using AgentSwarm.Forges;
 using AgentSwarm.Forges.Forgejo;
+using AgentSwarm.Master.Catalog;
 using AgentSwarm.Master.Forges;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -16,10 +17,10 @@ public sealed class ForgeRegistryTests
         options.PullRequestPollInterval = TimeSpan.FromSeconds(9);
         var other = new OtherFactory();
 
-        using var registry = new ForgeRegistry(Options.Create(options), [Forgejo, other]);
+        using var registry = new ForgeRegistry(new FakeCatalog(options), Options.Create(options), [Forgejo, other], NullLogger<ForgeRegistry>.Instance);
 
-        Assert.Equal(new ForgeSettings("https://forge.example", "secret", TimeSpan.FromSeconds(7), TimeSpan.FromSeconds(9)), Assert.Single(other.Connected));
         Assert.Equal("team/app", registry.Find("app")!.Project);
+        Assert.Equal(new ForgeSettings("https://forge.example", "secret", TimeSpan.FromSeconds(7), TimeSpan.FromSeconds(9)), Assert.Single(other.Connected));
         Assert.Null(registry.Find("local"));
         Assert.Equal("app", Assert.Single(registry.Repositories).Name);
         var forge = Assert.Single(registry.Forges);
@@ -27,11 +28,38 @@ public sealed class ForgeRegistryTests
     }
 
     [Fact]
-    public void Type_no_adapter_is_for_is_refused_with_those_there_are()
-    {
-        var refused = Assert.Throws<InvalidOperationException>(() => new ForgeRegistry(Options.Create(Catalog("cvs")), [Forgejo, new OtherFactory()]));
+    public void Type_no_adapter_is_for_is_refused_with_those_there_are() =>
+        Assert.Contains("Forge 'main' is of type 'cvs'; supported: forgejo, other.", CatalogRules.Errors(CatalogContent.Of(Catalog("cvs")), ["other", "forgejo"]));
 
-        Assert.Equal("Forge 'main' is of type 'cvs'; supported: forgejo, other.", refused.Message);
+    [Fact]
+    public void Change_of_the_catalog_makes_anew_only_what_it_touches()
+    {
+        var options = Catalog("other");
+        options.Forges["second"] = new ForgeOptions { Type = "other", Url = "https://second.example", Token = "secret" };
+        options.Repositories["docs"] = new CatalogRepository { Forge = "second", Project = "team/docs" };
+        var other = new OtherFactory();
+        var catalog = new FakeCatalog(options);
+        using var registry = new ForgeRegistry(catalog, Options.Create(options), [other], NullLogger<ForgeRegistry>.Instance);
+        var (main, second) = (registry.Forges.Single(f => f.Name == "main"), registry.Forges.Single(f => f.Name == "second"));
+
+        catalog.Change(catalog.Current with
+        {
+            Repositories = new Dictionary<string, CatalogRepository>(catalog.Current.Repositories) { ["api"] = new() { Forge = "main", Project = "team/api" } },
+        });
+
+        Assert.Same(second, registry.Forges.Single(f => f.Name == "second"));
+        Assert.Equal(["api", "app"], registry.Forges.Single(f => f.Name == "main").Repositories.Select(r => r.Name));
+        Assert.Same(main.Watcher, registry.Forges.Single(f => f.Name == "main").Watcher);
+        Assert.Equal(2, other.Connected.Count);
+
+        catalog.Change(catalog.Current with
+        {
+            Forges = new Dictionary<string, ForgeOptions>(catalog.Current.Forges) { ["main"] = new() { Type = "other", Url = "https://forge.example", Token = "another" } },
+        });
+
+        Assert.Equal("team/api", registry.Find("api")!.Project);
+        Assert.Equal("another", other.Connected[^1].Token);
+        Assert.NotSame(main.Watcher, registry.Forges.Single(f => f.Name == "main").Watcher);
     }
 
     private static ForgejoFactory Forgejo => new(TimeProvider.System, NullLoggerFactory.Instance);

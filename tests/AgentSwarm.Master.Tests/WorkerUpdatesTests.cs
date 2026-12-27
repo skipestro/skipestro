@@ -46,7 +46,7 @@ public sealed class WorkerUpdatesTests : IAsyncLifetime
         _registry = new WorkerRegistry(_db.Database, options, _clock);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         _scheduler = new Scheduler(
-            _db.Database, new Outbox("master", TimeProvider.System), new FakeForges([]), options, _clock, NullLogger<Scheduler>.Instance);
+            _db.Database, new Outbox("master", TimeProvider.System), new FakeForges([]), new FakeCatalog(options.Value), options, _clock, NullLogger<Scheduler>.Instance);
         _tunnels = new TunnelStore(_db.Database);
         _key = new TunnelKey(_db.Database, options);
         await _key.GetPublicKeyAsync(Ct);

@@ -32,20 +32,14 @@ public sealed class MasterOptions
     /// <summary>How often the scheduler looks for queued tasks.</summary>
     public TimeSpan SchedulerInterval { get; set; } = TimeSpan.FromSeconds(1);
 
-    /// <summary>The repository catalog: the name tasks and workers use, to where the repository lives.</summary>
+    /// <summary>
+    /// The repository catalog: the name tasks and workers use, to where the repository lives. Like the workspaces and forges it is
+    /// only taken over into the database, once (<see cref="Catalog.CatalogService"/>); what counts is there.
+    /// </summary>
     public Dictionary<string, CatalogRepository> Repositories { get; set; } = [];
 
     /// <summary>Repositories worked on together, by name: a root repository with members inside it.</summary>
     public Dictionary<string, CatalogWorkspace> Workspaces { get; set; } = [];
-
-    /// <summary>The components a task needs: what its workspace, if any, each of its repositories and the task itself require, each once.</summary>
-    internal IReadOnlyList<string> RequiredComponents(string? workspace, IEnumerable<string> repositories, IEnumerable<string>? own = null) =>
-        (workspace is null ? [] : Workspaces.GetValueOrDefault(workspace)?.Requires ?? [])
-            .Concat(repositories.SelectMany(name => Repositories.GetValueOrDefault(name)?.Requires ?? []))
-            .Concat(own ?? [])
-            .Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal)
-            .ToList();
 
     /// <summary>The forges the catalog refers to, by name.</summary>
     public Dictionary<string, ForgeOptions> Forges { get; set; } = [];

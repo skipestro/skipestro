@@ -1,4 +1,5 @@
 using AgentSwarm.Forges;
+using AgentSwarm.Master.Catalog;
 using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master.Forges;
@@ -6,10 +7,10 @@ namespace AgentSwarm.Master.Forges;
 /// <summary>A catalog repository that lives on a forge, with the adapters to reach it.</summary>
 public sealed record ForgeRepository(string Name, CatalogRepository Catalog, string Project, IIssueTracker Issues, IForge Forge);
 
-/// <summary>A configured forge with the catalog repositories on it, at least one.</summary>
+/// <summary>A configured forge with the catalog repositories on it, at least one. It stays the same object while nothing about it changes.</summary>
 public sealed record ConnectedForge(string Name, IForgeWatcher Watcher, IReadOnlyList<ForgeRepository> Repositories);
 
-/// <summary>Hands out the issue trackers and forges of the catalog's repositories.</summary>
+/// <summary>Hands out the issue trackers and forges of the catalog's repositories, as the catalog is when asked.</summary>
 public interface IForgeRegistry
 {
     /// <summary>The catalog repositories that live on a forge.</summary>
@@ -22,62 +23,77 @@ public interface IForgeRegistry
     ForgeRepository? Find(string name);
 }
 
-/// <summary>Connects to every configured forge, through the factory of its type.</summary>
-public sealed class ForgeRegistry : IForgeRegistry, IDisposable
+/// <summary>Connects to every configured forge, through the factory of its type, and anew when its settings change.</summary>
+public sealed class ForgeRegistry(ICatalog catalog, IOptions<MasterOptions> options, IEnumerable<IForgeFactory> factories, ILogger<ForgeRegistry> logger)
+    : IForgeRegistry, IDisposable
 {
-    private readonly Dictionary<string, ForgeConnection> _connections = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, ForgeRepository> _repositories = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IForgeFactory> _factories = factories.ToDictionary(f => f.Type, StringComparer.OrdinalIgnoreCase);
+    private readonly Lock _lock = new();
 
-    public ForgeRegistry(IOptions<MasterOptions> options, IEnumerable<IForgeFactory> factories)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        var types = factories.ToDictionary(f => f.Type, StringComparer.OrdinalIgnoreCase);
-        foreach (var (name, forge) in options.Value.Forges)
-        {
-            if (!types.TryGetValue(forge.Type, out var factory))
-            {
-                throw new InvalidOperationException($"Forge '{name}' is of type '{forge.Type}'; supported: {string.Join(", ", types.Keys.Order(StringComparer.Ordinal))}.");
-            }
+    // One no longer wanted may still be in use, so all are closed together at the end; settings change seldom enough.
+    private readonly List<ForgeConnection> _opened = [];
+    private Dictionary<string, (ForgeOptions Settings, ForgeConnection Connection)> _connections = new(StringComparer.Ordinal);
+    private Known? _known;
 
-            _connections[name] = factory.Connect(new ForgeSettings(forge.Url, forge.Token, options.Value.IssuePollInterval, options.Value.PullRequestPollInterval));
-        }
+    public IReadOnlyList<ConnectedForge> Forges => Now().Forges;
 
-        foreach (var (name, repository) in options.Value.Repositories)
-        {
-            if (string.IsNullOrEmpty(repository.Forge))
-            {
-                continue;
-            }
+    public IReadOnlyList<ForgeRepository> Repositories => [.. Now().Repositories.Values];
 
-            if (!_connections.TryGetValue(repository.Forge, out var connection))
-            {
-                throw new InvalidOperationException($"Repository '{name}' refers to forge '{repository.Forge}', which is not configured.");
-            }
-
-            if (string.IsNullOrEmpty(repository.Project))
-            {
-                throw new InvalidOperationException($"Repository '{name}' is on forge '{repository.Forge}' but names no project.");
-            }
-
-            _repositories[name] = new ForgeRepository(name, repository, repository.Project, connection.Issues, connection.Forge);
-        }
-
-        Forges = [.. _repositories.Values
-            .GroupBy(r => r.Catalog.Forge!, StringComparer.Ordinal)
-            .Select(g => new ConnectedForge(g.Key, _connections[g.Key].Watcher, [.. g]))];
-    }
-
-    public IReadOnlyList<ConnectedForge> Forges { get; }
-
-    public IReadOnlyList<ForgeRepository> Repositories => [.. _repositories.Values];
-
-    public ForgeRepository? Find(string name) => _repositories.GetValueOrDefault(name);
+    public ForgeRepository? Find(string name) => Now().Repositories.GetValueOrDefault(name);
 
     public void Dispose()
     {
-        foreach (var connection in _connections.Values)
+        lock (_lock)
         {
-            connection.Dispose();
+            _opened.ForEach(c => c.Dispose());
+            _opened.Clear();
         }
     }
+
+    private Known Now()
+    {
+        lock (_lock)
+        {
+            var content = catalog.Current;
+            return _known is { } known && ReferenceEquals(known.Content, content) ? known : _known = Connect(content);
+        }
+    }
+
+    private Known Connect(CatalogContent content)
+    {
+        var connections = new Dictionary<string, (ForgeOptions Settings, ForgeConnection Connection)>(StringComparer.Ordinal);
+        foreach (var (name, forge) in content.Forges)
+        {
+            if (_connections.TryGetValue(name, out var open) && ReferenceEquals(open.Settings, forge))
+            {
+                connections[name] = open;
+            }
+            else if (_factories.TryGetValue(forge.Type, out var factory))
+            {
+                var connection = factory.Connect(new ForgeSettings(forge.Url, forge.Token, options.Value.IssuePollInterval, options.Value.PullRequestPollInterval));
+                _opened.Add(connection);
+                connections[name] = (forge, connection);
+            }
+            else
+            {
+                // The catalog takes none such, so an adapter went with a change of the master's version.
+                logger.LogError("Forge {Forge} is of type {Type}, for which there is no adapter; it is not followed.", name, forge.Type);
+            }
+        }
+
+        _connections = connections;
+        var repositories = content.Repositories
+            .Where(r => !string.IsNullOrEmpty(r.Value.Forge) && !string.IsNullOrEmpty(r.Value.Project) && connections.ContainsKey(r.Value.Forge))
+            .Select(r => new ForgeRepository(r.Key, r.Value, r.Value.Project!, connections[r.Value.Forge!].Connection.Issues, connections[r.Value.Forge!].Connection.Forge))
+            .ToDictionary(r => r.Name, StringComparer.Ordinal);
+        var before = _known?.Forges ?? [];
+        var forges = repositories.Values
+            .GroupBy(r => r.Catalog.Forge!, StringComparer.Ordinal)
+            .Select(g => new ConnectedForge(g.Key, connections[g.Key].Connection.Watcher, [.. g.OrderBy(r => r.Name, StringComparer.Ordinal)]))
+            .Select(f => before.FirstOrDefault(b => b.Name == f.Name && b.Watcher == f.Watcher && b.Repositories.SequenceEqual(f.Repositories)) ?? f)
+            .ToList();
+        return new Known(content, forges, repositories);
+    }
+
+    private sealed record Known(CatalogContent Content, IReadOnlyList<ConnectedForge> Forges, IReadOnlyDictionary<string, ForgeRepository> Repositories);
 }

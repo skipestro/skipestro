@@ -1,3 +1,4 @@
+using AgentSwarm.Master.Catalog;
 using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
@@ -12,7 +13,7 @@ public sealed record AttentionItem(string TaskId, string Title, string Status, s
 /// Finds what goes nowhere until a person acts: stopped tasks, tasks whose agent asks a person, recently failed ones, queued ones that no online
 /// worker can take, because none has their agent and components ready or takes tasks on their repository or workspace.
 /// </summary>
-public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOptions> options, TimeProvider timeProvider)
+public sealed class TaskAttention(SqliteDatabase database, ICatalog catalog, IOptions<MasterOptions> options, TimeProvider timeProvider)
 {
     /// <summary>How long a failed task stays on the list; it stays failed until someone starts it again.</summary>
     public static readonly TimeSpan RecentFailures = TimeSpan.FromDays(7);
@@ -60,7 +61,7 @@ public sealed class TaskAttention(SqliteDatabase database, IOptions<MasterOption
                 SwarmTaskStatus.Stopped when task.StopPending => "Stopping: waits for its worker to end the run.",
                 SwarmTaskStatus.Stopped => "Stopped: continue it, queue it again or cancel it.",
                 SwarmTaskStatus.Failed => string.IsNullOrWhiteSpace(task.Error) ? "Failed." : task.Error,
-                _ => NoWorkerFor(task.Agent ?? options.Value.DefaultAgent, task, options.Value.RequiredComponents(task.Workspace, repositories[task.Id], TaskRequirements.FromJson(task.Requires)), workers),
+                _ => NoWorkerFor(task.Agent ?? options.Value.DefaultAgent, task, catalog.Current.RequiredComponents(task.Workspace, repositories[task.Id], TaskRequirements.FromJson(task.Requires)), workers),
             };
             if (reason is not null)
             {

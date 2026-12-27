@@ -1,8 +1,8 @@
 using System.Globalization;
 using AgentSwarm.Contracts;
+using AgentSwarm.Master.Catalog;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
-using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master.Tasks;
 
@@ -44,7 +44,7 @@ public sealed record BoardChange(string Repository, string Path, string Branch, 
 /// The tasks for a board that asks often: the drafts, those going on and the latest ended ones, without the
 /// descriptions and logs that make the full list heavy.
 /// </summary>
-public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, IOptions<MasterOptions> options, TimeProvider timeProvider)
+public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, ICatalog catalog, TimeProvider timeProvider)
 {
     /// <summary>How many done and cancelled tasks the board keeps.</summary>
     public const int EndedTasks = 15;
@@ -115,7 +115,7 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
                     c.Repository,
                     c.Path,
                     c.Branch,
-                    c.BaseBranch ?? options.Value.Repositories.GetValueOrDefault(c.Repository)?.BaseBranch,
+                    c.BaseBranch ?? catalog.Current.Repositories.GetValueOrDefault(c.Repository)?.BaseBranch,
                     c.CommitSha,
                     c.PullRequestUrl)).ToList(),
                 row.TakenAt is null ? null : DateTimeOffset.Parse(row.TakenAt, CultureInfo.InvariantCulture),

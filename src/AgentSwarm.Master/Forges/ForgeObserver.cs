@@ -1,5 +1,6 @@
 using System.Text;
 using AgentSwarm.Forges;
+using AgentSwarm.Master.Catalog;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
@@ -20,6 +21,7 @@ public sealed class ForgeObserver(
     IForgeRegistry forges,
     TaskControl control,
     TaskDrafts drafts,
+    ICatalog catalog,
     IOptions<MasterOptions> options,
     TimeProvider timeProvider,
     ILogger<ForgeObserver> logger)
@@ -324,7 +326,7 @@ public sealed class ForgeObserver(
 
         var now = Now();
         await using var connection = await database.OpenAsync(cancellationToken);
-        var (target, errors) = TaskTargets.Resolve(options.Value, chosen.Workspace is null ? chosen.Repository : null, chosen.Workspace);
+        var (target, errors) = TaskTargets.Resolve(catalog.Current, chosen.Workspace is null ? chosen.Repository : null, chosen.Workspace);
         if (target is null)
         {
             logger.LogWarning("Issue {Url} is not imported: {Errors}", issue.Url, string.Join(" ", errors));
@@ -359,7 +361,7 @@ public sealed class ForgeObserver(
                 transaction);
             if (created > 0)
             {
-                var (named, _) = await TaskStore.NameBranchesAsync(connection, transaction, id, target, options.Value, issue.Title, issue.Number);
+                var (named, _) = await TaskStore.NameBranchesAsync(connection, transaction, id, target, new BranchTemplates(catalog.Current, options.Value.BranchTemplate), issue.Title, issue.Number);
                 await TaskStore.AddRepositoriesAsync(transaction, id, named, timeProvider.GetUtcNow());
             }
 
@@ -421,10 +423,10 @@ public sealed class ForgeObserver(
                 return new IssueTarget(repository, Error: $"Its labels name more than one repository or workspace, of which a task has one: {string.Join(", ", labels)}.");
         }
 
-        var (target, errors) = TaskTargets.Resolve(options.Value, repositories.FirstOrDefault(), workspaces.FirstOrDefault());
+        var (target, errors) = TaskTargets.Resolve(catalog.Current, repositories.FirstOrDefault(), workspaces.FirstOrDefault());
         var error = target is null
             ? string.Join(' ', errors)
-            : target.Workspace is null ? null : TaskTargets.IssueError(options.Value, target.Workspace, repository);
+            : target.Workspace is null ? null : TaskTargets.IssueError(catalog.Current, target.Workspace, repository);
         return error is null ? new IssueTarget(target!.Top, target.Workspace) : new IssueTarget(repository, Error: error);
 
         List<string> Named(string prefix) =>

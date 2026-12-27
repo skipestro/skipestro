@@ -1,3 +1,5 @@
+using AgentSwarm.Master.Catalog;
+
 namespace AgentSwarm.Master.Tasks;
 
 /// <summary>
@@ -33,13 +35,13 @@ public static class TaskTargets
     /// Returns the errors instead when the request does not fit the catalog or a given branch name is no good.
     /// </summary>
     public static (TaskTarget? Target, IReadOnlyList<string> Errors) Resolve(
-        MasterOptions options,
+        CatalogContent catalog,
         string? repository,
         string? workspace = null,
         IReadOnlyDictionary<string, string>? baseBranches = null,
         IReadOnlyDictionary<string, string>? branches = null)
     {
-        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(catalog);
         repository = Given(repository);
         workspace = Given(workspace);
         if ((repository is null) == (workspace is null))
@@ -47,13 +49,13 @@ public static class TaskTargets
             return (null, [repository is null ? "Name a repository or a workspace." : "A task is on a repository or on a workspace, not on both."]);
         }
 
-        if (repository is not null && !options.Repositories.ContainsKey(repository))
+        if (repository is not null && !catalog.Repositories.ContainsKey(repository))
         {
             return (null, [$"Repository '{repository}' is not in the catalog."]);
         }
 
         CatalogWorkspace? entry = null;
-        if (workspace is not null && !options.Workspaces.TryGetValue(workspace, out entry))
+        if (workspace is not null && !catalog.Workspaces.TryGetValue(workspace, out entry))
         {
             return (null, [$"Workspace '{workspace}' is not in the catalog."]);
         }
@@ -106,10 +108,10 @@ public static class TaskTargets
     /// Why a task on the workspace cannot come from an issue of the repository, or null if it can: an issue concerns
     /// its own repository, so a workspace without it is not the one that was meant.
     /// </summary>
-    public static string? IssueError(MasterOptions options, string workspace, string repository)
+    public static string? IssueError(CatalogContent catalog, string workspace, string repository)
     {
-        ArgumentNullException.ThrowIfNull(options);
-        return options.Workspaces.GetValueOrDefault(workspace) is { } entry && entry.Root != repository && !entry.Members.ContainsKey(repository)
+        ArgumentNullException.ThrowIfNull(catalog);
+        return catalog.Workspaces.GetValueOrDefault(workspace) is { } entry && entry.Root != repository && !entry.Members.ContainsKey(repository)
             ? $"The issue's repository '{repository}' is not in the workspace '{workspace}'."
             : null;
     }

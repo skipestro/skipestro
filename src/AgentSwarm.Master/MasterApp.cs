@@ -1,5 +1,7 @@
-using AgentSwarm.Master.Events;
+using System.Text.Json.Serialization;
 using AgentSwarm.Forges.Forgejo;
+using AgentSwarm.Master.Catalog;
+using AgentSwarm.Master.Events;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Mcp;
 using AgentSwarm.Master.Scheduling;
@@ -11,7 +13,6 @@ using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
-using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.Extensions.Options;
@@ -74,10 +75,14 @@ public static class MasterApp
 
         var section = builder.Configuration.GetSection(MasterOptions.Section);
         builder.Services.AddOptions<MasterOptions>().Bind(section).ValidateOnStart();
-        builder.Services.AddSingleton<IValidateOptions<MasterOptions>, CatalogValidator>();
+        builder.Services.AddSingleton<IValidateOptions<MasterOptions>, MasterOptionsValidator>();
         var options = section.Get<MasterOptions>() ?? new MasterOptions();
 
         builder.Services.AddSwarmMessaging(options.NodeId, options.DatabasePath, options.NatsUrl, MasterSchema.Migrations, NoteStartAsync);
+        builder.Services.TryAddSingleton<TokenProtector>();
+        builder.Services.AddSingleton<CatalogService>();
+        builder.Services.AddSingleton<ICatalog>(services => services.GetRequiredService<CatalogService>());
+        builder.Services.AddHostedService<CatalogLoader>();
         builder.Services.AddSingleton<TaskStore>();
         builder.Services.AddSingleton<TaskRuns>();
         builder.Services.AddSingleton<TaskCreation>();
@@ -135,6 +140,7 @@ public static class MasterApp
             await updates.StartAsync(version, ct) is { } problem ? Results.Conflict(new { error = problem }) : Results.Accepted());
         MapTaskApi(app);
         MapWorkerApi(app);
+        CatalogApi.Map(app);
         MapTunnelApi(app);
         if (options.Mcp.Enabled)
         {
@@ -164,10 +170,6 @@ public static class MasterApp
             context.Response.Headers.XContentTypeOptions = "nosniff";
             return await registry.FindIconAsync(hash, ct) is { } svg ? Results.Text(svg) : Results.NotFound();
         });
-
-        // What a worker can be set up to serve.
-        app.MapGet("/repositories", (IOptions<MasterOptions> options) => options.Value.Repositories.Keys.Order(StringComparer.Ordinal));
-        app.MapGet("/workspaces", (IOptions<MasterOptions> options) => options.Value.Workspaces.Keys.Order(StringComparer.Ordinal));
 
         // Takes a worker out of the swarm for good; its tasks move to other workers.
         workers.MapDelete("/{id}", async (string id, WorkerRegistry registry, CancellationToken ct) =>

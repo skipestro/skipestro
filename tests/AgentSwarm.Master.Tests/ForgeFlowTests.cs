@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using AgentSwarm.Contracts;
 using AgentSwarm.Forges;
+using AgentSwarm.Master.Catalog;
 using AgentSwarm.Master.Events;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Scheduling;
@@ -64,13 +65,13 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         _registry = new WorkerRegistry(_db.Database, Options.Create(new MasterOptions()), TimeProvider.System);
         var forges = new FakeForges([.. _forges.Select(f => new ForgeRepository(f.Key, options.Value.Repositories[f.Key], f.Value.Project, f.Value, f.Value))]);
-        _scheduler = new Scheduler(_db.Database, outbox, forges, options, TimeProvider.System, NullLogger<Scheduler>.Instance);
+        _scheduler = new Scheduler(_db.Database, outbox, forges, new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(outbox, new UsagePricing(options), TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
         var control = new TaskControl(_db.Database, outbox, TimeProvider.System);
         _review = new TaskReview(_db.Database, forges, control, NullLogger<TaskReview>.Instance);
-        _drafts = new TaskDrafts(_db.Database, forges, options, TimeProvider.System);
-        _observer = new ForgeObserver(_db.Database, forges, control, _drafts, options, TimeProvider.System, NullLogger<ForgeObserver>.Instance);
+        _drafts = new TaskDrafts(_db.Database, forges, new FakeCatalog(options.Value), options, TimeProvider.System);
+        _observer = new ForgeObserver(_db.Database, forges, control, _drafts, new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<ForgeObserver>.Instance);
         _publisher = new ForgePublisher(_db.Database, NullLogger<ForgePublisher>.Instance);
         _sync = new Rounds(_db, forges, _observer, _publisher);
         await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
@@ -170,7 +171,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         await _sync.ImportIssuesAsync(Ct);
         var draft = Assert.Single(await _tasks.ListAsync(Ct));
 
-        await _tasks.CreateAsync("app", "Another", "", Ct, TaskTargets.Resolve(_options, "app", null, null, new Dictionary<string, string> { ["app"] = "fix/file" }).Target);
+        await _tasks.CreateAsync("app", "Another", "", Ct, TaskTargets.Resolve(CatalogContent.Of(_options), "app", null, null, new Dictionary<string, string> { ["app"] = "fix/file" }).Target);
 
         var refused = await _drafts.QueueAsync(
             draft.Id,
@@ -726,7 +727,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         };
         _forge.Issues.Add(new FakeIssue(7, "Add a file", "", []));
         using var service = new ForgeSyncService(
-            _db.Database, new FakeForges(repositories, watchers), _observer, _publisher, options, TimeProvider.System, NullLogger<ForgeSyncService>.Instance);
+            _db.Database, new FakeForges(repositories, watchers), new FakeCatalog(options.Value), _observer, _publisher, options, TimeProvider.System, NullLogger<ForgeSyncService>.Instance);
 
         await service.StartAsync(Ct);
         var deadline = DateTime.UtcNow.AddSeconds(30);
@@ -737,6 +738,37 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         await service.StopAsync(Ct);
         Assert.StartsWith("Taken by AgentSwarm", Assert.Single(_forge.Issues[0].Comments), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Forge_the_catalog_gets_is_followed_and_one_it_loses_no_longer()
+    {
+        var options = Options.Create(new MasterOptions { ForgeSyncInterval = TimeSpan.FromMilliseconds(20) });
+        ForgeRepository Repository(string name) => new(name, new CatalogRepository { Forge = name }, _forges[name].Project, _forges[name], _forges[name]);
+        var first = new StubWatcher(new OpenIssues("team/app", [])) { Hangs = true };
+        var watchers = new Dictionary<string, IForgeWatcher> { ["app"] = first, ["shop"] = new StubWatcher(new OpenIssues("team/shop", [new SourceIssue(7, "Add a file", "", "https://forge/7", IssueAssignee.Nobody)])) };
+        var forges = new FakeForges([Repository("app")], watchers);
+        var catalog = new FakeCatalog(options.Value);
+        using var service = new ForgeSyncService(_db.Database, forges, catalog, _observer, _publisher, options, TimeProvider.System, NullLogger<ForgeSyncService>.Instance);
+        await service.StartAsync(Ct);
+        await UntilAsync(() => Task.FromResult(first.Watching == 1));
+
+        forges.Set([Repository("shop")]);
+        catalog.Change(catalog.Current with { });
+
+        await UntilAsync(async () => (await _tasks.ListAsync(Ct)).Any(t => t.Repository == "shop"));
+        await UntilAsync(() => Task.FromResult(first.Watching == 0));
+        await service.StopAsync(Ct);
+    }
+
+    private static async Task UntilAsync(Func<Task<bool>> condition)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        while (!await condition())
+        {
+            await Task.Delay(20, timeout.Token);
+        }
     }
 
     [Fact]
@@ -1071,7 +1103,12 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     /// <summary>Sees one thing and then nothing more, or breaks off at once, or never says anything.</summary>
     private sealed class StubWatcher(ForgeObservation? seen) : IForgeWatcher
     {
+        private int _watching;
+
         public bool Hangs { get; init; }
+
+        /// <summary>How many are watching now.</summary>
+        public int Watching => Volatile.Read(ref _watching);
 
         public async IAsyncEnumerable<ForgeObservation> WatchAsync(IForgeWatchList watched, [EnumeratorCancellation] CancellationToken cancellationToken)
         {
@@ -1080,7 +1117,15 @@ public sealed class ForgeFlowTests : IAsyncLifetime
                 yield return seen ?? throw new InvalidOperationException("A fault in the adapter.");
             }
 
-            await Task.Delay(Timeout.Infinite, cancellationToken);
+            Interlocked.Increment(ref _watching);
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _watching);
+            }
         }
     }
 

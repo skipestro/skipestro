@@ -6,8 +6,8 @@ title: Tasks on the Master
 
 `POST /tasks` → `Queued`. `TaskTargets` works out the task's working copy from the catalog (a repository alone, or
 a workspace: its root and all its members) into `task_repositories`, each with its task
-branch ([branch-names.md](branch-names.md)). `CatalogValidator` stops the master from starting with a catalog whose
-workspaces point at nothing.
+branch ([branch-names.md](branch-names.md)). `CatalogRules` keeps workspaces that point at nothing
+out of the catalog.
 
 A task is on a repository or on a workspace, and what it is on settles its working copy: a repository is worked on alone whatever
 workspaces it is in, and a workspace always comes whole, so that a session finds the layout its instructions speak of. Another set of
