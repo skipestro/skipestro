@@ -5,7 +5,7 @@ title: MCP Server
 `Mcp/SwarmTools.cs`. `/mcp` serves the same operations as the API to an agent such as Claude Code over Streamable
 HTTP, stateless, without authentication like the API (`Master:Mcp:Enabled`, on by default):
 
-- `list_tasks`, `get_task`, `get_task_log` (paged by event id);
+- `list_tasks`, `get_task` (with the last run's report), `get_task_run` (the report of an earlier one), `get_task_log` (paged by event id);
 - `create_task` (through `TaskCreation`, as `POST /tasks`), `queue_draft` ([tasks.md](tasks.md));
 - `control_task` (stop, continue, requeue, cancel, retry, delete);
 - `accept_task`, `send_back_task`, `decline_task` (through `TaskReview`, [forge.md](forge.md)); tools of their own
@@ -13,7 +13,7 @@ HTTP, stateless, without authentication like the API (`Master:Mcp:Enabled`, on b
   are a person's decisions while sending back is not;
 - `list_workers`;
 - `wait_for_task`, which polls the task every `Master:Mcp:WaitPollInterval` until it reaches one of the given
-  states or its timeout (at most 10 minutes, so a client's own call timeout is not hit; the caller calls again),
+  states (then with the last run's report) or its timeout (at most 10 minutes, so a client's own call timeout is not hit; the caller calls again),
   reporting progress meanwhile, and returns it with the log events after the caller's cursor.
 
 A refusal is an `McpException` carrying the API's reason.

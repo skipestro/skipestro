@@ -766,6 +766,34 @@ public sealed class MasterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Every_run_is_kept_when_the_task_is_sent_back_and_started_again()
+    {
+        var runs = new TaskRuns(_db.Database);
+        var task = await RunningTaskAsync();
+        var change = new RepositoryChange("app", "agent/x", "abc123");
+        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [change], "s-1", Report: "First."));
+        Assert.Equal(ControlOutcome.Done, await _control.SendBackAsync(task.Id, "Again.", null, Ct));
+        await ApplyAsync("w1", task.Id, 4, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Failed, [], "s-1", "Broke."));
+        Assert.Equal(RetryOutcome.Queued, await _tasks.RetryAsync(task.Id, Ct));
+        Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
+
+        // Late, from the run the master replaced: it is no run of its own.
+        await ApplyAsync("w1", task.Id, 5, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1", Assignment: 1));
+        await ApplyAsync("w1", task.Id, 6, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [change with { CommitSha = "def456" }], "s-2", Assignment: 2, Report: "Third."));
+
+        var kept = await runs.ListAsync(task.Id, Ct);
+        Assert.Equal(
+            [(1, TaskOutcome.Succeeded, null, "s-1"), (2, TaskOutcome.Failed, "Broke.", "s-1"), (3, TaskOutcome.Succeeded, null, "s-2")],
+            kept.Select(r => (r.Number, r.Outcome, r.Error, r.SessionId)));
+        Assert.All(kept, r => Assert.Equal(("w1", "claude"), (r.WorkerId, r.Agent)));
+        Assert.All(kept, r => Assert.NotNull(r.StartedAt));
+        Assert.Equal([change], kept[0].Changes);
+        Assert.Equal("First.", (await runs.GetAsync(task.Id, 1, Ct))!.Report);
+        Assert.Equal("Third.", await runs.LastReportAsync(task.Id, Ct));
+        Assert.Null(await runs.GetAsync(task.Id, 4, Ct));
+    }
+
+    [Fact]
     public async Task Cancelled_task_is_deleted_with_its_events_but_its_usage_stays()
     {
         var task = await StoppedTaskAsync();
@@ -779,7 +807,7 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.Null(await _tasks.GetAsync(task.Id, Ct));
         Assert.NotNull(await _tasks.GetAsync(other.Id, Ct));
         await using var connection = await _db.Database.OpenAsync(Ct);
-        foreach (var table in new[] { "task_events", "task_changes", "task_repositories" })
+        foreach (var table in new[] { "task_events", "task_changes", "task_repositories", "task_runs" })
         {
             Assert.Equal(0, await connection.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM {table} WHERE task_id = @id", new { id = task.Id }));
         }

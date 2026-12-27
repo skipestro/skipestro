@@ -163,6 +163,7 @@ public sealed class TaskExecutor(
         await InTransactionAsync(tx => SetStatusAndReportAsync(task, LocalTaskStatus.Running, tx, new TaskProgress(task.TaskId, ProgressKind.Started, Assignment: task.Assignment)), cancellationToken);
 
         var sessionId = task.SessionId;
+        string? report = null;
         try
         {
             // Programs installed since the worker started, by a hook of an earlier task among others.
@@ -187,6 +188,9 @@ public sealed class TaskExecutor(
             var run = await RunSessionAsync(task, prompt, workingDirectory, sessionId, cancellationToken, shutdown);
             sessionId = run.SessionId;
             var (outcome, error) = OutcomeOf(run.Final);
+
+            // Not what the turn that only asks for commits ends with.
+            report = outcome == TaskOutcome.Succeeded ? ReportOf(run.Final?.Text) : null;
 
             if (outcome == TaskOutcome.Succeeded && !stop.IsCancellationRequested)
             {
@@ -213,7 +217,7 @@ public sealed class TaskExecutor(
 
             await FinishAsync(
                 task,
-                new TaskResult(task.TaskId, outcome, changes, sessionId, error, task.Assignment),
+                new TaskResult(task.TaskId, outcome, changes, sessionId, error, task.Assignment, report),
                 cancellationToken);
         }
         catch (OperationCanceledException) when (shutdown.IsCancellationRequested)
@@ -233,7 +237,7 @@ public sealed class TaskExecutor(
 
             await FinishAsync(
                 task,
-                new TaskResult(task.TaskId, TaskOutcome.Cancelled, [], sessionId, StoppedMessage, Assignment: task.Assignment),
+                new TaskResult(task.TaskId, TaskOutcome.Cancelled, [], sessionId, StoppedMessage, task.Assignment, report),
                 CancellationToken.None);
         }
         catch (Exception ex)
@@ -241,7 +245,7 @@ public sealed class TaskExecutor(
             logger.LogError(ex, "Task {TaskId} failed.", task.TaskId);
             await FinishAsync(
                 task,
-                new TaskResult(task.TaskId, TaskOutcome.Failed, [], sessionId, ex.Message, Assignment: task.Assignment),
+                new TaskResult(task.TaskId, TaskOutcome.Failed, [], sessionId, ex.Message, task.Assignment, report),
                 CancellationToken.None);
         }
     }
@@ -634,6 +638,11 @@ public sealed class TaskExecutor(
         { Text: { } text } when !string.IsNullOrWhiteSpace(text) => Truncate(text.Trim()),
         _ => $"The session ended with '{final.Subtype}'.",
     };
+
+    private static string? ReportOf(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? null
+        : text.Length > TaskResult.MaxReportLength ? text[..TaskResult.MaxReportLength]
+        : text;
 
     private static string? Truncate(string? text) =>
         text is { Length: > MaxSummaryLength } ? text[..MaxSummaryLength] : text;

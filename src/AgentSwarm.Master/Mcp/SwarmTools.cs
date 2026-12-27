@@ -11,11 +11,16 @@ using ModelContextProtocol.Server;
 
 namespace AgentSwarm.Master.Mcp;
 
-/// <summary>A task as get_task shows it: its working copy and pushed changes, and the id of its latest event.</summary>
+/// <summary>
+/// A task as get_task shows it: its working copy and pushed changes, its runs, the report of the last one, and the id of
+/// its latest event.
+/// </summary>
 public sealed record McpTaskDetails(
     TaskView Task,
     IReadOnlyList<TaskRepositoryView> Repositories,
     IReadOnlyList<TaskChangeView> Changes,
+    IReadOnlyList<TaskRunView> Runs,
+    string? Report,
     long LastEventId);
 
 /// <summary>A page of a task's log; <see cref="NextAfterEventId"/> asks for the page after it.</summary>
@@ -23,9 +28,9 @@ public sealed record McpTaskLog(IReadOnlyList<TaskEventView> Events, long NextAf
 
 /// <summary>
 /// What wait_for_task saw last: the task, whether the wait ran out before the task reached a state waited for, and
-/// the page of its log after the event the caller had read.
+/// the page of its log after the event the caller had read. Once the wait is over, <see cref="Report"/> is the last run's.
 /// </summary>
-public sealed record McpTaskWait(TaskView Task, bool TimedOut, IReadOnlyList<TaskEventView> NewEvents, long NextAfterEventId, bool MoreEvents);
+public sealed record McpTaskWait(TaskView Task, bool TimedOut, string? Report, IReadOnlyList<TaskEventView> NewEvents, long NextAfterEventId, bool MoreEvents);
 
 /// <summary>
 /// The master's MCP tools: the same operations as the HTTP API, over the same services, for an
@@ -34,6 +39,7 @@ public sealed record McpTaskWait(TaskView Task, bool TimedOut, IReadOnlyList<Tas
 [McpServerToolType]
 public sealed class SwarmTools(
     TaskStore store,
+    TaskRuns runs,
     TaskCreation creation,
     TaskDrafts drafts,
     TaskControl control,
@@ -80,7 +86,7 @@ public sealed class SwarmTools(
 
     [McpServerTool(Name = "get_task", ReadOnly = true)]
     [Description("Shows a task: its state, error, working copy, pushed changes with their pull requests, tokens and cost, " +
-        "and the id of its latest log event.")]
+        "its finished runs, the report of the last one (what its agent said at the end, whole), and the id of its latest log event.")]
     public async Task<McpTaskDetails> GetTaskAsync(
         [Description("The task id.")] string id,
         CancellationToken cancellationToken = default)
@@ -91,7 +97,21 @@ public sealed class SwarmTools(
             task,
             await store.GetRepositoriesAsync(id, cancellationToken),
             await store.GetChangesAsync(id, cancellationToken),
+            await runs.ListAsync(id, cancellationToken),
+            await runs.LastReportAsync(id, cancellationToken),
             events.Count > 0 ? events[^1].Id : 0);
+    }
+
+    [McpServerTool(Name = "get_task_run", ReadOnly = true)]
+    [Description("Shows a finished run of a task with its whole report. A task has a run for each time its agent worked on it: when it was " +
+        "assigned, started again, sent back or continued. get_task lists them. A later run may have rewritten the branches an earlier one pushed.")]
+    public async Task<TaskRunView> GetTaskRunAsync(
+        [Description("The task id.")] string id,
+        [Description("The run's number, from 1 for the first.")] int number,
+        CancellationToken cancellationToken = default)
+    {
+        await FindAsync(id, cancellationToken);
+        return await runs.GetAsync(id, number, cancellationToken) ?? throw new McpException($"The task has no finished run {number}.");
     }
 
     [McpServerTool(Name = "get_task_log", ReadOnly = true)]
@@ -116,8 +136,8 @@ public sealed class SwarmTools(
     }
 
     [McpServerTool(Name = "wait_for_task", ReadOnly = true)]
-    [Description("Waits until a task reaches one of the given states, or until the timeout, and returns the task with the log " +
-        "events after afterEventId. Returns at once if the task is already in such a state. On timedOut, call it again to " +
+    [Description("Waits until a task reaches one of the given states, or until the timeout, and returns the task with its last run's report " +
+        "and the log events after afterEventId. Returns at once if the task is already in such a state. On timedOut, call it again to " +
         "keep waiting; pass nextAfterEventId as afterEventId to get only newer events.")]
     public async Task<McpTaskWait> WaitForTaskAsync(
         [Description("The task id.")] string id,
@@ -152,7 +172,7 @@ public sealed class SwarmTools(
             {
                 var events = await store.GetEventsAsync(id, afterEventId, MaxLogPage + 1, cancellationToken);
                 var page = events.Take(MaxLogPage).ToList();
-                return new McpTaskWait(task, !settled, page, page.Count > 0 ? page[^1].Id : afterEventId, events.Count > MaxLogPage);
+                return new McpTaskWait(task, !settled, settled ? await runs.LastReportAsync(id, cancellationToken) : null, page, page.Count > 0 ? page[^1].Id : afterEventId, events.Count > MaxLogPage);
             }
 
             if (elapsed - reported >= ProgressInterval)

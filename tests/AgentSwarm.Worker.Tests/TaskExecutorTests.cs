@@ -70,6 +70,33 @@ public sealed class TaskExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task Report_is_what_the_agent_said_at_the_end_of_its_work_not_of_the_turn_that_commits()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var text = new string('x', TaskExecutor.MaxSummaryLength + 1);
+        var runtime = new ScriptedRuntime(Run.LeavingChanges() with { Text = text }, Run.Committing() with { Text = "Committed." });
+        await InsertTaskAsync(db, "t1");
+
+        await Executor(db, runtime).RunAsync(Task("t1"), Ct);
+
+        Assert.Equal(text, (await OutboxAsync(db))[^1].PayloadAs<TaskResult>().Report);
+    }
+
+    [Fact]
+    public async Task Report_too_long_for_a_message_is_cut()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var runtime = new ScriptedRuntime(Run.Committing() with { Text = new string('ж', TaskResult.MaxReportLength + 1) });
+        await InsertTaskAsync(db, "t1");
+
+        await Executor(db, runtime).RunAsync(Task("t1"), Ct);
+
+        var envelope = (await OutboxAsync(db))[^1];
+        Assert.Equal(TaskResult.MaxReportLength, envelope.PayloadAs<TaskResult>().Report!.Length);
+        Assert.True(ProtocolJson.Serialize(envelope).Length < 1024 * 1024);
+    }
+
+    [Fact]
     public async Task Changes_still_uncommitted_after_the_extra_turn_fail_the_task()
     {
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
@@ -624,7 +651,7 @@ public sealed class TaskExecutorTests : IDisposable
     }
 
     /// <summary>One scripted session: events before the result, and what it does to the working copy.</summary>
-    private sealed record Run(AgentEvent[] Events, bool Commit, bool Write = true)
+    private sealed record Run(AgentEvent[] Events, bool Commit, bool Write = true, string? Text = null)
     {
         public static Run Committing(params AgentEvent[] events) => new(events, Commit: true);
 
@@ -671,7 +698,7 @@ public sealed class TaskExecutorTests : IDisposable
             }
 
             BeforeResult?.Invoke();
-            yield return new AgentEvent(AgentEvent.Result, SessionId: "s-1", IsError: false);
+            yield return new AgentEvent(AgentEvent.Result, SessionId: "s-1", IsError: false, Text: run.Text);
         }
 
         private static IEnumerable<string> WorkingTrees(string folder) =>

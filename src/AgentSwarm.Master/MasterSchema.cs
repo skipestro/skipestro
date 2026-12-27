@@ -373,5 +373,27 @@ internal static class MasterSchema
             -- Beyond what the catalog requires for the repositories, as a JSON array; null for nothing.
             ALTER TABLE tasks ADD COLUMN requires TEXT;
             """),
+        new(
+            40,
+            "runs of tasks",
+            """
+            -- What each run of a task came to, written when its worker reports the result and never changed. The changes are
+            -- a JSON array; the task's own row and task_changes have only what holds now.
+            CREATE TABLE task_runs (
+                task_id     TEXT NOT NULL REFERENCES tasks (id),
+                number      INTEGER NOT NULL,
+                worker_id   TEXT,
+                agent       TEXT,
+                model       TEXT,
+                session_id  TEXT,
+                outcome     TEXT NOT NULL,
+                error       TEXT,
+                report      TEXT,
+                changes     TEXT NOT NULL,
+                started_at  TEXT,
+                finished_at TEXT NOT NULL,
+                PRIMARY KEY (task_id, number)
+            );
+            """),
     ];
 }

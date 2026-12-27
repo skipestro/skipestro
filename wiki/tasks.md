@@ -72,6 +72,15 @@ What the worker reports and every step the master takes with a task (assignment,
 retry, review sent back, merge, accept, decline) go into `task_events` through `TaskEvents`, in the transaction of the change they
 record.
 
+## Runs
+
+`TaskRuns` keeps in `task_runs` what each run came to, with the agent's whole last message as its report; the log cuts it. The task's own row
+and `task_changes` hold only the present state, and a retry clears them.
+
+- A run is not an assignment: a task sent back or continued runs again under the same assignment number.
+- A run is written when its result arrives and never changed. One that brings none, as its worker was removed, is only in the log.
+- The commits of a run may be gone from the branch, since runs of a task share it and a later one may rewrite it.
+
 ## Stop, continue, requeue, cancel
 
 `TaskControl` (`POST /tasks/{id}/stop|continue|requeue|cancel`, buttons in the overview in Herdr) stops a queued, assigned
@@ -90,6 +99,6 @@ to the next session's prompt as it stands (a review for a task whose worker is g
 ## Deletion
 
 `TaskDeletion` (`DELETE /tasks/{id}`, `delete` of the MCP `control_task`) removes a `Done`, `Failed` or `Cancelled`
-task with its events, changes and repositories in one transaction, and sends `ReleaseTask` if it had a
+task with its events, runs, changes and repositories in one transaction, and sends `ReleaseTask` if it had a
 worker; its `message_usage` rows stay (no foreign key to `tasks`), so what was spent is still known. A task from
 an issue that is still open and assigned to the master's user is imported again.

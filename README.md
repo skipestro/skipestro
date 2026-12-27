@@ -88,7 +88,9 @@ replaces the pushed one with `--force-with-lease`, so a task branch someone else
 Follow and control tasks in the [overview in Herdr](#projects-panel-in-herdr), through the MCP server at
 `http://localhost:5080/mcp` from an agent such as Claude Code, or with the API; the master has no pages of its own. All
 of it listens on localhost only and has no sign-in. A task's log, with what the agent said, the tools it called and the
-master's own steps, comes with `GET /tasks/<id>` and the MCP tool `get_task_log`.
+master's own steps, comes with `GET /tasks/<id>` and the MCP tool `get_task_log`. Each finished run of a task is kept
+with what its agent said at the end: `GET /tasks/<id>` lists them, `GET /tasks/<id>/runs/<number>` and the MCP tool
+`get_task_run` show one with its whole report.
 
 Tokens are counted per model response as the sessions run; their cost comes from the price table
 in `Master:Pricing` (US dollars per million tokens of input, cache write, cache read and output, by model id), so

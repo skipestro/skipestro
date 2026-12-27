@@ -120,7 +120,8 @@ public sealed record RepositoryChange(string Repository, string Branch, string C
 
 /// <summary>
 /// Worker to master: a task run ended. <paramref name="Changes"/> lists the repositories whose task
-/// branch moved past its base and was pushed.
+/// branch moved past its base and was pushed. <paramref name="Report"/> is what the agent said last, whole but
+/// for one longer than <see cref="MaxReportLength"/>; a worker from before reports leaves it out.
 /// </summary>
 public sealed record TaskResult(
     string TaskId,
@@ -128,7 +129,12 @@ public sealed record TaskResult(
     IReadOnlyList<RepositoryChange>? Changes = null,
     string? SessionId = null,
     string? Error = null,
-    int Assignment = 0);
+    int Assignment = 0,
+    string? Report = null)
+{
+    /// <summary>The most characters of a report sent, which keeps the message below NATS' limit however they are escaped.</summary>
+    public const int MaxReportLength = 100_000;
+}
 
 /// <summary>
 /// Worker to master: the tokens of one model response in a task's session, by kind. The messages

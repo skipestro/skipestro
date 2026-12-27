@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using AgentSwarm.Master;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Messaging.Tests;
@@ -277,6 +279,9 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         configuration.AddInMemoryCollection(values);
     }
 
+    // The API writes enumerations by name.
+    private static readonly JsonSerializerOptions ApiJson = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
     private static async Task<TaskDetails> WaitForAsync(HttpClient client, Func<TaskDetails, bool> condition, string what)
     {
         TaskDetails? match = null;
@@ -285,7 +290,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             {
                 foreach (var task in (await client.GetFromJsonAsync<List<TaskView>>("/tasks", Ct))!)
                 {
-                    var details = (await client.GetFromJsonAsync<TaskDetails>($"/tasks/{task.Id}", Ct))!;
+                    var details = (await client.GetFromJsonAsync<TaskDetails>($"/tasks/{task.Id}", ApiJson, Ct))!;
                     if (condition(details))
                     {
                         match = details;

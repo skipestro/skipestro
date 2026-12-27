@@ -43,6 +43,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
         _drafts = new TaskDrafts(_db.Database, new FakeForges([]), options, TimeProvider.System);
         _tools = new SwarmTools(
             _store,
+            new TaskRuns(_db.Database),
             new TaskCreation(_store, options),
             _drafts,
             control,
@@ -274,6 +275,26 @@ public sealed class SwarmToolsTests : IAsyncLifetime
         await Assert.ThrowsAsync<McpException>(() => _tools.WaitForTaskAsync("missing", cancellationToken: Ct));
 
         Assert.Contains("Unknown state 'Merged'", state.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Runs_are_listed_without_their_reports_and_shown_one_by_one_with_them()
+    {
+        var task = await RunningTaskAsync();
+        var change = new RepositoryChange("app", "agent/x", "abc123");
+        var early = await _tools.WaitForTaskAsync(task.Id, timeoutSeconds: 0, cancellationToken: Ct);
+        await ApplyAsync(task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [change], "s-1", Report: "Added it."));
+
+        var details = await _tools.GetTaskAsync(task.Id, Ct);
+
+        Assert.Equal((1, null, "Added it.".Length), (Assert.Single(details.Runs).Number, details.Runs[0].Report, details.Runs[0].ReportLength));
+        Assert.Equal("Added it.", details.Report);
+        Assert.Null(early.Report);
+        Assert.Equal("Added it.", (await _tools.WaitForTaskAsync(task.Id, cancellationToken: Ct)).Report);
+        var run = await _tools.GetTaskRunAsync(task.Id, 1, Ct);
+        Assert.Equal(("Added it.", TaskOutcome.Succeeded), (run.Report, run.Outcome));
+        Assert.Equal([change], run.Changes);
+        Assert.Equal("The task has no finished run 2.", (await Assert.ThrowsAsync<McpException>(() => _tools.GetTaskRunAsync(task.Id, 2, Ct))).Message);
     }
 
     private async Task<TaskView> RunningTaskAsync()

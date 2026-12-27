@@ -128,6 +128,7 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
             return;
         }
 
+        await TaskRuns.AddAsync(transaction, envelope.Sender, result with { TaskId = envelope.CorrelationId }, error ?? result.Error, envelope.CreatedAt);
         foreach (var change in changes)
         {
             await connection.ExecuteAsync(

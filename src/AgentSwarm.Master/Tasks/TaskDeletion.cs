@@ -6,7 +6,7 @@ using Dapper;
 namespace AgentSwarm.Master.Tasks;
 
 /// <summary>
-/// Deletes a finished task, or a draft of no issue, on a person's request, with its events, changes and repositories. The tokens it
+/// Deletes a finished task, or a draft of no issue, on a person's request, with its events, runs, changes and repositories. The tokens it
 /// spent stay in <c>message_usage</c>, so what was spent is still known. The draft of an issue goes with the issue.
 /// </summary>
 /// <remarks>
@@ -38,7 +38,7 @@ public sealed class TaskDeletion(SqliteDatabase database, Outbox outbox)
             return ControlOutcome.WrongState;
         }
 
-        foreach (var table in new[] { "task_events", "task_changes", "task_repositories" })
+        foreach (var table in new[] { "task_events", "task_changes", "task_repositories", "task_runs" })
         {
             await connection.ExecuteAsync($"DELETE FROM {table} WHERE task_id = @id", new { id }, transaction);
         }

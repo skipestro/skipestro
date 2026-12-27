@@ -49,7 +49,9 @@ public sealed record TaskDetails(
     TaskView Task,
     IReadOnlyList<TaskRepositoryView> Repositories,
     IReadOnlyList<TaskChangeView> Changes,
-    IReadOnlyList<TaskEventView> Events);
+    IReadOnlyList<TaskEventView> Events,
+    IReadOnlyList<TaskRunView> Runs,
+    string? Report);
 
 /// <summary>Builds the master's web application: the HTTP API and the MCP server.</summary>
 public static class MasterApp
@@ -76,6 +78,7 @@ public static class MasterApp
 
         builder.Services.AddSwarmMessaging(options.NodeId, options.DatabasePath, options.NatsUrl, MasterSchema.Migrations, NoteStartAsync);
         builder.Services.AddSingleton<TaskStore>();
+        builder.Services.AddSingleton<TaskRuns>();
         builder.Services.AddSingleton<TaskCreation>();
         builder.Services.AddSingleton<TaskDrafts>();
         builder.Services.AddSingleton<TaskControl>();
@@ -219,14 +222,20 @@ public static class MasterApp
 
         tasks.MapGet("/", (TaskStore store, CancellationToken ct) => store.ListAsync(ct));
 
-        tasks.MapGet("/{id}", async (string id, TaskStore store, CancellationToken ct) =>
+        tasks.MapGet("/{id}", async (string id, TaskStore store, TaskRuns runs, CancellationToken ct) =>
             await store.GetAsync(id, ct) is { } task
                 ? Results.Ok(new TaskDetails(
                     task,
                     await store.GetRepositoriesAsync(id, ct),
                     await store.GetChangesAsync(id, ct),
-                    await store.GetEventsAsync(id, ct)))
+                    await store.GetEventsAsync(id, ct),
+                    await runs.ListAsync(id, ct),
+                    await runs.LastReportAsync(id, ct)))
                 : Results.NotFound());
+
+        // One run with its report, which the list of a task's runs leaves out.
+        tasks.MapGet("/{id}/runs/{number:int}", async (string id, int number, TaskRuns runs, CancellationToken ct) =>
+            await runs.GetAsync(id, number, ct) is { } run ? Results.Ok(run) : Results.NotFound());
 
         // Queues a draft for an agent, with the spec given or as it stands.
         tasks.MapPost("/{id}/queue", async (string id, QueueDraftRequest? request, TaskDrafts drafts, TaskStore store, CancellationToken ct) =>

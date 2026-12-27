@@ -100,6 +100,9 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             Assert.Contains(details.Events, e => e.Kind == "Result:Succeeded");
             Assert.Equal(("claude", "haiku"), (task.Agent, task.Model));
             Assert.Contains("Done on haiku.", details.Events.Select(e => e.Summary));
+            Assert.Equal("Done on haiku.", details.Report);
+            var run = (await client.GetFromJsonAsync<TaskRunView>($"/tasks/{task.Id}/runs/{Assert.Single(details.Runs).Number}", ApiJson, ct))!;
+            Assert.Equal(("Done on haiku.", change.CommitSha), (run.Report, Assert.Single(run.Changes).CommitSha));
 
             var workerList = await client.GetStringAsync(new Uri("/workers", UriKind.Relative), TestContext.Current.CancellationToken);
             Assert.Contains("\"components\":[{\"name\":\"claude\",\"kind\":\"agent\",\"version\":null,\"detail\":\"API key\"", workerList, StringComparison.Ordinal);
