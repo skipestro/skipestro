@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using AgentSwarm.Cli.Masters;
 using AgentSwarm.HerdrMods;
 using AgentSwarm.Messaging.Releases;
 
@@ -24,6 +25,7 @@ internal sealed class UpgradeCommands(
     ReleaseTrust trust,
     HttpClient http,
     Func<CancellationToken, Task<string?>> masterVersion,
+    MasterCommands master,
     DashboardInstaller dashboard)
 {
     /// <summary>Copies the command from the folder it runs from to where it is to stay.</summary>
@@ -61,7 +63,7 @@ internal sealed class UpgradeCommands(
     public async Task ListAsync(string? source, CancellationToken cancellationToken)
     {
         terminal.Write($"agentswarm  {Brief(command.Version)}");
-        terminal.Write($"master      {(await masterVersion(cancellationToken) is { } master ? Brief(master) : "does not answer")}");
+        terminal.Write($"master      {(await masterVersion(cancellationToken) is { } answered ? Brief(answered) : "does not answer")}");
         terminal.Write($"dashboard   {(dashboard.Revision is not { } revision ? "not installed" : revision == HerdrMod.Revision ? "up to date" : "of another version")}");
 
         var from = Source(source);
@@ -105,6 +107,9 @@ internal sealed class UpgradeCommands(
         }
 
         terminal.Write($"The command is at version {next} already.");
+        await master.UpgradeAsync(from, trust, cancellationToken);
+
+        // Last, as it shows what the master answers.
         if (dashboard.Revision is not null)
         {
             await dashboard.InstallAsync(cancellationToken);
@@ -134,6 +139,9 @@ internal sealed class UpgradeCommands(
             folder.Replace();
         }
     }
+
+    public Task InstallMasterAsync(string? source, string? user, CancellationToken cancellationToken) =>
+        master.InstallAsync(Source(source), trust, user, cancellationToken);
 
     private ReleaseSource Source(string? given) => new(
         given ?? settings.ReadSource() ?? throw new CliException("Name the address or folder of the releases with --source."), http);

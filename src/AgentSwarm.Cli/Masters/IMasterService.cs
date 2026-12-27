@@ -2,9 +2,9 @@ using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.ServiceProcess;
 
-namespace AgentSwarm.Updater;
+namespace AgentSwarm.Cli.Masters;
 
-/// <summary>The master's service, to stop and start.</summary>
+/// <summary>The master's service, to stop and start; nothing happens where it is not registered.</summary>
 internal interface IMasterService
 {
     /// <param name="keepDown">
@@ -18,19 +18,25 @@ internal interface IMasterService
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsMasterService : IMasterService
 {
+    private const string Name = "AgentSwarm-Master";
+
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(90);
 
     private bool _keptDown;
 
     public void Stop(bool keepDown = false)
     {
+        using var service = Find();
+        if (service is null)
+        {
+            return;
+        }
+
         if (keepDown)
         {
             _keptDown = true;
             Configure("disabled");
         }
-
-        using var service = new ServiceController("AgentSwarm-Master");
 
         // One that crashed is started again by Windows after a while, so it may be on its way up.
         if (service.Status == ServiceControllerStatus.StartPending)
@@ -48,23 +54,43 @@ internal sealed class WindowsMasterService : IMasterService
 
     public void Start()
     {
+        using var service = Find();
+        if (service is null)
+        {
+            return;
+        }
+
         if (_keptDown)
         {
             Configure("auto");
             _keptDown = false;
         }
 
-        using var service = new ServiceController("AgentSwarm-Master");
         if (service.Status == ServiceControllerStatus.Stopped)
         {
             service.Start();
         }
     }
 
+    private static ServiceController? Find()
+    {
+        var service = new ServiceController(Name);
+        try
+        {
+            _ = service.Status;
+            return service;
+        }
+        catch (InvalidOperationException)
+        {
+            service.Dispose();
+            return null;
+        }
+    }
+
     private static void Configure(string start)
     {
         using var process = Process.Start(new ProcessStartInfo(
-            Path.Combine(Environment.SystemDirectory, "sc.exe"), ["config", "AgentSwarm-Master", "start=", start]) { CreateNoWindow = true })!;
+            Path.Combine(Environment.SystemDirectory, "sc.exe"), ["config", Name, "start=", start]) { CreateNoWindow = true })!;
         process.WaitForExit();
         if (process.ExitCode != 0)
         {

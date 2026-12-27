@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using AgentSwarm.Cli.Masters;
 using AgentSwarm.Cli.Upgrades;
 using AgentSwarm.HerdrMods;
 using AgentSwarm.Messaging.Releases;
@@ -16,6 +17,7 @@ public sealed class UpgradeCommandsTests : IDisposable
     private readonly FakeTerminal _terminal = new();
     private readonly NextCommand _next = new();
     private readonly FakeForge _forge = new();
+    private readonly FakeElevation _elevation = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -116,6 +118,48 @@ public sealed class UpgradeCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task Installed_master_is_brought_to_the_version_of_the_command_before_the_dashboard()
+    {
+        using var release = Release("2.0.0");
+        var commands = Create(release.Trust, "2.0.0");
+        Write("herdr/mods/projects/revision.txt", "old");
+        Write("herdr/layouts/projects.json", """{ "view": "workers" }""");
+        Write("programs/Master/AgentSwarm.Master.exe", "1.0.0+abc");
+
+        _elevation.Failure = "The last version is back.";
+        await Assert.ThrowsAsync<CliException>(() => commands.UpgradeAsync(null, release.Folder, [], Ct));
+        Assert.Equal("old", Read("herdr/mods/projects/revision.txt"));
+
+        _elevation.Failure = null;
+        await commands.UpgradeAsync(null, release.Folder, [], Ct);
+        Assert.Equal(HerdrMod.Revision, Read("herdr/mods/projects/revision.txt").Trim());
+        Assert.Equal(["master", "elevated-install", "--version-to-install", "2.0.0", "--source", release.Folder, "--user", "me"], _elevation.Runs[^1]);
+
+        // No administrator is asked for where there is nothing to do.
+        Write("programs/Master/AgentSwarm.Master.exe", "2.0.0+def");
+        await commands.UpgradeAsync(null, release.Folder, [], Ct);
+        Assert.Equal(2, _elevation.Runs.Count);
+    }
+
+    [Fact]
+    public async Task Master_is_installed_only_at_the_version_of_the_command()
+    {
+        using var release = Release("2.0.0");
+        var other = await Assert.ThrowsAsync<CliException>(() => Create(release.Trust).InstallMasterAsync(release.Folder, null, Ct));
+        Assert.Contains("agentswarm upgrade", other.Message, StringComparison.Ordinal);
+
+        Write("programs/Master/AgentSwarm.Master.exe", "3.0.0");
+        var older = await Assert.ThrowsAsync<CliException>(() => Create(release.Trust, "2.0.0").InstallMasterAsync(release.Folder, null, Ct));
+        Assert.Contains("newer", older.Message, StringComparison.Ordinal);
+        Assert.Empty(_elevation.Runs);
+
+        // Over itself, to repair it or to let somebody in.
+        Write("programs/Master/AgentSwarm.Master.exe", "2.0.0");
+        await Create(release.Trust, "2.0.0").InstallMasterAsync(release.Folder, "PC\\other", Ct);
+        Assert.Equal("PC\\other", Assert.Single(_elevation.Runs)[^1]);
+    }
+
+    [Fact]
     public async Task Package_of_Forgejo_has_several_versions()
     {
         using var latest = Release("2.0.0");
@@ -168,6 +212,7 @@ public sealed class UpgradeCommandsTests : IDisposable
         trust,
         _forge.Http,
         _ => Task.FromResult<string?>("1.0.0+abc"),
+        new MasterCommands(_terminal, _elevation, new MasterPlace(Path.Combine(_root, "programs"), Path.Combine(_root, "data")) { VersionOf = File.ReadAllText }, version, "me"),
         new DashboardInstaller(_terminal, _next, "herdr-app", Home));
 
     private static TestRelease Release(string version)
@@ -189,6 +234,19 @@ public sealed class UpgradeCommandsTests : IDisposable
         var full = Path.Combine(_root, path);
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         File.WriteAllText(full, text);
+    }
+
+    private sealed class FakeElevation : IElevation
+    {
+        public List<IReadOnlyList<string>> Runs { get; } = [];
+
+        public string? Failure { get; set; }
+
+        public Task RunAsync(IReadOnlyList<string> arguments, Action<string> report, CancellationToken cancellationToken)
+        {
+            Runs.Add(arguments);
+            return Failure is null ? Task.CompletedTask : throw new CliException(Failure);
+        }
     }
 
     /// <summary>Notes how the next version of the command is run.</summary>

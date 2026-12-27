@@ -1,6 +1,3 @@
-using System.ComponentModel;
-using System.Runtime.Versioning;
-using System.ServiceProcess;
 using AgentSwarm.HerdrMods;
 using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Releases;
@@ -9,13 +6,12 @@ using Microsoft.Extensions.Options;
 namespace AgentSwarm.Master.Updates;
 
 /// <summary>
-/// Looks for releases newer than this master and has the updater install them: a service of its own, as the master must not be
-/// able to change its own program, let alone be off while it is replaced.
+/// Looks for releases newer than this master, to tell of them. Installing one is for <c>agentswarm upgrade</c>: whoever got hold
+/// of the master must not be able to replace programs of the machine.
 /// </summary>
 public sealed class MasterUpdates(
     IOptions<MasterOptions> options,
     ReleaseTrust trust,
-    IUpdaterService updater,
     HttpClient http,
     TimeProvider timeProvider,
     ILogger<MasterUpdates> logger) : BackgroundService
@@ -28,44 +24,7 @@ public sealed class MasterUpdates(
     public MasterUpdateView View()
     {
         var found = _found;
-        var updating = updater.IsRunning;
-        var status = string.IsNullOrWhiteSpace(options.Value.Releases.StatusPath) ? null : UpdaterStatus.Read(options.Value.Releases.StatusPath);
-        var failure = updating || status is null or { Step: "Done" } ? null : status.Error ?? $"It was cut short: {status.Step}.";
-
-        // Without a version it failed before it had read the release.
-        var error = found.Version is not null && (status?.Version.Length == 0 || SemVersion.AreSame(status?.Version, found.Version)) ? failure : null;
-        var unfinished = SemVersion.AreSame(status?.Version, Current) && failure is not null ? $"The last update did not go through to its end: {failure}" : null;
-        return new MasterUpdateView(
-            Current,
-            found.Version,
-            updating,
-            updating && status?.Step is not ("Failed" or "Done") ? status?.Step : null,
-            error,
-            found.Problem ?? unfinished,
-            HerdrMod.Revision);
-    }
-
-    /// <summary>Has the release there now installed; null once that has begun, or why it cannot.</summary>
-    public async Task<string?> StartAsync(string? expected, CancellationToken cancellationToken)
-    {
-        await LookAsync(cancellationToken);
-        if (_found.Version is not { } version)
-        {
-            return _found.Problem ?? "There is no newer release.";
-        }
-
-        if (expected is not null && !SemVersion.AreSame(expected, version))
-        {
-            return $"The release is {version} by now, not {expected}.";
-        }
-
-        if (updater.IsRunning)
-        {
-            return null;
-        }
-
-        logger.LogInformation("The updater is told to install {Version}.", version);
-        return updater.Start();
+        return new MasterUpdateView(Current, found.Version, found.Problem, HerdrMod.Revision);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -127,58 +86,7 @@ public sealed class MasterUpdates(
     private sealed record Found(string? Version, string? Problem);
 }
 
-/// <summary>
-/// The master's version, the newer one there is, whether it is being installed and at which step.
-/// </summary>
-/// <param name="Error">Why the available version could not be installed.</param>
-/// <param name="Problem">What else is wrong: with looking for a newer version, or with what the last update left.</param>
+/// <summary>The master's version and the newer one there is.</summary>
+/// <param name="Problem">What is wrong with looking for a newer version.</param>
 /// <param name="ModRevision">What the mod in Herdr is to be at.</param>
-public sealed record MasterUpdateView(
-    string Current, string? Available, bool Updating, string? Step, string? Error, string? Problem, string ModRevision);
-
-/// <summary>The updater's service.</summary>
-public interface IUpdaterService
-{
-    bool IsRunning { get; }
-
-    /// <summary>Starts it; returns why it could not be.</summary>
-    string? Start();
-}
-
-/// <summary>The updater as install-master.ps1 registers it, letting the master's account start it and see whether it runs.</summary>
-internal sealed class WindowsUpdaterService : IUpdaterService
-{
-    public bool IsRunning => OperatingSystem.IsWindows() && Runs();
-
-    public string? Start() => OperatingSystem.IsWindows() ? StartService() : "The master is updated on Windows only.";
-
-    [SupportedOSPlatform("windows")]
-    private static bool Runs()
-    {
-        try
-        {
-            using var service = new ServiceController(UpdaterStatus.ServiceName);
-            return service.Status != ServiceControllerStatus.Stopped;
-        }
-        catch (InvalidOperationException)
-        {
-            // Not installed, as in a development run.
-            return false;
-        }
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static string? StartService()
-    {
-        try
-        {
-            using var service = new ServiceController(UpdaterStatus.ServiceName);
-            service.Start();
-            return null;
-        }
-        catch (InvalidOperationException ex)
-        {
-            return $"The updater could not be started: {(ex.InnerException as Win32Exception ?? (Exception)ex).Message} Install the master again with deploy/install-master.ps1.";
-        }
-    }
-}
+public sealed record MasterUpdateView(string Current, string? Available, string? Problem, string ModRevision);

@@ -15,7 +15,7 @@ async function ask(path, init = {}) {
     if (fresh) key = (await readTextFile(KEY_FILE).catch(() => null))?.trim() || null;
     const response = await fetch(MASTER + path, { ...init, headers: { ...init.headers, ...(key ? { Authorization: `Bearer ${key}` } : {}) } });
     if (response.status !== 401) return response;
-    if (fresh) throw new NotLetIn("The master does not let this panel in: run deploy/install-master.ps1 again.");
+    if (fresh) throw new NotLetIn("The master does not let this panel in: run agentswarm master install.");
   }
 }
 
@@ -50,7 +50,7 @@ export async function componentIcon(hash) {
   return response.text();
 }
 
-/** The master's version and its update, or null from a master too old to tell. */
+/** The master's version and a newer one there is, or null from a master too old to tell. */
 export async function update() {
   const response = await ask("/update");
   return response.ok ? response.json() : null;

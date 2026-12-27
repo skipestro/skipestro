@@ -1,9 +1,9 @@
 // A board of AgentSwarm's tasks.
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, exec, notify, panes, readTextFile, run, setShared, shared, spaces, terminals, theme } from "herdr";
+import { appHome, notify, panes, readTextFile, run, setShared, shared, spaces, terminals, theme } from "herdr";
 import { parseProjects } from "./catalog.js";
-import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, isOf, noFolderFor, reasonOf, reportTab, reviewsOf, spent, stateOf, stepsOf, tabOf, targetOf, timeOf, versionLine, versionOf, waitOf, workspaceFor } from "./board.js";
+import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, isOf, noFolderFor, reasonOf, reportTab, reviewsOf, spent, stateOf, stepsOf, tabOf, targetOf, timeOf, versionLine, waitOf, workspaceFor } from "./board.js";
 import { dropComments } from "./comments.js";
 import { cards, post, update } from "./master.js";
 import { action, ask, orange } from "./ui.js";
@@ -17,7 +17,6 @@ export class Overview {
     this.cards = [];
     this.error = null;
     this.update = null;
-    this.asked = null;
     this.revision = null;
     this.busy = new Set();
     this.filter = localStorage.getItem("filter") || null;
@@ -36,9 +35,6 @@ export class Overview {
       try {
         this.cards = await cards();
         this.update = await update();
-        // Kept while the update goes on, and dropped with the first answer after it.
-        if (this.update?.updating) this.asked = Date.now();
-        else if (!this.starting) this.asked = null;
         // Comments never sent have nobody to read them once their task has ended.
         for (const card of this.cards) if (card.status === "Done" || card.status === "Cancelled") dropComments(card.id);
         this.error = null;
@@ -64,56 +60,11 @@ export class Overview {
     cx.notify();
   }
 
-  startUpdate(version, cx) {
-    if (this.starting) return;
-    this.starting = true;
-    this.asked = Date.now();
-    cx.notify();
-    cx.spawn(async (cx) => {
-      try {
-        await post(`/update?version=${encodeURIComponent(version)}`);
-      } catch (e) {
-        this.asked = null;
-        notify({ title: "The master was not updated", body: String(e?.message ?? e), level: "warning" });
-      }
-      this.starting = false;
-      this.reload(cx);
-      cx.notify();
-    });
-  }
-
-  /**
-   * Has the command that came with the master replace this mod's files. Herdr then starts the mod anew, so what follows the
-   * command matters only where it changed nothing.
-   */
-  updatePanel(cx) {
-    if (this.updatingPanel) return;
-    this.updatingPanel = true;
-    this.panelError = null;
-    cx.notify();
-    cx.spawn(async (cx) => {
-      try {
-        const { code, stdout, stderr } = await exec("agentswarm", ["dashboard", "install", "--app-home", appHome()], { timeout: 60000 });
-        if (code !== 0) throw new Error(stderr.trim() || stdout.trim() || `agentswarm ended with ${code}.`);
-        const installed = (await readTextFile(`${appHome()}/mods/projects/revision.txt`))?.trim();
-        if (installed !== this.update?.modRevision) throw new Error("The agentswarm command is of another version than the master, and so is the panel it brings.");
-      } catch (e) {
-        this.panelError = `The panel was not updated. ${e?.message ?? e}`;
-      }
-      this.updatingPanel = false;
-      cx.notify();
-    });
-  }
-
-  /** The master's version at the right edge, with the buttons to update it and this panel. */
+  /** The master's version at the right edge, and what to do about a newer one. */
   renderVersion(line) {
     const t = theme();
     return h_flex().flex_none().h(24).gap(8).items_center().text_size(11.5).text_color(t.dim)
-      .when(line.modBehind, (el) => el.child(action("update-panel", this.updatingPanel ? "Updating panel…" : "Update panel", this.updatingPanel ? null : (cx) => this.updatePanel(cx))
-        .tooltip("This panel is not the one that came with the master. All its open copies start anew: text not sent yet is lost.")))
-      .when(Boolean(line.going), (el) => el.child(div().text_color(t.muted).child(line.going ?? "")))
-      .when(Boolean(line.offer), (el) => el.child(action("update", `Update to ${versionOf(line.offer ?? "")}`, this.starting ? null : (cx) => this.startUpdate(line.offer, cx))
-        .tooltip("Replaces the master, which is away for a moment. Running tasks go on; workers change after their task.")))
+      .when(Boolean(line.note), (el) => el.child(div().id("update-note").text_color(t.done).child(line.note ?? "")))
       .child(div().id("version").text_color(line.problem ? t.muted : t.dim).tooltip(line.problem ?? "The master's version")
         .child(line.problem ? `${line.version} (!)` : line.version));
   }
@@ -294,7 +245,7 @@ export class Overview {
     const attention = attentionOf(this.cards);
     const reviews = reviewsOf(this.cards);
     const shown = project ? this.cards.filter((card) => isOf(project, card)) : this.cards;
-    const line = versionLine(this.update, this.asked, this.error, this.revision, Date.now());
+    const line = versionLine(this.update, this.revision);
     const chip = (id, text, on, name) => h_flex().id(id).h(24).px(10).items_center().rounded(12).text_size(11.5)
       .bg(on ? t.selected : t.background).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => this.choose(name, cx)).child(text);
@@ -304,9 +255,7 @@ export class Overview {
         .child(h_flex().flex_1().min_w(0).gap(5).flex_wrap().child(chip("f-all", "All projects", !project, null))
           .children(this.projects.map((p) => chip(`f-${p.name}`, p.name, p === project, p.name))))
         .when(Boolean(line), (el) => el.child(this.renderVersion(line))))
-      .when(Boolean(line?.failed), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(line?.failed ?? "")))
-      .when(Boolean(this.panelError) && Boolean(line?.modBehind), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.panelError ?? "")))
-      .when(Boolean(this.error) && !line?.away, (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.error ?? "")))
+      .when(Boolean(this.error), (el) => el.child(div().text_size(11.5).text_color(t.blocked).child(this.error ?? "")))
       .child(h_flex().id("board").flex_1().min_h(0).gap(12).items_start()
         .children(COLUMNS.map((column) => this.renderColumn(column, shown.filter((card) => columnOf(card) === column.id)))));
   }

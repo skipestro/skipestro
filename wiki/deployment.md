@@ -16,9 +16,8 @@ every user can read. NATS and the master listen on localhost only: neither has T
 Localhost is no limit: a worker on the master's machine runs its agents there, as a user of its own. So the API and `/mcp` need a key (`ApiKey`), and
 the rights on the folder it lies in are the whole of the authorization: Windows tells the users apart, and there is nothing to hand out or to keep.
 
-- Every endpoint is closed unless it says `AllowAnonymous`. The updater, also an older one, asks `/health` and `/version` without a key.
-- The master makes the key, but cannot let a person read it, as it does not know who that is. So a master updated by itself from before the key lets nobody in
-  until the installer was run.
+- Every endpoint is closed unless it says `AllowAnonymous`. The installer asks `/health` and the command `/version` without a key.
+- The master makes the key, but cannot let a person read it, as it does not know who that is: the installer is told.
 - The key has a folder of its own, since the service must not write beside its settings, and a new file has to take on the rights of the old one.
 - It keeps out other users, not programs of a person who may read it. And whoever takes the port while the master is off gets the key from
   the panel, which goes on asking: accepted, as only TLS would prevent it. A key that may be known is replaced by removing its file.
@@ -114,7 +113,8 @@ is installed follows the version of the command. So an upgrade that was cut shor
 
 - Windows lets nobody overwrite the files of a running program or rename their folder, but rename the files. So they are moved aside, and a later run removes them.
 - The list of versions comes from Forgejo's API and is not signed. The release fetched is, and has to be of the version asked for.
-- An older version is refused: `SchemaMigrator` would run it on a newer database without complaint.
+- An older version is refused: `SchemaMigrator` would run it on a newer database without complaint. For the master `node_starts` tells it too, as a database may outlast its program.
+- The command lies where the person's other programs can change it, before it is run as an administrator. Accepted: whoever is that person can wait for their consent anyway.
 
 ## Published components
 
@@ -164,8 +164,8 @@ Commits type; the tool is pinned in `.config/dotnet-tools.json`); ordinary build
 on Linux skips what only Windows can test ([testing.md](testing.md)).
 
 - Forgejo overwrites no file of a package, so `latest` is changed file by file: the manifest goes first and comes back last. In
-  between a master finds no release, and an updater that was downloading fails on a missing or different file, before it has
-  touched the master. Keep that order, and the updater's of fetching everything before it stops the master.
+  between nobody finds a release, and an upgrade that was downloading fails on a missing or different file, before it has
+  touched anything. Keep that order, and that `MasterInstallation` fetches and unpacks all before it stops the master.
 - The feed sends no token. The packages of a public organization can be read without one, even though the repository is private: by
   whoever reaches this Forgejo, which includes the workers' machines through their tunnels.
 - No tags are made: GitVersion would take them for the source of versions.
@@ -198,27 +198,26 @@ written before it is taken, and every command can be repeated, so the master goe
 - `start.ps1` and `control.ps1` come with each version and replace the installed ones when it is started.
 - NATS' client waits forever for the list of an empty object store.
 
-## Updates of the master
+## Upgrades of the master
 
-The master is replaced by a service of its own, `AgentSwarm-Updater`, that runs only while it does so. It has the system's
-rights, which the master must not have: whoever got hold of the master could otherwise replace programs of the machine.
-So the master may start it and nothing more. What to install it reads from the master's settings, which only administrators
-write, and it checks the signature and that the version is newer by itself.
+`agentswarm upgrade` and `agentswarm master install` start the command anew as an administrator (`Masters/`), which fetches the release itself, checks its signature into a
+folder only administrators write to, and runs `install-master.ps1`, which is within the command: script and master are always of one version. The master
+only tells of newer versions. Whoever got hold of it could otherwise replace programs of the machine.
 
-- The new master is unpacked beside the old one and put in place by renaming folders, so there is no master for a moment
-  only. A machine that goes down in that moment needs the installer.
+- The administrator may be somebody else than the person at the terminal, so that person's name goes along: the key is for them.
+- What that process tells comes through a pipe. A file would have an administrator write where the person says.
+- It goes on when the terminal is closed or Ctrl+C pressed, as half-way there may be no master.
 - Going back is safe only while the new version has done nothing but change the database: later it may have sent messages and
   opened pull requests the copy of the database knows nothing of. The master notes in `node_starts` that it got past the
-  migrations, before anything else of it starts (`MasterApp.NoteStartAsync`); the updater reads that. Whatever acts on the
+  migrations, before anything else of it starts (`MasterApp.NoteStartAsync`); `MasterInstallation` reads that. Whatever acts on the
   world must therefore start after it.
+- The program and the database go back, but not what the script changed of NATS, the services and the rights. The script must leave these so that the last version runs with them.
 - Windows starts a crashed service again after some seconds, also in the middle of going back, so the service is disabled
   for that time.
-- The updater tells its progress in a file, as the master is off in between. Nothing is decided by it.
-- The updater is a single file, since a running program can be renamed but its folder cannot.
-- NATS, the services' settings and rights stay with the installer. A release that needs any of them changed cannot be
-  installed this way.
+- The script removes the service `AgentSwarm-Updater` and the command in the program folder, which older installers put there: that folder is on the machine's PATH,
+  before the person's.
 
 ## Install scripts
 
 `deploy/install-master.ps1` (helpers in `deploy/NodeSetup.ps1`, dot-sourced) and `deploy/install-prerequisites.ps1` need
-administrator rights, so they are checked by hand, not by the tests.
+administrator rights, so they are checked by hand, not by the tests. So is Windows' question for these rights.

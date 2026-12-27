@@ -12,8 +12,8 @@
     the commit after a '+'. It needs the full history of the repository, not a shallow clone.
 
     The worker's build also goes into the master's as a signed release, which the master updates the workers from, and all
-    of it into 'release', which an installed master updates itself from (Master:Releases:Source). That takes the key
-    deploy/new-release-key.ps1 makes; without it, everything is upgraded by hand.
+    of it into 'release', which agentswarm upgrade --source takes. That takes the key deploy/new-release-key.ps1 makes;
+    without it, the master is installed by hand, with install-master.ps1.
 #>
 [CmdletBinding()]
 param(
@@ -56,14 +56,6 @@ foreach ($node in @('Master', 'Worker', 'Cli')) {
     }
 
     Write-Host "$node built into $(Resolve-Path $target)."
-}
-
-# A single file, so that it can put its next version in its own place.
-$updater = Join-Path $Output 'updater'
-if (Test-Path $updater) { Remove-Item $updater -Recurse -Force }
-dotnet publish (Join-Path $root 'src' 'AgentSwarm.Updater') --configuration Release --runtime win-x64 --self-contained --output $updater "-p:Version=$($version.SemVer)" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=embedded
-if ($LASTEXITCODE -ne 0) {
-    throw "dotnet publish of the updater failed with exit code $LASTEXITCODE."
 }
 
 $cli = Join-Path $Output 'cli'
@@ -114,12 +106,11 @@ if ((Test-Path $SigningKey) -and (Test-Path $publicKey)) {
 
     Compress-Build 'master' (Join-Path $release 'master.zip')
     Compress-Build 'cli' (Join-Path $release 'cli.zip')
-    Copy-Item (Join-Path $updater 'AgentSwarm.Updater.exe') $release
-    Write-Release $release @('master.zip', 'cli.zip', 'AgentSwarm.Updater.exe')
+    Write-Release $release @('master.zip', 'cli.zip')
     Write-Host "Signed the release: $(Resolve-Path $release)."
 }
 else {
-    Write-Warning "Not signed, so neither the master nor its workers can be updated from it: it takes $SigningKey and $publicKey, which deploy/new-release-key.ps1 makes."
+    Write-Warning "Not signed, so agentswarm upgrade does not take it, nor do workers: it takes $SigningKey and $publicKey, which deploy/new-release-key.ps1 makes."
 }
 
 Write-Host "Version $($version.SemVer) built into $(Resolve-Path $Output)."

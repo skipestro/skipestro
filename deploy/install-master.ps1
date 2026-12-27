@@ -5,22 +5,19 @@
     Installs, upgrades or removes an AgentSwarm master node on Windows: NATS and the master, as services.
 
 .DESCRIPTION
-    Run as administrator. The first run installs the NATS server (winget package NATSAuthors.NATSServer),
+    `agentswarm master install` and `agentswarm upgrade` run it, with a signed release and an administrator's rights, and put the last
+    version back if it fails. By hand, as administrator, it installs a build that is not signed. The first run installs the NATS server (winget package NATSAuthors.NATSServer),
     registers it and the master as Windows services, writes a settings file and starts both.
     Later runs upgrade the programs and keep the data and the settings. -Uninstall removes the services
     and the programs; the data and the settings stay unless -RemoveData is given as well.
 
     What goes where:
       <InstallRoot>\NATS, <InstallRoot>\Master   the programs, replaced on every upgrade
-      <InstallRoot>\Cli                          the agentswarm command, on the machine's PATH, with the worker it installs
-      <InstallRoot>\Updater                      replaces the master and the command by a newer release, as a service with the
-                                                 system's rights that the master may start but not tell what to install
       <DataRoot>\NATS                            NATS configuration and JetStream storage; access\ has who NATS lets in, which the
                                                  master writes
       <DataRoot>\Master\appsettings.json         the master's settings of this installation;
                                                  readable only by the service and administrators
       <DataRoot>\Master\data                     the master's database, the catalog with it; copies from before updates are in ..\backup
-      <DataRoot>\Updater                         how far an update has come
       %ProgramData%\AgentSwarm\Access\api-key    the key of the master's API and MCP server, made by the master; readable by the
                                                  service, administrators and the people the installer was run for
       %ProgramData%\AgentSwarm\Access\nats-components.key   the key the agentswarm command publishes components with, likewise
@@ -40,11 +37,8 @@ param(
     # The master's build, as deploy/publish.ps1 writes it.
     [string]$Source = (Join-Path $PSScriptRoot '..' 'artifacts' 'publish' 'master'),
 
-    # The agentswarm command's build, from the same place.
-    [string]$CliSource = (Join-Path $PSScriptRoot '..' 'artifacts' 'publish' 'cli'),
-
-    # The updater's build, from the same place.
-    [string]$UpdaterSource = (Join-Path $PSScriptRoot '..' 'artifacts' 'publish' 'updater'),
+    # Where a new master is to look for newer versions, to tell of them; the settings of one that is there are left alone.
+    [string]$Releases = '',
 
     [string]$InstallRoot = (Join-Path $env:ProgramFiles 'AgentSwarm'),
 
@@ -68,6 +62,7 @@ $natsService = 'AgentSwarm-NATS'
 $masterService = 'AgentSwarm-Master'
 $natsProgram = Join-Path $InstallRoot 'NATS'
 $masterProgram = Join-Path $InstallRoot 'Master'
+# Of installers from before the command had one of its own, and brought the master to newer versions.
 $cliProgram = Join-Path $InstallRoot 'Cli'
 $updaterService = 'AgentSwarm-Updater'
 $updaterProgram = Join-Path $InstallRoot 'Updater'
@@ -86,14 +81,14 @@ if ((Get-Service -Name $updaterService -ErrorAction SilentlyContinue).Status -eq
     throw 'The master is being updated; wait for that to end.'
 }
 
-# What an update puts beside the programs until it is through.
-$leftovers = @($masterProgram, $cliProgram | ForEach-Object { "$_.new"; "$_.old"; "$_.failed" })
+# What the updater put beside the programs until it was through.
+$leftovers = @("$masterProgram.new"; $cliProgram, "$cliProgram.new", "$cliProgram.old"; $updaterProgram, $updaterData)
 
 if ($Uninstall) {
     Remove-NodeService $updaterService
     Remove-NodeService $masterService
     Remove-NodeService $natsService
-    Remove-Folders (@($masterProgram, $natsProgram, $cliProgram, $updaterProgram, $updaterData) + $leftovers)
+    Remove-Folders (@($masterProgram, $natsProgram) + $leftovers)
     Remove-MachinePath $cliProgram
     Remove-EventSource $eventSource
 
@@ -115,14 +110,6 @@ if ($Uninstall) {
 
 if (-not (Test-Path (Join-Path $Source 'AgentSwarm.Master.exe'))) {
     throw "No master build in '$Source'. Run deploy/publish.ps1 first, or point -Source at a build."
-}
-
-if (-not (Test-Path (Join-Path $CliSource 'agentswarm.exe'))) {
-    throw "No agentswarm command in '$CliSource'. Run deploy/publish.ps1 first, or point -CliSource at a build."
-}
-
-if (-not (Test-Path (Join-Path $UpdaterSource 'AgentSwarm.Updater.exe'))) {
-    throw "No updater in '$UpdaterSource'. Run deploy/publish.ps1 first, or point -UpdaterSource at a build."
 }
 
 $userSid = Get-AccountSid $User
@@ -179,7 +166,7 @@ if (-not (Test-Path $settings)) {
         Master = @{
             DatabasePath = (Join-Path $masterData 'data' 'master.db')
             NatsUrl = 'nats://127.0.0.1:4222'
-            Releases = @{ Source = '' }
+            Releases = @{ Source = $Releases }
         }
     } | ConvertTo-Json -Depth 5 | Set-Content -Path $settings -Encoding utf8NoBOM
     Write-Host "Wrote the settings: $settings"
@@ -195,9 +182,8 @@ $natsSettings = @{
     Master__NatsAccess__ComponentsKeyPath = (Join-Path $access 'nats-components.key')
 }
 Set-NodeSettingsVariable $masterService $settings (@{
-    Master__Releases__StatusPath = (Join-Path $updaterData 'status.json')
     Master__ApiKeyPath = (Join-Path $access 'api-key')
-} + $natsSettings)
+} + $natsSettings) @('Master__Releases__StatusPath')
 
 # NATS starts before the master, so it has to know the master's key by then.
 Invoke-WithEnvironment ($natsSettings + @{ AGENTSWARM_CONFIG = $settings }) {
@@ -210,12 +196,6 @@ if ($LASTEXITCODE -ne 0) {
     throw "NATS would not start with $natsConfig, so it and the master stay off: $problems"
 }
 
-# The updater; its folder is closed to others, as it writes there with the system's rights.
-Copy-Program $UpdaterSource $updaterProgram
-New-Item -ItemType Directory -Force -Path $updaterData | Out-Null
-Protect-Secret $updaterData $masterService
-Set-OnDemandService $updaterService 'AgentSwarm Updater' "`"$(Join-Path $updaterProgram 'AgentSwarm.Updater.exe')`" --InstallRoot `"$InstallRoot`" --DataRoot `"$DataRoot`" --Url $Url" 'Installs a newer release of the AgentSwarm master; runs only while it does.' $masterService
-
 # Tasks, reports and messages are nobody else's business either, an agent's of a worker on this machine least of all. The services keep
 # the rights they were given on their folders.
 Grant-ServiceRead $masterData $masterService
@@ -226,12 +206,17 @@ foreach ($root in @($DataRoot, (Split-Path $access)) | Select-Object -Unique) {
 Start-Service $natsService
 Start-Service $masterService
 
-Wait-Until { (Invoke-WebRequest -Uri "$Url/health" -UseBasicParsing -TimeoutSec 5).Content -eq 'Healthy' } 60 `
-    "The master did not answer $Url/health within a minute; see the Application event log."
+Wait-Until { (Invoke-WebRequest -Uri "$Url/health" -UseBasicParsing -TimeoutSec 5).Content -eq 'Healthy' } 120 `
+    "The master did not answer $Url/health within two minutes; see the Application event log."
 
-Copy-Program $CliSource $cliProgram
-Remove-Folders $leftovers
-Add-MachinePath $cliProgram
+Remove-NodeService $updaterService
+if (Test-Path $cliProgram) {
+    Write-Host "Removing the agentswarm command from ${cliProgram}: everybody installs it for themselves now, with deploy/install-cli.ps1."
+}
+
+Remove-MachinePath $cliProgram
+try { Remove-Folders $leftovers }
+catch { Write-Warning "What is left of the last installation could not be removed; the next one tries again: $($_.Exception.Message)" }
 
 foreach ($dependent in $dependents) {
     Start-Service $dependent

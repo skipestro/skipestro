@@ -43,7 +43,7 @@ public sealed class ApiKeyTests : IAsyncLifetime
 
             foreach (var (method, path) in ((HttpMethod, string)[])
                 [(HttpMethod.Get, "/tasks"), (HttpMethod.Post, "/tasks/x/accept"), (HttpMethod.Delete, "/repositories/app"), (HttpMethod.Put, "/tunnels/x"),
-                 (HttpMethod.Post, "/mcp"), (HttpMethod.Post, "/update"), (HttpMethod.Get, "/health/more"), (HttpMethod.Get, "/nothing")])
+                 (HttpMethod.Post, "/mcp"), (HttpMethod.Get, "/update"), (HttpMethod.Get, "/health/more"), (HttpMethod.Get, "/nothing")])
             {
                 foreach (var wrong in (string?[])[null, "Bearer", "Bearer x", $"Basic {key}", key, $"Bearer {key[..^1]}"])
                 {

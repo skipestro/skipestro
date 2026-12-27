@@ -36,6 +36,9 @@ internal sealed partial class ReleaseSource
     /// <summary>Whether it has more than the one release.</summary>
     public bool HasVersions => _package.Success;
 
+    /// <summary>Where a master is to look for newer versions; null for a folder, which its service may not be able to read.</summary>
+    public string? ForMaster => HasVersions ? $"{Location}/{Latest}" : Uri.TryCreate(Location, UriKind.Absolute, out var uri) && !uri.IsFile ? Location : null;
+
     /// <summary>The release of a version, or the latest one.</summary>
     public ReleaseFeed Feed(string? version) => new(HasVersions ? $"{Location}/{version ?? Latest}" : Location, _http);
 

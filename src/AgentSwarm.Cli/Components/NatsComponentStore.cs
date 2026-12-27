@@ -91,7 +91,7 @@ internal sealed class NatsComponentStore(Uri address, string keyPath) : ICompone
         }
         catch (UnauthorizedAccessException)
         {
-            throw new CliException($"You may not read the key for NATS, {keyPath}: have an administrator run deploy/install-master.ps1 -User {Environment.UserName}.");
+            throw new CliException($"You may not read the key for NATS, {keyPath}: have an administrator run agentswarm master install --user {Environment.UserName}.");
         }
     }
 

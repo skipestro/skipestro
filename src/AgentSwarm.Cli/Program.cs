@@ -2,6 +2,7 @@ using System.CommandLine;
 using AgentSwarm.Cli;
 using AgentSwarm.Cli.Catalog;
 using AgentSwarm.Cli.Components;
+using AgentSwarm.Cli.Masters;
 using AgentSwarm.Cli.Upgrades;
 using AgentSwarm.Contracts;
 using AgentSwarm.Messaging;
@@ -136,7 +137,7 @@ versions.SetAction((parsed, ct) => RunUpgradeAsync(parsed, async upgrades =>
     return 0;
 }));
 var version = new Argument<string?>("version") { Description = "The version to go to; by default the latest.", Arity = ArgumentArity.ZeroOrOne };
-var upgrade = new Command("upgrade", "Bring this command, and the dashboard if you have it, to another version. Safe to run again.") { version, source, appHome };
+var upgrade = new Command("upgrade", "Bring this command, and the master and the dashboard if they are installed, to another version. Safe to run again.") { version, source, appHome };
 upgrade.SetAction((parsed, ct) => RunUpgradeAsync(parsed, upgrades => upgrades.UpgradeAsync(
     parsed.GetValue(version),
     parsed.GetValue(source),
@@ -152,11 +153,34 @@ installSelf.SetAction((parsed, _) => RunUpgradeAsync(parsed, upgrades =>
     return Task.FromResult(0);
 }));
 
-var root = new RootCommand("Sets up AgentSwarm: the master's catalog, its workers and its dashboard. Run it as the user whose Herdr shows them.")
+var user = new Option<string?>("--user") { Description = "Who may use the master, besides those let in before; by default you." };
+var installMaster = new Command("install", "Install the master and NATS on this machine as services, or repair them, at the version of this command.") { source, user };
+installMaster.SetAction((parsed, ct) => RunUpgradeAsync(parsed, async upgrades =>
+{
+    await upgrades.InstallMasterAsync(parsed.GetValue(source), parsed.GetValue(user), ct);
+    return 0;
+}));
+var removeData = new Option<bool>("--remove-data") { Description = "Remove the database and the settings too." };
+var uninstallMaster = new Command("uninstall", "Remove the master and NATS from this machine.") { removeData, yesOption };
+uninstallMaster.SetAction((parsed, ct) => GuardAsync(() => Master().UninstallAsync(parsed.GetValue(removeData), parsed.GetValue(yesOption), ct)));
+
+// The administrator's side of these two, which they start themselves.
+var pipe = new Option<string>(Elevation.PipeOption) { Required = true };
+var versionToInstall = new Option<string>("--version-to-install") { Required = true };
+var installElevated = new Command(MasterCommands.InstallCommand) { versionToInstall, source, user, pipe };
+installElevated.Hidden = true;
+installElevated.SetAction((parsed, _) => RunElevatedAsync(parsed, (installation, http) => installation.InstallAsync(
+    parsed.GetValue(versionToInstall)!, new ReleaseSource(parsed.GetValue(source)!, http), parsed.GetValue(user)!)));
+var uninstallElevated = new Command(MasterCommands.UninstallCommand) { removeData, pipe };
+uninstallElevated.Hidden = true;
+uninstallElevated.SetAction((parsed, _) => RunElevatedAsync(parsed, (installation, _) => installation.UninstallAsync(parsed.GetValue(removeData))));
+
+var root = new RootCommand("Sets up AgentSwarm: the master, its catalog, its workers and its dashboard. Run it as the user whose Herdr shows them.")
 {
     new Command("worker", "Workers and their machines.") { add, list, edit, plan, apply, export, start, stop, remove },
     new Command("components", "What workers can be equipped with, such as agents and Docker.") { publish, published, prepare, trust },
     new Command("dashboard", "AgentSwarm in your Herdr app.") { install },
+    new Command("master", "The master on this machine.") { installMaster, uninstallMaster, installElevated, uninstallElevated },
     versions,
     upgrade,
     installSelf,
@@ -205,6 +229,7 @@ async Task<int> RunUpgradeAsync(ParseResult parsed, Func<UpgradeCommands, Task<i
         ReleaseTrust.BuiltIn,
         http,
         master.GetVersionAsync,
+        Master(),
         new DashboardInstaller(terminal, programs, DashboardInstaller.DefaultCommand(), home))));
     return failed != 0 ? failed : exitCode;
 }
@@ -241,6 +266,23 @@ async Task<int> RunComponentsAsync(ParseResult parsed, Func<ComponentCommands, T
         new WorkerMachine(new SystemPrograms(), terminal),
         TimeProvider.System)));
 }
+
+static MasterCommands Master() => new(
+    new SystemTerminal(), new Elevation(Environment.ProcessPath!), MasterPlace.Default, NodeVersion.Current, $"{Environment.UserDomainName}\\{Environment.UserName}");
+
+Task<int> RunElevatedAsync(ParseResult parsed, Func<MasterInstallation, HttpClient, Task> run) =>
+    Elevation.AnswerAsync(parsed.GetValue(pipe)!, async report =>
+    {
+        if (!OperatingSystem.IsWindows() || !Environment.IsPrivilegedProcess)
+        {
+            throw new CliException("This takes an administrator's rights on Windows.");
+        }
+
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
+        await run(
+            new MasterInstallation(MasterPlace.Default, ReleaseTrust.BuiltIn, new WindowsMasterService(), new InstallScript(new SystemPrograms()), report),
+            http);
+    });
 
 static string UserFolder() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agentswarm");
 

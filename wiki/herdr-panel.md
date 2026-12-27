@@ -52,14 +52,11 @@ a task's changes are copies of it too.
   while an agent that waits holds its worker. An agent
   asking in its terminal leaves its task `Running`; the master tells it by the last message in the task's log, whose
   wording the worker and the master share as `TerminalWait`.
-- The master's version and the button to update it are here, since the master cannot tell of itself while it is replaced.
-  The overview takes an update for under way as long as the master is away after one was asked for, up to five minutes.
-- The mod is not part of the master's update, as it lies in the app's folder of a person whom the updater does not know.
-  `agentswarm dashboard install` writes a hash of its files to `revision.txt`, the master's build makes the same (`HerdrMod`), and the
-  overview offers to run the command when they differ. It does not do so by itself, as Herdr then starts all copies of the mod anew and text not
-  sent yet is lost: the person knows when that does no harm. The command brings the mod along and is itself updated with the master, so the mod needs nobody's rights
-  but the person's: neither the master nor the updater may write to that folder, which any program of the person can turn into a link
-  to elsewhere.
+- The master's version and a newer one there is are here, but no button to upgrade: that takes an administrator, and its progress and errors belong
+  in a terminal.
+- The mod lies in the app's folder of a person. `agentswarm dashboard install` writes a hash of its files to `revision.txt`, the master's build
+  makes the same (`HerdrMod`), and the overview tells when they differ: `agentswarm upgrade` brings both to one version, but only for the person who runs it.
+  Neither the master nor an administrator's process may write to that folder, which any program of the person can turn into a link to elsewhere.
 - A card finds its terminal by the label `herdr.tab`, the name of the working copy's folder, which is the task's id. A
   terminal lives only as long as a turn, so at other times the card opens the pull request or the issue, and
   without either nothing: a task's log is for an agent to read ([mcp.md](mcp.md)).

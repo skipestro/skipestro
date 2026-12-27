@@ -142,29 +142,22 @@ export function iconOf(agent) {
 /** A version without its commit. */
 export const versionOf = (version) => `v${version.split("+")[0]}`;
 
-/** What the panel says beside the overview's name; the overview has the version, the button and what went wrong. */
-export const updateNote = (update) => (update?.updating ? "Updating…" : update?.available ? "Update available" : null);
-
-/** How long the master may be away while it is replaced before that is an error, in milliseconds. */
-const AWAY = 5 * 60000;
+/** What the panel says beside the overview's name; the overview says more. */
+export const updateNote = (update) => (update?.available ? "Update available" : null);
 
 /**
- * What the overview says of the master's version. `update` is the master's last word on it, `asked` when an update was
- * asked for here or last seen under way, and `error` why the master does not answer now, if it does not.
+ * What the overview says of the master's version. `update` is the master's last word on it and `revision` that of this mod. The
+ * command that brings all to one version is run in a terminal, where it can ask for an administrator's rights.
  */
-export function versionLine(update, asked, error, revision, now) {
+export function versionLine(update, revision) {
   if (!update) return null;
-  const away = Boolean(error) && asked != null && now - asked < AWAY;
-  const going = update.updating || away;
+  // Older installers wrote none, so without a revision the mod is behind as well.
+  const modBehind = Boolean(update.modRevision) && update.modRevision !== revision;
   return {
     version: versionOf(update.current),
-    going: !going ? null : `Updating to ${update.available ? versionOf(update.available) : "the next version"}${update.step && !away ? `: ${update.step.toLowerCase()}` : ""}…`,
-    offer: !going && !error && update.available ? update.available : null,
-    failed: !going && !error && update.error ? `The update to ${versionOf(update.available)} failed. ${update.error}` : null,
+    note: update.available ? `${versionOf(update.available)} is available: run agentswarm upgrade`
+      : modBehind ? "This panel is of another version than the master: run agentswarm upgrade" : null,
     problem: update.problem ?? null,
-    // Older installers wrote none, so without a revision the mod is behind as well.
-    modBehind: Boolean(update.modRevision) && update.modRevision !== revision,
-    away,
   };
 }
 

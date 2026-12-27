@@ -5,8 +5,8 @@
 
 .DESCRIPTION
     Runs all tests, builds and signs with publish.ps1, and uploads the files of the release as the generic package
-    'agentswarm': once under its version, which is never changed again, and once as 'latest', where an installed master
-    looks for its next version (Master:Releases:Source).
+    'agentswarm': once under its version, which is never changed again, and once as 'latest', where
+    agentswarm upgrade finds it and an installed master looks for newer versions to tell of (Master:Releases:Source).
 
     Only what is on Forgejo's master is released. Run again after a failure, it goes on: an upload that was cut off is
     made anew, a version that is complete is left alone and only 'latest' is brought to it.

@@ -193,12 +193,9 @@ public sealed class ReleaseOptions
 {
     /// <summary>
     /// A folder or an address (https, or http on localhost) with the files deploy/publish.ps1 writes to <c>release</c>;
-    /// without one the master is updated by its installer only.
+    /// without one the master tells of no newer version.
     /// </summary>
     public string? Source { get; set; }
-
-    /// <summary>The file the updater tells its progress in; the installer sets it.</summary>
-    public string? StatusPath { get; set; }
 
     /// <summary>How often it is looked for.</summary>
     public TimeSpan CheckInterval { get; set; } = TimeSpan.FromMinutes(1);

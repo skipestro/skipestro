@@ -230,7 +230,7 @@ internal sealed class MasterClient(Uri address, MasterKey key) : IMaster, ICatal
         // What a tunnel or a worker is missing from is told apart by the callers; here the address itself is unknown.
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            throw new CliException($"The master at {address} is too old for this command: upgrade it with deploy/install-master.ps1.");
+            throw new CliException($"The master at {address} is too old for this command: run agentswarm upgrade.");
         }
 
         if (!response.IsSuccessStatusCode)

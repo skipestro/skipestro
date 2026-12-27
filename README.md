@@ -59,7 +59,7 @@ dotnet run --project src/AgentSwarm.Cli -- --key-file src/AgentSwarm.Master/data
 Whoever calls the master has to send its [key](#the-key-of-the-api). This master made its own beside its database; that of an installed one is found
 without `--key-file`.
 
-The master's installer puts that program on the PATH as `agentswarm`, as which it goes here from now on. `agentswarm repository`, `agentswarm workspace` and
+[Installed](#installing-the-command), that program is on the PATH as `agentswarm`, as which it goes here from now on. `agentswarm repository`, `agentswarm workspace` and
 `agentswarm forge` each `add`, `list`, `edit` and `remove`; at a terminal they ask for what is not given, and `--help` tells the options.
 The catalog is in the master's database and changes while it runs. What unfinished tasks need cannot be removed. The commands use the API: `GET /catalog`, and
 `PUT` and `DELETE` on `/repositories/<name>`, `/workspaces/<name>` and `/forges/<name>`, an entry always as a whole. A catalog in the settings (`Master:Repositories`, `Master:Workspaces`, `Master:Forges`), where it used to be, is taken over at the first start
@@ -169,8 +169,8 @@ its running tasks go to other workers, which continue from the pushed branches i
 ### The key of the API
 
 The API and the MCP server answer only who sends the master's key as a bearer token; only `GET /health` and `GET /version` need none. The key is in
-`C:\ProgramData\AgentSwarm\Access\api-key`, which administrators and whoever ran the master's installer can read. The user of a worker on the same machine
-cannot, so an agent does not get at the API. `install-master.ps1 -User <name>` lets another person in as well.
+`C:\ProgramData\AgentSwarm\Access\api-key`, which administrators and whoever installed the master can read. The user of a worker on the same machine
+cannot, so an agent does not get at the API. `agentswarm master install --user <name>` lets another person in as well.
 
 The `agentswarm` command and the panel in Herdr read the file themselves. Claude Code gets the header from the command, so that the key is in no settings file:
 
@@ -195,9 +195,9 @@ as the key of the API. The server of `compose.yaml` asks for no keys.
 
 An installation whose NATS lets everybody in yet, or whose workers have no keys, is brought there in this order, so that no worker is locked out:
 
-1. Update the master, by its button or the installer's build, and wait until the workers are at its version, with which they make their keys.
+1. Run `agentswarm upgrade`, and wait until the workers are at its version, with which they make their keys.
 2. Run `agentswarm worker add user@host` for every worker, which may go on running. It says that NATS lets the worker in with its own key.
-3. Run `deploy/install-master.ps1`, as an administrator. From then on NATS asks for keys.
+3. Run `agentswarm master install`. From then on NATS asks for keys.
 
 A worker that was off meanwhile comes too late to update itself: `agentswarm worker stop <id>`, then `agentswarm worker add user@host`, which installs the
 new version and hands over its key. If a worker's key may be known to others, close the worker, remove `data\nats.key` in its folder, start it, which makes
@@ -408,8 +408,8 @@ Code session, whose tab is named after its first message. With the app running, 
 agentswarm dashboard install
 ```
 
-The command comes with the master's installer; from a clone it is `dotnet run --project src/AgentSwarm.Cli -- dashboard install`. When the
-panel is not the one that came with the master, the dashboard shows "Update panel", which runs the same command.
+From a clone it is `dotnet run --project src/AgentSwarm.Cli -- dashboard install`. From then on `agentswarm upgrade` brings the panel to newer versions. Its open copies
+start anew then, and text not sent yet is lost.
 
 List the projects in `~/.config/herdr-app/projects.json`, as in [herdr/projects.example.json](herdr/projects.example.json):
 `folder` is where sessions start; `workspace`, `repository` and `members` are names from the master's catalog, by which its tasks are found. The panel shows changes to
@@ -499,7 +499,8 @@ pwsh deploy/install-cli.ps1   # puts the command on your PATH
 ```
 
 Without a clone of the repository, unpack `cli.zip` of a [release](#signed-releases) and run the `install-cli.ps1` in it. `-Releases` names where newer versions
-are looked for; by default that is this project's package in Forgejo. From then on the command brings itself, and the dashboard in Herdr if you have it, to newer versions:
+are looked for; by default that is this project's package in Forgejo. From then on the command brings itself to newer versions, and with it the master and the
+dashboard in Herdr where they are installed:
 
 ```powershell
 agentswarm versions           # what is installed, and what there is
@@ -508,15 +509,19 @@ agentswarm upgrade 0.112.0    # or to another that is no older than the installe
 agentswarm upgrade --source artifacts/publish/release   # to a build of your own, which has to be signed
 ```
 
+If it is cut short, run it again and it goes on. Other people of the machine run it for their own command and dashboard. The master is upgraded only once, and only that
+takes an administrator, whom Windows asks for.
+
 ## Installing the master on Windows
 
-The master node installs as two Windows services, NATS and the master, from a build of this repository. In
-PowerShell 7 as administrator:
+The master node installs as two Windows services, NATS and the master, from a [signed release](#signed-releases) of the version of the
+[command](#installing-the-command). It needs PowerShell 7 and winget ([Preparing a machine](#preparing-a-machine)); Windows asks for an administrator:
 
 ```powershell
-pwsh deploy/publish.ps1          # self-contained build into artifacts/publish
-pwsh deploy/install-master.ps1   # installs the NATS server through winget, registers and starts both services
+agentswarm master install   # fetches the release, installs the NATS server through winget, registers and starts both services
 ```
+
+A build that is not signed is installed by the script behind it, `pwsh deploy/install-master.ps1`, as administrator after `deploy/publish.ps1`. It puts no last version back.
 
 Every build carries a version of its own, which `publish.ps1` works out with GitVersion (a local .NET tool,
 `.config/dotnet-tools.json`) from the history alone, with no tags (`GitVersion.yml`): every commit on `master` raises
@@ -530,15 +535,17 @@ master's settings are in `C:\ProgramData\AgentSwarm\Master\appsettings.json`, wr
 readable only by the service and administrators; a change there takes `Restart-Service AgentSwarm-Master`. The catalog is in its database and
 needs no restart. The installer waits for `http://localhost:5080/health`.
 
-Running the installer again upgrades the programs and keeps the data and the settings. `-Uninstall` removes the
-services and the programs, `-Uninstall -RemoveData` the data and the settings too; the NATS winget package stays.
+`agentswarm upgrade` upgrades the programs and keeps the data and the settings; `agentswarm master install` repairs an installation. The master is off
+for a moment, and the workers go on meanwhile. A version that does not come up gives way to the last one, with the database from before, of which the last two copies are kept
+in `C:\ProgramData\AgentSwarm\Master\backup`. `agentswarm master uninstall` removes the services and the programs, with `--remove-data` the data and the settings too;
+the NATS winget package stays.
 Both services listen on localhost only; a worker on another machine reaches them through an SSH tunnel
 ([Installing a worker on Windows](#installing-a-worker-on-windows)). NATS logs to
 `C:\ProgramData\AgentSwarm\NATS\nats.log`, the master to the Application event log (warnings and errors).
 
 ### Signed releases
 
-An installed master can put a newer version in its own place, and brings its workers to it, as long as the build was signed.
+`agentswarm upgrade` and the workers of a master take only builds that were signed.
 Once, on the machine that builds, make the key and commit its public half:
 
 ```powershell
@@ -546,9 +553,9 @@ pwsh deploy/new-release-key.ps1
 ```
 
 The private half stays in `~\.agentswarm\release-key.pem`; keep a copy, since nodes accept nothing signed with another key.
-From then on `publish.ps1` signs what it builds and puts the whole of it into `artifacts/publish/release`. Tell the master
-where to look for releases, in its settings: an `https` address that serves the files (`http` on localhost will do), or the
-folder itself, which the service has to be able to read. A folder offers the master whatever was built last, of any branch.
+From then on `publish.ps1` signs what it builds and puts the whole of it into `artifacts/publish/release`. An installed master tells of
+newer versions if its settings name an `https` address that serves the files (`http` on localhost will do), as those of a master
+first installed from one do:
 
 ```json
 "Master": { "Releases": { "Source": "http://localhost:3300/api/packages/Its-my-diy/generic/agentswarm/latest" } }
@@ -568,17 +575,8 @@ Every release takes some 200 MB, in Forgejo's backups too. A cleanup rule in the
 removes old ones: type *Generic*, apply the pattern to the full package name, keep the most recent 3 and those matching
 `agentswarm/latest`, remove those matching `agentswarm/.+`.
 
-The master looks there every minute. The dashboard in Herdr shows its version and offers a newer one with a button; without
-Herdr, `GET /update` tells what was found, and `POST /update` installs it:
-
-```powershell
-Invoke-RestMethod -Method Post http://localhost:5080/update -Headers (agentswarm mcp-headers | ConvertFrom-Json -AsHashtable)
-```
-
-The service `AgentSwarm-Updater` then replaces the master and the `agentswarm` command, which takes the master off for a
-moment; the workers go on meanwhile. A version that does not come up gives way to the last one. NATS and the services
-themselves are changed only by the installer, which also has to be run once for the updater to be there. A version that brings the [key](#the-key-of-the-api) to
-a master installed before it had one lets nobody in until the installer was run. [Keys for NATS](#keys-for-nats) are asked for only after that as well.
+The master looks there every minute. The dashboard in Herdr shows its version and tells of a newer one; without
+Herdr, `GET /update` does. Installing it is for `agentswarm upgrade`.
 
 ## Installing a worker on Windows
 
@@ -586,7 +584,7 @@ A worker that runs its sessions in herdr terminals belongs to the user whose her
 administrator rights, on this machine or over SSH on another one. On the worker's
 machine that user needs Git for Windows, PowerShell 7 and herdr-core; [Preparing a machine](#preparing-a-machine) installs the first two and has a script for the SSH server.
 The agents it runs, without which it gets no tasks, are published [components](#components) and so is Docker. For a Windows machine reachable
-by SSH with a key, `agentswarm worker add` does all of it; the master's installer puts the command on the PATH:
+by SSH with a key, `agentswarm worker add` does all of it:
 
 ```powershell
 agentswarm worker add agent@laptop --repository test-repo --component claude   # as the user whose Herdr shows the worker, no administrator

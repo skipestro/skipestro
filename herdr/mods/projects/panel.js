@@ -45,8 +45,7 @@ export class Projects {
 
   askVersion(cx) {
     cx.spawn(async (cx) => {
-      // The master is away while it is replaced, so an update under way stays on show.
-      try { this.update = await update(); } catch { if (!this.update?.updating) this.update = null; }
+      try { this.update = await update(); } catch { this.update = null; }
       cx.notify();
     });
   }

@@ -122,7 +122,6 @@ public static class MasterApp
         builder.Services.TryAddSingleton<WorkerRelease>();
         builder.Services.AddSingleton<WorkerUpdates>();
         builder.Services.AddHostedService<WorkerUpdateService>();
-        builder.Services.TryAddSingleton<IUpdaterService, WindowsUpdaterService>();
         builder.Services.AddSingleton(services => ActivatorUtilities.CreateInstance<MasterUpdates>(services, new HttpClient()));
         builder.Services.AddHostedService(services => services.GetRequiredService<MasterUpdates>());
 
@@ -139,15 +138,13 @@ public static class MasterApp
 
         var app = builder.Build();
 
-        // The updater asks these two without a key.
+        // The installer and the command ask these two without a key.
         app.Use(app.Services.GetRequiredService<ApiKey>().CheckAsync);
         app.MapHealthChecks("/health").AllowAnonymous();
         app.MapGet("/version", () => new { Version = NodeVersion.Current }).AllowAnonymous();
 
         // A newer version of the master, and having it installed. With a version named, only that one is.
         app.MapGet("/update", (MasterUpdates updates) => updates.View());
-        app.MapPost("/update", async (string? version, MasterUpdates updates, CancellationToken ct) =>
-            await updates.StartAsync(version, ct) is { } problem ? Results.Conflict(new { error = problem }) : Results.Accepted());
         MapTaskApi(app);
         MapWorkerApi(app);
         CatalogApi.Map(app);

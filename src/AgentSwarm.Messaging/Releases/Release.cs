@@ -15,10 +15,9 @@ public sealed record ReleaseManifest(string Version, IReadOnlyList<ReleaseFile> 
     /// <summary>The worker's build, in the release that comes with a master.</summary>
     public const string Worker = "worker.zip";
 
-    /// <summary>The master's build with that release in it, the command's and the updater's, in a release of the whole.</summary>
+    /// <summary>The master's build with that release in it, and the command's, in a release of the whole.</summary>
     public const string Master = "master.zip";
     public const string Cli = "cli.zip";
-    public const string Updater = "AgentSwarm.Updater.exe";
 
     public ReleaseFile? Find(string name) => Files.FirstOrDefault(f => f.Name == name);
 }
