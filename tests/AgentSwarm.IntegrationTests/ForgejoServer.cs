@@ -84,6 +84,12 @@ public sealed class ForgejoServer : IAsyncLifetime
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, "deploy_key");
         await File.WriteAllTextAsync(path, privateKey);
+        if (!OperatingSystem.IsWindows())
+        {
+            // ssh takes no key that others may read.
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
         await PostAsync(_admin, $"repos/{project}/keys", new { title = "worker", key = publicKey, read_only = false });
         return path;
     }

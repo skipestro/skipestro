@@ -6,6 +6,7 @@ namespace AgentSwarm.Worker.Tests;
 /// <summary>Runs the real control.ps1, as sshd does for the master's key, with a batch file for hc.</summary>
 public sealed class ControlScriptTests : IDisposable
 {
+    private const string NoBatchFiles = "The batch file standing in for hc runs on Windows only.";
     private const string Live = """{"terminals":[{"address":"t4","name":"agentswarm-worker","state":"live"}]}""";
 
     private readonly string _root = Directory.CreateTempSubdirectory("agentswarm control ").FullName;
@@ -45,6 +46,7 @@ public sealed class ControlScriptTests : IDisposable
     [Fact]
     public async Task Worker_is_started_once_and_stopped()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), NoBatchFiles);
         Assert.Equal((0, "Started"), await RunAsync("start", "state"));
         var run = Assert.Single(Calls(), c => c.StartsWith("run ", StringComparison.Ordinal));
         Assert.StartsWith("run --bg --no-parent --json --name agentswarm-worker --label agentswarm.version=1.0.0 -- pwsh -NoProfile -File ", run, StringComparison.Ordinal);
@@ -61,6 +63,7 @@ public sealed class ControlScriptTests : IDisposable
     [Fact]
     public async Task Version_is_changed_once_with_a_copy_of_the_database_kept()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), NoBatchFiles);
         await RunAsync("start 1.0.0", "state");
         Version("2.0.0");
         Write("versions/2.0.0/start.ps1", "# newer script");
@@ -84,6 +87,7 @@ public sealed class ControlScriptTests : IDisposable
     [Fact]
     public async Task Version_that_is_not_there_is_not_changed_to()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), NoBatchFiles);
         await RunAsync("start", "state");
 
         Assert.Equal((1, "Version 2.0.0 is not installed."), await RunAsync("switch 2.0.0", "error"));
@@ -114,6 +118,7 @@ public sealed class ControlScriptTests : IDisposable
     [Fact]
     public async Task What_goes_wrong_is_told()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), NoBatchFiles);
         Write("hc.cmd", "@echo no core here 1>&2\r\n@exit 1\r\n");
 
         var (exitCode, error) = await RunAsync("start", "error");

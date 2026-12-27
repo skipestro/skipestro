@@ -6,6 +6,8 @@ namespace AgentSwarm.Worker.Tests;
 /// <summary>Runs the real start.ps1 with batch files for workers.</summary>
 public sealed class StartScriptTests : IDisposable
 {
+    private const string NoBatchFiles = "The batch files standing in for workers run on Windows only.";
+
     private readonly string _root = Directory.CreateTempSubdirectory("agentswarm start ").FullName;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -22,6 +24,7 @@ public sealed class StartScriptTests : IDisposable
     [Fact]
     public async Task Only_version_is_run_with_the_settings_and_its_exit_code_passed_on()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), NoBatchFiles);
         var (exitCode, output) = await StartAsync();
 
         Assert.Equal(5, exitCode);
@@ -31,6 +34,7 @@ public sealed class StartScriptTests : IDisposable
     [Fact]
     public async Task One_of_several_has_to_be_named()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), NoBatchFiles);
         Version("2.0.0", 6);
 
         var (exitCode, output) = await StartAsync();
@@ -43,6 +47,7 @@ public sealed class StartScriptTests : IDisposable
     [Fact]
     public async Task Component_runs_from_before_the_worker_starts_until_it_has_ended()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), NoBatchFiles);
         Component("holder", "'holder is up'; [Console]::In.ReadToEnd() | Out-Null; Set-Content ended.txt x");
         Component("broken", "throw 'no engine'");
         File.WriteAllText(

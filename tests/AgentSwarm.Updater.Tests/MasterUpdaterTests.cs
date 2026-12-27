@@ -124,6 +124,7 @@ public sealed class MasterUpdaterTests : IDisposable
     [Fact]
     public async Task Master_whose_folder_is_held_open_goes_on_as_it_was()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only on Windows does an open file keep its folder from being removed or renamed.");
         using var release = Release("2.0.0");
         await using (File.Open(At("programs/Master/gone.txt"), FileMode.Open, FileAccess.Read, FileShare.None))
         {

@@ -13,6 +13,8 @@ namespace AgentSwarm.Worker.Tests;
 /// <summary>Prepares releases, the real worker among them, which then tries itself with the fake herdr-core.</summary>
 public sealed class PreparationTests : IAsyncLifetime
 {
+    private const string NoWorkerExe = "A release holds the worker for Windows only.";
+
     private readonly NatsServer _nats = new();
     private readonly string _root = Directory.CreateTempSubdirectory("agentswarm prepare ").FullName;
     private NatsConnection _connection = null!;
@@ -44,6 +46,7 @@ public sealed class PreparationTests : IAsyncLifetime
     [Fact]
     public async Task Version_that_passes_its_check_is_ready_and_the_database_untouched()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), NoWorkerExe);
         using var release = new TestRelease("2.0.0", AppContext.BaseDirectory);
         await using var asked = await AnswerAsync(new RegisterReply(true));
 
@@ -64,6 +67,7 @@ public sealed class PreparationTests : IAsyncLifetime
     [Fact]
     public async Task Version_the_master_would_refuse_is_not_kept()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), NoWorkerExe);
         using var release = new TestRelease("2.0.0", AppContext.BaseDirectory);
         await using var asked = await AnswerAsync(new RegisterReply(false, "Too new."));
 

@@ -293,7 +293,8 @@ public sealed class TaskExecutorTests : IDisposable
     [Fact]
     public async Task Provisioning_hook_that_runs_too_long_is_stopped_and_fails_the_task()
     {
-        _hookTimeout = TimeSpan.FromSeconds(2);
+        // Long enough for PowerShell to start and write on a busy machine.
+        _hookTimeout = TimeSpan.FromSeconds(10);
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
         var runtime = new ScriptedRuntime(Run.Committing());
         CommitHook(_remote.DefaultBranch, "Write-Output 'downloading'", "Start-Sleep -Seconds 60");
@@ -303,7 +304,7 @@ public sealed class TaskExecutorTests : IDisposable
 
         var result = (await OutboxAsync(db))[^1].PayloadAs<TaskResult>();
         Assert.Equal(TaskOutcome.Failed, result.Outcome);
-        Assert.Equal("Hook provision-worker of repository 'app' did not finish within 2 seconds.\ndownloading", result.Error);
+        Assert.Equal("Hook provision-worker of repository 'app' did not finish within 10 seconds.\ndownloading", result.Error);
         Assert.Empty(runtime.Requests);
     }
 
@@ -326,6 +327,7 @@ public sealed class TaskExecutorTests : IDisposable
     [Fact]
     public async Task Working_copy_that_cannot_be_removed_yet_is_released_on_a_later_attempt()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only on Windows does an open file keep its folder from being removed.");
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
         var clock = new ManualClock();
         var executor = Executor(db, new ScriptedRuntime(Run.Committing()), clock);

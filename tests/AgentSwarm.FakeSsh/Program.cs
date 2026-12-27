@@ -14,7 +14,7 @@ var key = args[Array.IndexOf(args, "-i") + 1];
 if (!args.Contains("-N"))
 {
     var folder = Path.GetDirectoryName(key)!;
-    File.AppendAllText(Path.Combine(folder, "commands.log"), $"{args[^2]} {args[^1]}\n");
+    Append(Path.Combine(folder, "commands.log"), $"{args[^2]} {args[^1]}\n");
     if (args[^2] != "up")
     {
         Console.Error.WriteLine($"ssh: connect to host {args[^2]} port 22: Connection timed out");
@@ -41,7 +41,7 @@ if (!args.Contains("-N"))
     return 0;
 }
 
-File.AppendAllText(Path.Combine(Path.GetDirectoryName(key)!, "ssh.log"), $"{Environment.ProcessId} {string.Join(' ', args)}\n");
+Append(Path.Combine(Path.GetDirectoryName(key)!, "ssh.log"), $"{Environment.ProcessId} {string.Join(' ', args)}\n");
 Console.Error.WriteLine("OpenSSH_for_Windows_8.1p1, LibreSSL 3.0.2");
 
 var host = args[^1];
@@ -67,3 +67,21 @@ if (host == "drop")
 
 Thread.Sleep(Timeout.Infinite);
 return 0;
+
+// One process at a time: outside Windows two that append at once write over each other.
+static void Append(string path, string line)
+{
+    while (true)
+    {
+        try
+        {
+            using var turn = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            File.AppendAllText(path, line);
+            return;
+        }
+        catch (IOException ex) when (ex is not DirectoryNotFoundException)
+        {
+            Thread.Sleep(5);
+        }
+    }
+}
