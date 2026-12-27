@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using AgentSwarm.Forges;
 using AgentSwarm.Master.Catalog;
 using AgentSwarm.Master.Tasks;
@@ -197,7 +198,16 @@ public sealed class CatalogServiceTests : IAsyncLifetime
         Assert.SkipUnless(OperatingSystem.IsWindows(), "DPAPI is there on Windows only.");
         var protector = new TokenProtector();
 
-        var kept = protector.Protect("secret");
+        byte[] kept;
+        try
+        {
+            kept = protector.Protect("secret");
+        }
+        catch (CryptographicException ex) when ((ex.HResult & 0xFFFF) == 5)
+        {
+            Assert.Skip("Windows denies DPAPI to a user who came by SSH with a key, as a worker's agents do.");
+            throw;
+        }
 
         Assert.Equal("secret", protector.Unprotect(kept));
         kept[^1] ^= 1;

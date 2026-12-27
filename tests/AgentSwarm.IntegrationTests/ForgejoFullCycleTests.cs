@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AgentSwarm.Master;
+using AgentSwarm.Master.Catalog;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Messaging.Tests;
 using AgentSwarm.Tests.Shared;
@@ -11,6 +12,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 namespace AgentSwarm.IntegrationTests;
@@ -63,6 +65,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         await using var master = MasterApp.Build([], builder =>
         {
             builder.WebHost.UseTestServer();
+            builder.Services.AddSingleton<TokenProtector, PlainTokenProtector>();
             Use(builder.Configuration, MasterSettings(token, project));
         });
         await master.StartAsync(Ct);
@@ -157,6 +160,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         await using var master = MasterApp.Build([], builder =>
         {
             builder.WebHost.UseTestServer();
+            builder.Services.AddSingleton<TokenProtector, PlainTokenProtector>();
             Use(builder.Configuration, masterSettings);
         });
         await master.StartAsync(Ct);
@@ -208,6 +212,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         await using var master = MasterApp.Build([], builder =>
         {
             builder.WebHost.UseTestServer();
+            builder.Services.AddSingleton<TokenProtector, PlainTokenProtector>();
             Use(builder.Configuration, MasterSettings(token, project));
         });
         await master.StartAsync(Ct);

@@ -17,6 +17,7 @@ using AgentSwarm.Messaging.Sqlite;
 using Dapper;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting.WindowsServices;
+using Microsoft.Extensions.Logging.EventLog;
 using Microsoft.Extensions.Options;
 using NATS.Client.Core;
 
@@ -73,6 +74,13 @@ public static class MasterApp
             ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null,
         });
         builder.Services.AddWindowsService(service => service.ServiceName = ServiceName);
+        if (OperatingSystem.IsWindows() && !WindowsServiceHelpers.IsWindowsService())
+        {
+            // The host logs there by default, and a user without the right to write to it, such as one who came by SSH, gets an
+            // exception from every warning. Started by hand the master logs to its terminal.
+            builder.Logging.AddFilter<EventLogLoggerProvider>(null, LogLevel.None);
+        }
+
         NodeConfiguration.AddFile(builder.Configuration, Environment.GetEnvironmentVariable(NodeConfiguration.Variable));
         configure?.Invoke(builder);
 

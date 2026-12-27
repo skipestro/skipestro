@@ -8,6 +8,7 @@ using AgentSwarm.Tests.Shared;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AgentSwarm.IntegrationTests;
 
@@ -30,6 +31,7 @@ public sealed class CatalogApiTests : IAsyncLifetime, IDisposable
         await using var master = MasterApp.Build([], builder =>
         {
             builder.WebHost.UseTestServer();
+            builder.Services.AddSingleton<TokenProtector, PlainTokenProtector>();
             builder.Configuration.Sources.Clear();
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {

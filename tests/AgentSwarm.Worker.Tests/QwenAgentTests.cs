@@ -85,6 +85,9 @@ public sealed class QwenAgentTests : IDisposable
     [Fact]
     public void Agent_needs_its_program_a_server_and_a_model()
     {
+        // Not the script: it needs node, which not every machine has.
+        _options.Command = Environment.ProcessPath;
+
         // The address goes to the master, what it signs in with does not.
         Assert.Equal(WorkerComponent.Agent("qwen", "qwen-local at localhost:8080"), Agent().Check());
 
@@ -93,7 +96,8 @@ public sealed class QwenAgentTests : IDisposable
         _options.Environment["OPENAI_BASE_URL"] = "localhost";
         Assert.Contains("OPENAI_BASE_URL", Agent().Check().Problem, StringComparison.Ordinal);
         _options.Command = Path.Combine(_root, "missing.js");
-        Assert.Contains("missing.js does not exist", Agent().Check().Problem, StringComparison.Ordinal);
+        var missing = AgentProgram.Find("node") is null ? "node is not on the PATH" : "missing.js does not exist";
+        Assert.Contains(missing, Agent().Check().Problem, StringComparison.Ordinal);
     }
 
     [Fact]
