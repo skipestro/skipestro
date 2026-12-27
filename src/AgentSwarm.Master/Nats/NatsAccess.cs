@@ -135,5 +135,7 @@ public sealed class NatsAccess(IOptions<MasterOptions> options)
         $"$JS.API.CONSUMER.INFO.OBJ_{bucket}.>",
         $"$JS.API.CONSUMER.MSG.NEXT.OBJ_{bucket}.>",
         $"$JS.API.CONSUMER.DELETE.OBJ_{bucket}.>",
+        // Word that it keeps up, for which the server waits in the midst of a large object.
+        $"$JS.FC.OBJ_{bucket}.>",
     ];
 }

@@ -31,6 +31,9 @@ public sealed class NatsAccessTests : IAsyncLifetime
     private WebApplication _master = null!;
     private HttpClient _http = null!;
 
+    /// <summary>A client that may not answer the server waits forever.</summary>
+    private static readonly TimeSpan FetchTimeout = TimeSpan.FromSeconds(30);
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private string AccessFile => Path.Combine(_folder, "nats", "access.conf");
@@ -188,21 +191,18 @@ public sealed class NatsAccessTests : IAsyncLifetime
         Assert.Equal([7], message!.Data!);
         await message.AckAsync(new AckOpts { DoubleAck = true }, Ct);
 
-        // More than one chunk of the object store.
-        var content = new byte[300_000];
-        Random.Shared.NextBytes(content);
+        var content = LargeObject();
         await File.WriteAllBytesAsync(Path.Combine(_folder, "worker.zip"), content, Ct);
         await new ReleaseStore(NatsServer.JetStream(master)).PublishAsync("1.0.0", _folder, ["worker.zip"], Ct);
         var fetched = Path.Combine(_folder, "fetched.zip");
-        await new ReleaseStore(jetStream).DownloadAsync("1.0.0", "worker.zip", fetched, Ct);
+        await new ReleaseStore(jetStream).DownloadAsync("1.0.0", "worker.zip", fetched, Ct).WaitAsync(FetchTimeout, Ct);
         Assert.Equal(content, await File.ReadAllBytesAsync(fetched, Ct));
     }
 
     [Fact]
     public async Task Agentswarm_command_keeps_components_there_and_nothing_else()
     {
-        var content = new byte[300_000];
-        Random.Shared.NextBytes(content);
+        var content = LargeObject();
         await using (var store = new NatsComponentStore(new Uri(_nats.Url), ComponentsKey))
         {
             Assert.Null(await store.ReadAsync("index", Ct));
@@ -210,7 +210,7 @@ public sealed class NatsAccessTests : IAsyncLifetime
             await store.WriteAsync("index", content, Ct);
             await store.WriteAsync("old", content, Ct);
             await store.DeleteAsync("old", Ct);
-            Assert.Equal(content, await store.ReadAsync("index", Ct));
+            Assert.Equal(content, await store.ReadAsync("index", Ct).WaitAsync(FetchTimeout, Ct));
             Assert.Equal(["index"], await store.ListAsync(Ct));
         }
 
@@ -225,6 +225,14 @@ public sealed class NatsAccessTests : IAsyncLifetime
         await same.PingAsync(Ct);
         await master.PingAsync(Ct);
         Assert.False(all.Msgs.TryRead(out _));
+    }
+
+    /// <summary>So large that the server waits, in the midst of sending it, for word that the client keeps up.</summary>
+    private static byte[] LargeObject()
+    {
+        var content = new byte[16_000_000];
+        Random.Shared.NextBytes(content);
+        return content;
     }
 
     [Fact]
