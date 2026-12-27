@@ -2,12 +2,19 @@ using System.CommandLine;
 using AgentSwarm.Cli;
 using AgentSwarm.Cli.Catalog;
 using AgentSwarm.Cli.Components;
+using AgentSwarm.Contracts;
 
 var masterOption = new Option<Uri>("--master")
 {
     Description = "Address of the master.",
     DefaultValueFactory = _ => new Uri("http://localhost:5080/"),
     CustomParser = CatalogCommandLine.Address,
+    Recursive = true,
+};
+var keyOption = new Option<string>("--key-file")
+{
+    Description = "The file with the key of the master's API.",
+    DefaultValueFactory = _ => ApiKeyFile.InstalledPath,
     Recursive = true,
 };
 var natsOption = new Option<Uri>("--nats")
@@ -120,7 +127,16 @@ foreach (var command in CatalogCommandLine.Create(RunCatalogAsync))
     root.Subcommands.Add(command);
 }
 
+var headers = new Command("mcp-headers", "Print the headers an MCP client needs for the master, with its key: the headersHelper of Claude Code.");
+headers.SetAction((parsed, _) => GuardAsync(() =>
+{
+    Console.WriteLine(new MasterKey(parsed.GetValue(keyOption)!).Headers());
+    return Task.CompletedTask;
+}));
+root.Subcommands.Add(headers);
+
 root.Options.Add(masterOption);
+root.Options.Add(keyOption);
 root.Options.Add(natsOption);
 return await root.Parse(args).InvokeAsync();
 
@@ -135,13 +151,13 @@ Task<int> RunSetupAsync(ParseResult parsed, Func<WorkerSetup, Task> run) => Conn
 
 async Task<int> RunCatalogAsync(ParseResult parsed, Func<CatalogCommands, Task> run)
 {
-    using var master = new MasterClient(parsed.GetValue(masterOption)!);
+    using var master = new MasterClient(parsed.GetValue(masterOption)!, new MasterKey(parsed.GetValue(keyOption)!));
     return await GuardAsync(() => run(new CatalogCommands(new SystemTerminal(), master, new RepositoryReach(new SystemPrograms(), master))));
 }
 
 async Task<int> ConnectAsync(ParseResult parsed, Func<MasterClient, WorkerSetup, Task> run)
 {
-    using var master = new MasterClient(parsed.GetValue(masterOption)!);
+    using var master = new MasterClient(parsed.GetValue(masterOption)!, new MasterKey(parsed.GetValue(keyOption)!));
     await using var store = new NatsComponentStore(parsed.GetValue(natsOption)!);
     var terminal = new SystemTerminal();
     return await GuardAsync(() => run(master, new WorkerSetup(

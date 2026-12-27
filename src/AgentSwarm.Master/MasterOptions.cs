@@ -12,6 +12,12 @@ public sealed class MasterOptions
 
     public string DatabasePath { get; set; } = "data/master.db";
 
+    /// <summary>
+    /// The file with the key of the API (<see cref="ApiKey"/>); by default in a folder of its own beside the database. The installer names
+    /// one that the person at the machine can read too.
+    /// </summary>
+    public string? ApiKeyPath { get; set; }
+
     public string NatsUrl { get; set; } = "nats://localhost:4222";
 
     /// <summary>

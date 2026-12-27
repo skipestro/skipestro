@@ -3,7 +3,7 @@ title: MCP Server
 ---
 
 `Mcp/SwarmTools.cs`. `/mcp` serves the same operations as the API to an agent such as Claude Code over Streamable
-HTTP, stateless, without authentication like the API (`Master:Mcp:Enabled`, on by default):
+HTTP, stateless, with the API's key ([deployment.md](deployment.md)) (`Master:Mcp:Enabled`, on by default):
 
 - `list_tasks`, `get_task` (with the last run's report), `get_task_run` (the report of an earlier one), `get_task_log` (paged by event id);
 - `create_task` (through `TaskCreation`, as `POST /tasks`), `queue_draft` ([tasks.md](tasks.md));

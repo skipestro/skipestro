@@ -42,7 +42,7 @@ public sealed class CatalogApiTests : IAsyncLifetime, IDisposable
         await master.StartAsync(ct);
         try
         {
-            using var http = master.GetTestClient();
+            using var http = master.GetApiClient();
             using var early = await http.PostAsJsonAsync("/tasks", new { repository = "app", title = "Fix" }, ct);
             Assert.Equal(HttpStatusCode.BadRequest, early.StatusCode);
 

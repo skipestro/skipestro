@@ -11,6 +11,19 @@ The service runs as its own virtual account (`NT SERVICE\<name>`): no password t
 the forge tokens ([architecture.md](architecture.md)). Its settings file only it and administrators can read; no secret goes into its environment, which
 every user can read. NATS and the master listen on localhost only until NATS has TLS and per-worker NKeys.
 
+## Who may use the API
+
+Localhost is no limit: a worker on the master's machine runs its agents there, as a user of its own. So the API and `/mcp` need a key (`ApiKey`), and
+the rights on the folder it lies in are the whole of the authorization: Windows tells the users apart, and there is nothing to hand out or to keep.
+
+- Every endpoint is closed unless it says `AllowAnonymous`. The updater, also an older one, asks `/health` and `/version` without a key.
+- The master makes the key, but cannot let a person read it, as it does not know who that is. So a master updated by itself from before the key lets nobody in
+  until the installer was run.
+- The key has a folder of its own, since the service must not write beside its settings, and a new file has to take on the rights of the old one.
+- It keeps out other users, not programs of a person who may read it. And whoever takes the port while the master is off gets the key from
+  the panel, which goes on asking: accepted, as only TLS would prevent it. A key that may be known is replaced by removing its file.
+- NATS still asks nobody who they are, so such an agent can pass itself off as the master to the workers.
+
 ## A worker
 
 A worker (`deploy/install-herdr-worker.ps1`) is no service, since herdr shows only the terminals of its own account
@@ -31,8 +44,7 @@ who they are, so whoever uses that machine can act as the master or any worker w
 The master keeps these connections itself (`Tunnels/`), one `ssh` per tunnel.
 
 - Tunnels are in the database, not in the settings, which only administrators can change and which take a restart. They
-  are managed at `/tunnels`; like the whole API it asks nobody who they are, so any program on the master's machine can
-  have its localhost ports forwarded to a machine of its choice.
+  are managed at `/tunnels`: whoever may use the API can have the localhost ports of the master's machine forwarded to a machine of their choice.
 - The ports follow from `Master:NatsUrl` and the catalog's clone URLs, where they name localhost. Every tunnel gets all
   of them: a worker tells what it takes tasks on only once it is connected. `ports` of a tunnel adds others.
 - A tunnel is named after its worker's id, by which the list of workers in Herdr puts the two together.
@@ -153,7 +165,7 @@ written before it is taken, and every command can be repeated, so the master goe
   failure the worker stays off until a person tries again or the master has another version. Going back by hand means
   putting the copy back, and loses what the new version did since.
 - A failed change is not tried again by itself; a machine or NATS out of reach is no failure and is.
-- Neither NATS nor the API asks anybody who they are, so a worker takes only what is signed with the key its own build
+- NATS asks nobody who they are, so a worker takes only what is signed with the key its own build
   has embedded (`release-key.pub.pem`), and nothing older than itself. A build without the key updates nothing. Keep the
   object names and the manifest readable to workers of any age.
 - `start.ps1` and `control.ps1` come with each version and replace the installed ones when it is started.

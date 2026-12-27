@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AgentSwarm.Cli.Catalog;
@@ -53,7 +54,7 @@ internal interface IMaster
     Task ControlWorkerAsync(string name, bool run, CancellationToken cancellationToken);
 }
 
-internal sealed class MasterClient(Uri address) : IMaster, ICatalogMaster, IDisposable
+internal sealed class MasterClient(Uri address, MasterKey key) : IMaster, ICatalogMaster, IDisposable
 {
     private readonly HttpClient _http = new() { BaseAddress = address, Timeout = TimeSpan.FromSeconds(100) };
 
@@ -182,9 +183,17 @@ internal sealed class MasterClient(Uri address) : IMaster, ICatalogMaster, IDisp
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, HttpContent? body, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(method, path) { Content = body };
+        request.Headers.Authorization = key.Read() is { } value ? new AuthenticationHeaderValue(ApiKeyFile.Scheme, value) : null;
         try
         {
-            return await _http.SendAsync(request, cancellationToken);
+            var response = await _http.SendAsync(request, cancellationToken);
+            if (response.StatusCode != HttpStatusCode.Unauthorized)
+            {
+                return response;
+            }
+
+            response.Dispose();
+            throw new CliException(key.Problem ?? $"The master does not take the key in {key.Path}.");
         }
         catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
         {

@@ -46,7 +46,7 @@ A tab with a board of the master's tasks; sessions are left to the side panels. 
 a task's changes are copies of it too.
 
 - It asks the master's `GET /board` every few seconds, hence a request of its own without descriptions and logs
-  (`TaskBoard`). The address is fixed to `localhost:5080`: the board is for the person at the master's machine.
+  (`TaskBoard`). The address and the path of the API's key are fixed to those of an installed master: the board is for the person at the master's machine.
 - The list above the board has the tasks that go nowhere without a person, of all projects whatever the filter: the
   filter narrows the board, not what waits for the person. Reviews come last, as they take long and hold up nothing,
   while an agent that waits holds its worker. An agent

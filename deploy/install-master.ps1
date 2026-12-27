@@ -20,6 +20,8 @@
                                                  readable only by the service and administrators
       <DataRoot>\Master\data                     the master's database, the catalog with it; copies from before updates are in ..\backup
       <DataRoot>\Updater                         how far an update has come
+      %ProgramData%\AgentSwarm\Access\api-key    the key of the master's API and MCP server, made by the master; readable by the
+                                                 service, administrators and the people the installer was run for
 
     NATS and the master listen on localhost only: workers on other machines reach them through the master's tunnels, which
     `agentswarm worker add` sets up.
@@ -46,6 +48,9 @@ param(
     # Address the master answers on; the installer waits for its health check there.
     [string]$Url = 'http://localhost:5080',
 
+    # Who may use the master besides administrators, by reading its key; running the installer again with another name adds one.
+    [string]$User = [Security.Principal.WindowsIdentity]::GetCurrent().Name,
+
     [switch]$Uninstall,
 
     # With -Uninstall: remove the data and the settings too.
@@ -65,6 +70,8 @@ $updaterData = Join-Path $DataRoot 'Updater'
 $natsData = Join-Path $DataRoot 'NATS'
 $masterData = Join-Path $DataRoot 'Master'
 $settings = Join-Path $masterData 'appsettings.json'
+# Whatever the data root: the command and the panel in Herdr look here.
+$access = Join-Path $env:ProgramData 'AgentSwarm' 'Access'
 # The source the service's log entries carry in the Application event log; only an administrator can create it.
 $eventSource = 'AgentSwarm.Master'
 
@@ -90,7 +97,7 @@ if ($Uninstall) {
     }
 
     if ($RemoveData) {
-        Remove-Folders @($masterData, $natsData)
+        Remove-Folders @($masterData, $natsData, $access)
 
         Write-Host 'The master is removed, with its data and settings.'
     }
@@ -112,6 +119,8 @@ if (-not (Test-Path (Join-Path $CliSource 'agentswarm.exe'))) {
 if (-not (Test-Path (Join-Path $UpdaterSource 'AgentSwarm.Updater.exe'))) {
     throw "No updater in '$UpdaterSource'. Run deploy/publish.ps1 first, or point -UpdaterSource at a build."
 }
+
+$userSid = Get-AccountSid $User
 
 # NATS: the winget package, copied into the program folder so that the service does not move with winget.
 $nats = Find-WingetProgram 'nats-server.exe'
@@ -171,7 +180,11 @@ if (-not (Test-Path $settings)) {
 Set-NodeService $masterService 'AgentSwarm Master' "`"$(Join-Path $masterProgram 'AgentSwarm.Master.exe')`"" 'Schedules AgentSwarm tasks onto workers and serves the API.' @($natsService)
 Grant-ServiceAccess (Join-Path $masterData 'data') $masterService
 Protect-Secret $settings $masterService
-Set-NodeSettingsVariable $masterService $settings @{ Master__Releases__StatusPath = (Join-Path $updaterData 'status.json') }
+Set-KeyFolder $access $masterService $userSid
+Set-NodeSettingsVariable $masterService $settings @{
+    Master__Releases__StatusPath = (Join-Path $updaterData 'status.json')
+    Master__ApiKeyPath = (Join-Path $access 'api-key')
+}
 
 # The updater; its folder is closed to others, as it writes there with the system's rights.
 Copy-Program $UpdaterSource $updaterProgram
@@ -195,5 +208,7 @@ foreach ($dependent in $dependents) {
 }
 
 Write-Host "The master $(Get-ProgramVersion (Join-Path $masterProgram 'AgentSwarm.Master.exe')) is running: $Url/ (settings: $settings)."
+Write-Host "$User may use it, with the key in $access."
+Write-Host 'The panel in Herdr has to know the key too: agentswarm dashboard install, in a new terminal, without administrator rights.'
 Write-Host 'What it works on, in a new terminal: agentswarm forge add <name>, then agentswarm repository add.'
 Write-Host 'Workers on other machines: agentswarm worker add user@host, in a new terminal, without administrator rights.'

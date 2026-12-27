@@ -74,7 +74,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
 
         try
         {
-            using var client = master.GetTestClient();
+            using var client = master.GetApiClient();
 
             // The issue becomes a task, the task a pushed branch, the branch a pull request.
             var task = await WaitForAsync(client, t => t.Task.IssueUrl?.EndsWith($"/issues/{issue}", StringComparison.Ordinal) == true
@@ -165,7 +165,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
 
         try
         {
-            using var client = master.GetTestClient();
+            using var client = master.GetApiClient();
 
             // The root and the member get pull requests that link the issue and each other; web is not in the workspace.
             var task = await WaitForAsync(client, t => t.Task.Status == SwarmTaskStatus.InReview
@@ -220,7 +220,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
 
         try
         {
-            using var client = master.GetTestClient();
+            using var client = master.GetApiClient();
             static bool Failure(string comment) => comment.StartsWith("The agent could not finish this", StringComparison.Ordinal);
 
             var task = await WaitForAsync(client, t => t.Task.Status == SwarmTaskStatus.Failed, "failed");

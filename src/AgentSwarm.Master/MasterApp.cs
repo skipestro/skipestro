@@ -79,6 +79,8 @@ public static class MasterApp
         var options = section.Get<MasterOptions>() ?? new MasterOptions();
 
         builder.Services.AddSwarmMessaging(options.NodeId, options.DatabasePath, options.NatsUrl, MasterSchema.Migrations, NoteStartAsync);
+        builder.Services.AddSingleton<ApiKey>();
+        builder.Services.AddHostedService(services => services.GetRequiredService<ApiKey>());
         builder.Services.TryAddSingleton<TokenProtector>();
         builder.Services.AddSingleton<CatalogService>();
         builder.Services.AddSingleton<ICatalog>(services => services.GetRequiredService<CatalogService>());
@@ -131,8 +133,10 @@ public static class MasterApp
 
         var app = builder.Build();
 
-        app.MapHealthChecks("/health");
-        app.MapGet("/version", () => new { Version = NodeVersion.Current });
+        // The updater asks these two without a key.
+        app.Use(app.Services.GetRequiredService<ApiKey>().CheckAsync);
+        app.MapHealthChecks("/health").AllowAnonymous();
+        app.MapGet("/version", () => new { Version = NodeVersion.Current }).AllowAnonymous();
 
         // A newer version of the master, and having it installed. With a version named, only that one is.
         app.MapGet("/update", (MasterUpdates updates) => updates.View());

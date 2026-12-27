@@ -43,7 +43,7 @@ public sealed class TunnelApiTests : IAsyncLifetime, IDisposable
         await master.StartAsync(ct);
         try
         {
-            using var http = master.GetTestClient();
+            using var http = master.GetApiClient();
             var key = await http.GetFromJsonAsync<JsonElement>("/tunnel-key", ct);
             Assert.StartsWith("ssh-ed25519 ", key.GetProperty("publicKey").GetString(), StringComparison.Ordinal);
 

@@ -67,7 +67,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
 
         try
         {
-            using var client = master.GetTestClient();
+            using var client = master.GetApiClient();
 
             // The worker's heartbeats reach the master after its registration.
             await WaitUntilAsync(
@@ -166,7 +166,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
 
         try
         {
-            using var client = master.GetTestClient();
+            using var client = master.GetApiClient();
             var response = await client.PostAsJsonAsync("/tasks", new CreateTaskRequest(null, "Add a page", "Write fake-agent.txt.", "product"), ct);
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
             var created = (await response.Content.ReadFromJsonAsync<TaskView>(ct))!;
@@ -221,7 +221,7 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
 
         try
         {
-            using var client = master.GetTestClient();
+            using var client = master.GetApiClient();
             var response = await client.PostAsJsonAsync("/tasks", new CreateTaskRequest("app", "Runaway", "Never finish."), ct);
             Assert.Equal(HttpStatusCode.Created, response.StatusCode);
             var created = (await response.Content.ReadFromJsonAsync<TaskView>(ct))!;

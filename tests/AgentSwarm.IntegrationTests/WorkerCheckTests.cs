@@ -41,7 +41,7 @@ public sealed class WorkerCheckTests : IAsyncLifetime
 
         var (exitCode, said) = await CheckAsync("Worker__Id", "w1");
         Assert.True(exitCode == 0, said);
-        Assert.Equal("[]", await master.GetTestClient().GetStringAsync("/workers", Ct));
+        Assert.Equal("[]", await master.GetApiClient().GetStringAsync("/workers", Ct));
 
         (exitCode, said) = await CheckAsync("Agents__unheard-of__Command", "x");
         Assert.Equal(1, exitCode);

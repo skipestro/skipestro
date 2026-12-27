@@ -53,8 +53,11 @@ dotnet run --project src/AgentSwarm.Master
 ```
 
 ```powershell
-dotnet run --project src/AgentSwarm.Cli -- repository add app --url ssh://git@forge.example/team/app.git --base main
+dotnet run --project src/AgentSwarm.Cli -- --key-file src/AgentSwarm.Master/data/access/api-key repository add app --url ssh://git@forge.example/team/app.git --base main
 ```
+
+Whoever calls the master has to send its [key](#the-key-of-the-api). This master made its own beside its database; that of an installed one is found
+without `--key-file`.
 
 The master's installer puts that program on the PATH as `agentswarm`, as which it goes here from now on. `agentswarm repository`, `agentswarm workspace` and
 `agentswarm forge` each `add`, `list`, `edit` and `remove`; at a terminal they ask for what is not given, and `--help` tells the options.
@@ -93,7 +96,7 @@ replaces the pushed one with `--force-with-lease`, so a task branch someone else
 
 Follow and control tasks in the [overview in Herdr](#projects-panel-in-herdr), through the MCP server at
 `http://localhost:5080/mcp` from an agent such as Claude Code, or with the API; the master has no pages of its own. All
-of it listens on localhost only and has no sign-in. A task's log, with what the agent said, the tools it called and the
+of it listens on localhost only and asks for the master's [key](#the-key-of-the-api). A task's log, with what the agent said, the tools it called and the
 master's own steps, comes with `GET /tasks/<id>` and the MCP tool `get_task_log`. Each finished run of a task is kept
 with what its agent said at the end: `GET /tasks/<id>` lists them, `GET /tasks/<id>/runs/<number>` and the MCP tool
 `get_task_run` show one with its whole report.
@@ -127,7 +130,7 @@ overview in Herdr, and the master tells the issue by comments when it takes it, 
 a review is worked in, and why the task failed or was cancelled. The pull request says `Closes #<issue>`, so
 merging it closes the issue and ends the task. A review that requests changes sends its comments to the same agent session, which pushes to the
 same pull request; closing the pull request without merging cancels the task. A failed or cancelled task is
-started again from the master, with the button in the overview or `curl -X POST http://localhost:5080/tasks/<id>/retry`,
+started again from the master, with the button in the overview or `curl -H "$AUTH" -X POST http://localhost:5080/tasks/<id>/retry`,
 as a new session that starts from what earlier attempts pushed; a note typed there (or
 `-H 'Content-Type: application/json' -d '{"message":"..."}'`) is added to that session's prompt. The issue stays
 assigned throughout. Issues are polled every minute and pull requests every two
@@ -160,18 +163,38 @@ master's defaults are for the default agent alone; another one runs on the `Mode
 checked in advance: a name Claude Code does not know fails the task. A rule of thumb: Haiku for simple changes that
 need no design decisions (its label set by hand), Sonnet as the default, Opus for work across a workspace.
 
-A worker that is gone for good is taken out of the swarm with `curl -X DELETE http://localhost:5080/workers/<id>`:
+A worker that is gone for good is taken out of the swarm with `curl -H "$AUTH" -X DELETE http://localhost:5080/workers/<id>`:
 its running tasks go to other workers, which continue from the pushed branches in a new session.
+
+### The key of the API
+
+The API and the MCP server answer only who sends the master's key as a bearer token; only `GET /health` and `GET /version` need none. The key is in
+`C:\ProgramData\AgentSwarm\Access\api-key`, which administrators and whoever ran the master's installer can read. The user of a worker on the same machine
+cannot, so an agent does not get at the API. `install-master.ps1 -User <name>` lets another person in as well.
+
+The `agentswarm` command and the panel in Herdr read the file themselves. Claude Code gets the header from the command, so that the key is in no settings file:
+
+```powershell
+claude mcp add-json agentswarm '{"type":"http","url":"http://localhost:5080/mcp","headersHelper":"agentswarm mcp-headers"}' -s user
+```
+
+For calls by hand, as further down, in Git Bash:
+
+```shell
+AUTH="Authorization: Bearer $(cat /c/ProgramData/AgentSwarm/Access/api-key)"
+```
+
+For another key, remove the file and restart the service `AgentSwarm-Master`, as an administrator.
 
 ### Tasks by hand
 
 Create a task and follow it:
 
 ```shell
-curl -X POST http://localhost:5080/tasks -H "Content-Type: application/json" \
+curl -H "$AUTH" -X POST http://localhost:5080/tasks -H "Content-Type: application/json" \
   -d "{\"repository\":\"app\",\"title\":\"Add a CONTRIBUTING.md\",\"description\":\"Describe how to build and test.\",\"model\":\"haiku\"}"
-curl http://localhost:5080/tasks
-curl http://localhost:5080/tasks/<task id>
+curl -H "$AUTH" http://localhost:5080/tasks
+curl -H "$AUTH" http://localhost:5080/tasks/<task id>
 ```
 
 A task goes `Queued` → `Assigned` → `Running` → `InReview` → `Done` (or `Failed`, `Cancelled`, from which
@@ -185,7 +208,7 @@ A draft is a task not ready for an agent yet: no worker gets it. Add `"draft": t
 needs no description, or leave an issue on the forge without an assignee. Work out its spec with "Write spec" in the overview, or queue it with
 
 ```shell
-curl -X POST http://localhost:5080/tasks/<id>/queue -H "Content-Type: application/json" -d "{\"description\":\"The spec.\"}"
+curl -H "$AUTH" -X POST http://localhost:5080/tasks/<id>/queue -H "Content-Type: application/json" -d "{\"description\":\"The spec.\"}"
 ```
 
 whose body is optional and may also give `title`, `repository` or `workspace`, `baseBranches`, `branches` and `model`; what is left out
@@ -208,7 +231,7 @@ agent's report instead: "View report" in Herdr shows it, and it is left as a com
 ### Stopping a task
 
 A queued, assigned or running task can be stopped with the **Stop** button in the overview or
-`curl -X POST http://localhost:5080/tasks/<id>/stop`, without stopping the worker service and the other tasks on it.
+`curl -H "$AUTH" -X POST http://localhost:5080/tasks/<id>/stop`, without stopping the worker service and the other tasks on it.
 The worker cancels the session and pushes nothing: what the agent committed in that run stays in the worker's working
 copy. The task is `Stopped` (shown as stopping until the worker confirms), holds no slot and waits on its worker with
 no time limit; its issue is told. A stopped task has three ways out, each a button in the overview:
@@ -240,7 +263,7 @@ branch moved is pushed. By hand, a workspace and base branches other than the ca
 names likewise, under `branches`):
 
 ```shell
-curl -X POST http://localhost:5080/tasks -H "Content-Type: application/json" \
+curl -H "$AUTH" -X POST http://localhost:5080/tasks -H "Content-Type: application/json" \
   -d "{\"workspace\":\"shop\",\"title\":\"Show order totals\",\"description\":\"\",\"baseBranches\":{\"backend\":\"feature/totals\"}}"
 ```
 
@@ -511,12 +534,13 @@ The master looks there every minute. The dashboard in Herdr shows its version an
 Herdr, `GET /update` tells what was found, and `POST /update` installs it:
 
 ```powershell
-Invoke-RestMethod -Method Post http://localhost:5080/update
+Invoke-RestMethod -Method Post http://localhost:5080/update -Headers (agentswarm mcp-headers | ConvertFrom-Json -AsHashtable)
 ```
 
 The service `AgentSwarm-Updater` then replaces the master and the `agentswarm` command, which takes the master off for a
 moment; the workers go on meanwhile. A version that does not come up gives way to the last one. NATS and the services
-themselves are changed only by the installer, which also has to be run once for the updater to be there.
+themselves are changed only by the installer, which also has to be run once for the updater to be there. A version that brings the [key](#the-key-of-the-api) to
+a master installed before it had one lets nobody in until the installer was run.
 
 ## Installing a worker on Windows
 

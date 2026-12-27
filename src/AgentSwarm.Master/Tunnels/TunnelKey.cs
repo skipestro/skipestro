@@ -1,7 +1,4 @@
 using System.Diagnostics;
-using System.Runtime.Versioning;
-using System.Security.AccessControl;
-using System.Security.Principal;
 using AgentSwarm.Messaging.Sqlite;
 using Microsoft.Extensions.Options;
 
@@ -29,7 +26,7 @@ public sealed class TunnelKey(SqliteDatabase database, IOptions<MasterOptions> o
             if (!File.Exists(PrivateKeyPath))
             {
                 // Closed before the key is in it: ssh refuses a key that others can read.
-                CreateFolder();
+                PrivateFolder.Create(Folder);
                 await GenerateAsync(cancellationToken);
             }
 
@@ -65,42 +62,5 @@ public sealed class TunnelKey(SqliteDatabase database, IOptions<MasterOptions> o
         {
             throw new InvalidOperationException($"ssh-keygen failed with exit code {process.ExitCode}: {error.Trim()}");
         }
-    }
-
-    private void CreateFolder()
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            CreateWindowsFolder();
-        }
-        else
-        {
-            Directory.CreateDirectory(Folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-    }
-
-    [SupportedOSPlatform("windows")]
-    private void CreateWindowsFolder()
-    {
-        using var me = WindowsIdentity.GetCurrent();
-        var security = new DirectorySecurity();
-        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        foreach (var account in new[]
-        {
-            me.User!,
-            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
-            new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
-        })
-        {
-            security.AddAccessRule(new FileSystemAccessRule(
-                account,
-                FileSystemRights.FullControl,
-                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
-                PropagationFlags.None,
-                AccessControlType.Allow));
-        }
-
-        var folder = Directory.CreateDirectory(Folder);
-        folder.SetAccessControl(security);
     }
 }

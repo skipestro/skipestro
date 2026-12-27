@@ -95,6 +95,23 @@ function Protect-Secret([string]$Path, [string]$Service) {
     }
 }
 
+# The SID of an account, which outlasts a renaming.
+function Get-AccountSid([string]$Account) {
+    try {
+        ([Security.Principal.NTAccount]$Account).Translate([Security.Principal.SecurityIdentifier]).Value
+    }
+    catch {
+        throw "There is no account '$Account' on this machine."
+    }
+}
+
+# The folder of the API's key: the service makes the key there, and whoever may read it may use the API. Files in it take its
+# rights on, so another key is readable to the same people. Those let in before stay.
+function Set-KeyFolder([string]$Path, [string]$Service, [string]$UserSid) {
+    New-Item -ItemType Directory -Force -Path $Path | Out-Null
+    Invoke-Icacls $Path /inheritance:r /grant:r "NT SERVICE\${Service}:(OI)(CI)M" "*${UserSid}:(OI)(CI)RX" '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
+}
+
 # A program on this session's PATH or where winget puts portable programs, which a new install has not added yet.
 function Find-WingetProgram([string]$FileName) {
     $command = Get-Command $FileName -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1

@@ -78,7 +78,7 @@ public sealed class McpServerTests : IAsyncLifetime, IDisposable
         await master.StartAsync(ct);
         try
         {
-            using var http = master.GetTestClient();
+            using var http = master.GetApiClient();
             using var response = await http.PostAsync("/mcp", new StringContent("{}", System.Text.Encoding.UTF8, "application/json"), ct);
 
             Assert.False(response.IsSuccessStatusCode);
@@ -105,7 +105,7 @@ public sealed class McpServerTests : IAsyncLifetime, IDisposable
 
     private static Task<McpClient> ConnectAsync(WebApplication master, CancellationToken cancellationToken)
     {
-        var http = master.GetTestClient();
+        var http = master.GetApiClient();
         var transport = new HttpClientTransport(
             new HttpClientTransportOptions { Endpoint = new Uri(http.BaseAddress!, "/mcp"), TransportMode = HttpTransportMode.StreamableHttp },
             http,
