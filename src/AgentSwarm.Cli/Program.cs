@@ -90,10 +90,25 @@ var prepare = new Command("prepare", "Do an administrator's part of installing a
 prepare.SetAction((parsed, ct) => RunComponentsAsync(parsed, commands => commands.PrepareAsync(
     parsed.GetValue(component)!, parsed.GetValue(administrator)!, parsed.GetValue(forWorker), ct)));
 
-var root = new RootCommand("Sets up AgentSwarm's workers. Run it as the user whose Herdr shows them.")
+var appHome = new Option<string>("--app-home")
+{
+    Description = $"The Herdr app's folder; by default {DashboardInstaller.HomeVariable} or ~/.config/herdr-app.",
+    DefaultValueFactory = _ => DashboardInstaller.DefaultHome(),
+};
+var install = new Command("install", "Put the panel of projects, the workers and the dashboard into your Herdr app, or update them. Safe to run again.") { appHome };
+install.SetAction((parsed, ct) => GuardAsync(() =>
+{
+    var home = Path.GetFullPath(parsed.GetValue(appHome)!);
+    // The app's command asks the window of that folder.
+    Environment.SetEnvironmentVariable(DashboardInstaller.HomeVariable, home);
+    return new DashboardInstaller(new SystemTerminal(), new SystemPrograms(), DashboardInstaller.DefaultCommand(), home).InstallAsync(ct);
+}));
+
+var root = new RootCommand("Sets up AgentSwarm's workers and its dashboard. Run it as the user whose Herdr shows them.")
 {
     new Command("worker", "Workers and their machines.") { add, list, edit, plan, apply, export, start, stop, remove },
     new Command("components", "What workers can be equipped with, such as agents and Docker.") { publish, published, prepare, trust },
+    new Command("dashboard", "AgentSwarm in your Herdr app.") { install },
 };
 root.Options.Add(masterOption);
 root.Options.Add(natsOption);

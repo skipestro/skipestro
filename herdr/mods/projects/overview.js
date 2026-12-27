@@ -87,7 +87,7 @@ export class Overview {
     const t = theme();
     return h_flex().flex_none().h(24).gap(8).items_center().text_size(11.5).text_color(t.dim)
       .when(line.modBehind, (el) => el.child(div().id("mod-behind").text_color(t.muted)
-        .tooltip("This panel is not the one that came with the master: run deploy/install-herdr-mod.ps1").child("Panel is outdated")))
+        .tooltip("This panel is not the one that came with the master: run agentswarm dashboard install").child("Panel is outdated")))
       .when(Boolean(line.going), (el) => el.child(div().text_color(t.muted).child(line.going ?? "")))
       .when(Boolean(line.offer), (el) => el.child(action("update", `Update to ${versionOf(line.offer ?? "")}`, this.starting ? null : (cx) => this.startUpdate(line.offer, cx))
         .tooltip("Replaces the master, which is away for a moment. Running tasks go on; workers change after their task.")))

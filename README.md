@@ -352,11 +352,14 @@ whose Herdr is to show the terminals, and the agent then has that user's access 
 ### Projects panel in Herdr
 
 A panel for the Herdr app lists your projects with their workspaces and the sessions open in each; `+` opens a new Claude
-Code session, whose tab is named after its first message. With the app running:
+Code session, whose tab is named after its first message. With the app running, and as the user it belongs to:
 
 ```shell
-pwsh deploy/install-herdr-mod.ps1
+agentswarm dashboard install
 ```
+
+The command comes with the master's installer; from a clone it is `dotnet run --project src/AgentSwarm.Cli -- dashboard install`. Run it
+again to update the panel.
 
 List the projects in `~/.config/herdr-app/projects.json`, as in [herdr/projects.example.json](herdr/projects.example.json):
 `folder` is where sessions start, `repository` and `members` are names from the master's catalog. The panel shows changes to
@@ -365,7 +368,7 @@ the file within seconds. It comes in a layout of its own, `projects`; `ctrl-shif
 "Workers", the last list of the side bar, shows for each worker whether it is online, its version, and its task with the latest event; a click on the
 task opens the agent's terminal while there is one. The menu beside the version starts and stops the worker, if the master
 knows its machine; a stopped worker's task waits until it is started again. A red `(!)` at
-the version tells of a failed update, with the reason in its tooltip, and the menu then offers to try again with "Update". The install script adds the list to a layout from before it too.
+the version tells of a failed update, with the reason in its tooltip, and the menu then offers to try again with "Update". `agentswarm dashboard install` adds the list to a layout from before it too.
 
 "AgentSwarm Dashboard" at the top of the panel, which also tells of a newer version of the master, opens a tab with a
 board of the master's tasks. A click on a card opens the agent's terminal, or the pull request or the issue once the terminal is gone. A card shows the task's agent, its tokens (in

@@ -1,5 +1,4 @@
-using System.Diagnostics;
-using System.Text.Json.Nodes;
+using AgentSwarm.HerdrMods;
 using AgentSwarm.Master.Updates;
 using AgentSwarm.Messaging.Releases;
 using AgentSwarm.Tests.Shared;
@@ -71,49 +70,6 @@ public sealed class MasterUpdatesTests : IDisposable
     }
 
     [Fact]
-    public async Task Installed_mod_has_the_revision_of_its_files()
-    {
-        var home = CreateHerdrHome("{}");
-        try
-        {
-            await InstallModAsync(home);
-
-            Assert.Equal(HerdrMod.Revision, (await File.ReadAllTextAsync(Path.Combine(home, "mods", "projects", "revision.txt"), Ct)).Trim());
-        }
-        finally
-        {
-            Directory.Delete(home, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task Installing_the_mod_puts_the_workers_last_into_an_existing_layout_once()
-    {
-        var home = CreateHerdrHome(
-            """
-            { "title": "Mine", "children": [
-              { "id": "sidebar", "children": [{ "id": "sidebar-lists", "children": [{ "id": "projects" }, { "id": "agents" }] }] },
-              { "id": "work", "children": [] }] }
-            """);
-        try
-        {
-            await InstallModAsync(home);
-            await InstallModAsync(home);
-
-            var layout = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(home, "layouts", "projects.json"), Ct))!;
-            var lists = layout["children"]![0]!["children"]![0]!["children"]!.AsArray();
-            Assert.Equal(["projects", "agents", "workers"], lists.Select(l => (string)l!["id"]!));
-            Assert.Equal("workers", (string)lists[2]!["content"]!["props"]!["view"]!);
-            Assert.Equal("Mine", (string)layout["title"]!);
-            Assert.Empty(layout["children"]![1]!["children"]!.AsArray());
-        }
-        finally
-        {
-            Directory.Delete(home, recursive: true);
-        }
-    }
-
-    [Fact]
     public async Task Nothing_is_offered_without_a_newer_release_that_can_be_trusted()
     {
         using var same = Create("2.0.0+abc");
@@ -132,32 +88,6 @@ public sealed class MasterUpdatesTests : IDisposable
         using var none = Create("1.0.0");
         Assert.Contains("Master:Releases:Source", await none.StartAsync(null, Ct), StringComparison.Ordinal);
         Assert.Equal(0, _updater.Starts);
-    }
-
-    // With the layout there, the script needs no Herdr.
-    private static string CreateHerdrHome(string layout)
-    {
-        var home = Directory.CreateTempSubdirectory("agentswarm-herdr-").FullName;
-        Directory.CreateDirectory(Path.Combine(home, "mods"));
-        Directory.CreateDirectory(Path.Combine(home, "layouts"));
-        File.WriteAllText(Path.Combine(home, "layouts", "projects.json"), layout);
-        return home;
-    }
-
-    private static async Task InstallModAsync(string home)
-    {
-        var root = new DirectoryInfo(AppContext.BaseDirectory);
-        while (!File.Exists(Path.Combine(root!.FullName, "AgentSwarm.slnx")))
-        {
-            root = root.Parent;
-        }
-
-        using var process = Process.Start(new ProcessStartInfo(
-            "pwsh", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Path.Combine(root.FullName, "deploy", "install-herdr-mod.ps1"), "-AppHome", home])
-        { RedirectStandardOutput = true })!;
-        await process.StandardOutput.ReadToEndAsync(Ct);
-        await process.WaitForExitAsync(Ct);
-        Assert.Equal(0, process.ExitCode);
     }
 
     private MasterUpdates Create(string current, ReleaseTrust? trust = null) => new(

@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
+  <Import Project="..\..\herdr\HerdrMod.props" />
   <PropertyGroup>
     <!-- Relative paths in appsettings.json resolve against the project folder. -->
     <RunWorkingDirectory>$(MSBuildProjectDirectory)</RunWorkingDirectory>
@@ -13,10 +14,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="AgentSwarm.Master.Tests" />
     <InternalsVisibleTo Include="AgentSwarm.IntegrationTests" />
-  </ItemGroup>
-  <ItemGroup>
-    <!-- Only to tell whether the one installed in Herdr is behind (HerdrMod). -->
-    <EmbeddedResource Include="..\..\herdr\mods\projects\*.js;..\..\herdr\mods\projects\*.svg" LogicalName="herdr-mod/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <!-- The licenses of the packages a build ships with travel with it. -->

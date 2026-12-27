@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\herdr\HerdrMod.props" />
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <!-- The command people type. -->

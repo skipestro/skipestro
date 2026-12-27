@@ -1,0 +1,7 @@
+<Project>
+  <!-- The files of the Herdr mod within a program: the command installs them, the master tells by them whether the installed ones are behind. -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)HerdrMod.cs" Link="HerdrMod.cs" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)mods\projects\*.js;$(MSBuildThisFileDirectory)mods\projects\*.svg;$(MSBuildThisFileDirectory)mods\projects\mod.json" LogicalName="herdr-mod/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

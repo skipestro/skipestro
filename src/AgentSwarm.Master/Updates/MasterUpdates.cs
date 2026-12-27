@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.Versioning;
 using System.ServiceProcess;
+using AgentSwarm.HerdrMods;
 using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Releases;
 using Microsoft.Extensions.Options;
