@@ -526,7 +526,8 @@ A build that is not signed is installed by the script behind it, `pwsh deploy/in
 Every build carries a version of its own, which `publish.ps1` works out with GitVersion (a local .NET tool,
 `.config/dotnet-tools.json`) from the history alone, with no tags (`GitVersion.yml`): every commit on `master` raises
 it, `feat:` the minor number, `!:` or `BREAKING CHANGE:` the major one, any other type the patch number, and a build of
-another branch is a pre-release of the next version. It needs the full history, not a shallow clone. The nodes carry it
+another branch is a pre-release of the next version. A build with changes that are not committed also says when it was
+built, as in `0.114.0-feat-x.3.wip-20261227-201530`, so that it can be upgraded to from the build before it. It needs the full history, not a shallow clone. The nodes carry it
 as their product version, with the commit after a `+`; the installers print it, the master serves its own at
 `GET /version` and each worker's in `GET /workers`; Herdr shows both.
 

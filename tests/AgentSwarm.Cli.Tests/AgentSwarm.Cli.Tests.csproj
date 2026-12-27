@@ -14,6 +14,7 @@
   <ItemGroup>
     <Compile Include="..\AgentSwarm.Messaging.Tests\NatsServer.cs" Link="Shared\NatsServer.cs" />
     <Compile Include="..\Shared\TestRelease.cs" Link="Shared\TestRelease.cs" />
+    <None Include="..\..\deploy\BuildVersion.ps1" Link="BuildVersion.ps1" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

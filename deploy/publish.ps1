@@ -9,7 +9,8 @@
     The command's folder holds the worker's build and installer too, which it sets up workers from, and its own installer.
 
     All carry the version GitVersion works out for the commit built (GitVersion.yml) as their product version, with
-    the commit after a '+'. It needs the full history of the repository, not a shallow clone.
+    the commit after a '+'. It needs the full history of the repository, not a shallow clone. With changes that are not
+    committed, the version also says when it was built, as in 0.114.0-feat-x.3.wip-20261227-201530.
 
     The worker's build also goes into the master's as a signed release, which the master updates the workers from, and all
     of it into 'release', which agentswarm upgrade --source takes. That takes the key deploy/new-release-key.ps1 makes;
@@ -26,6 +27,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
+. (Join-Path $PSScriptRoot 'BuildVersion.ps1')
 
 dotnet tool restore --tool-manifest (Join-Path $root '.config' 'dotnet-tools.json') | Out-Null
 if ($LASTEXITCODE -ne 0) {
@@ -41,8 +43,13 @@ if ($LASTEXITCODE -ne 0) {
     throw "GitVersion failed with exit code $LASTEXITCODE."
 }
 
-$version = $gitVersion | Out-String | ConvertFrom-Json
-Write-Host "Building version $($version.SemVer)."
+$changes = git -C $root status --porcelain
+if ($LASTEXITCODE -ne 0) {
+    throw "git status failed with exit code $LASTEXITCODE."
+}
+
+$version = Get-BuildVersion ($gitVersion | Out-String | ConvertFrom-Json) ([bool]$changes) ([DateTime]::UtcNow)
+Write-Host "Building version $version."
 
 foreach ($node in @('Master', 'Worker', 'Cli')) {
     $target = Join-Path $Output $node.ToLowerInvariant()
@@ -50,7 +57,7 @@ foreach ($node in @('Master', 'Worker', 'Cli')) {
         Remove-Item $target -Recurse -Force
     }
 
-    dotnet publish (Join-Path $root 'src' "AgentSwarm.$node") --configuration Release --runtime win-x64 --self-contained --output $target "-p:Version=$($version.SemVer)"
+    dotnet publish (Join-Path $root 'src' "AgentSwarm.$node") --configuration Release --runtime win-x64 --self-contained --output $target "-p:Version=$version"
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish of the $node failed with exit code $LASTEXITCODE."
     }
@@ -65,7 +72,7 @@ Copy-Item (Join-Path $PSScriptRoot 'install-herdr-worker.ps1'), (Join-Path $PSSc
 # Writes the manifest of the files in a folder and signs it, the manifest last: a release without one is none yet.
 function Write-Release([string]$Folder, [string[]]$Files) {
     $manifest = [ordered]@{
-        version = $version.SemVer
+        version = $version
         files = @($Files | ForEach-Object {
             $file = Join-Path $Folder $_
             [ordered]@{ name = $_; sha256 = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant(); size = (Get-Item $file).Length }
@@ -113,4 +120,4 @@ else {
     Write-Warning "Not signed, so agentswarm upgrade does not take it, nor do workers: it takes $SigningKey and $publicKey, which deploy/new-release-key.ps1 makes."
 }
 
-Write-Host "Version $($version.SemVer) built into $(Resolve-Path $Output)."
+Write-Host "Version $version built into $(Resolve-Path $Output)."

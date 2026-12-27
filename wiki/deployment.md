@@ -158,6 +158,11 @@ the master keeps in `workers.version`. `deploy/publish.ps1` builds both nodes an
 version from GitVersion (`GitVersion.yml`: trunk-based, no tags, every commit on master raises it by its Conventional
 Commits type; the tool is pinned in `.config/dotnet-tools.json`); ordinary builds stay `1.0.0`.
 
+Whoever has a version takes no other build of it, neither `agentswarm upgrade` nor a worker. So a build with uncommitted changes, which GitVersion
+does not see, gets the time into its version (`deploy/BuildVersion.ps1`). On master that is a pre-release of the next patch, as one of the
+present version would be older than it. A branch's pre-release of that same patch may then count as older than such a build, by the
+alphabet: make these builds on a branch.
+
 ## Releases
 
 `deploy/release.ps1` runs by hand on the machine with the signing key, not in CI: a job runs whatever a pull request holds, and CI
