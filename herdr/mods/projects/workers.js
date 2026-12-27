@@ -113,12 +113,12 @@ export class Workers {
           .child(svg("mods/workspace-chrome/chevron-down.svg").size(13).flex_none()))))
       .when(components.length > 0, (el) => el.child(h_flex().flex_wrap().pl(22).pr(8).pb(3).gap(7).children(components.map((component) => this.componentIcon(worker, component)))))
       .when(Boolean(problem) && !this.busy[id], (el) => el.child(div().id(`problem-${id}`).pl(22).pr(8).tooltip(problem ?? "").child(line(problem ?? "").text_color(t.blocked))))
-      .child(task
+      .when(Boolean(task) || worker.online, (el) => el.child(task
         ? v_flex().id(`task-${id}`).ml(14).mr(4).px(8).py(3).gap(1).rounded(7).hover((s) => s.bg(t.hover)).tooltip(task.title)
           .on_click(() => this.openTask(task))
           .child(div().min_w(0).truncate().text_size(12).child(task.title))
           .when(Boolean(task.lastEvent), (el) => el.child(line(eventOf(task.lastEvent))))
-        : div().pl(22).pr(8).child(line("No task").text_color(t.dim)));
+        : div().pl(22).pr(8).child(line("Idle").text_color(t.dim))));
   }
 
   render(cx) {
