@@ -60,9 +60,9 @@ Task branches are named once, when a task is created, from a template: `Master:B
 (the issue number), `{slug}` (the title in lower-case Latin letters and digits, joined by hyphens, at most 40
 characters), `{taskId}`, `{shortId}` (the id's first eight characters) and `{repo}`. When the template gives no
 usable name (the task has no issue, the title is mostly not in Latin letters, the name is longer than 100
-characters, refused by git or another task's branch in the repository), the task is refused with the reason: give it a name of your
-own then, `branches` in `POST /tasks` or the MCP `create_task` and `queue_draft`. A task nobody is there to name a branch
-for, from an issue assigned to the master's user, gets `agent/{issue}-{shortId}`, and its log says why.
+characters, refused by git or another task's branch in the repository), the branch is called `agent/{issue}-{slug}-{shortId}`, without the
+parts the task has none of, and the task's log says why. To choose a name yourself, give `branches` in `POST /tasks` or the MCP
+`create_task` and `queue_draft`; one that git refuses or another task has is refused with the reason.
 
 ```powershell
 $env:Master__Repositories__app__BranchTemplate = "feature/{issue}-{slug}"

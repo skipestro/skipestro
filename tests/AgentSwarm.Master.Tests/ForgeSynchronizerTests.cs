@@ -163,14 +163,19 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Draft_refused_for_its_branch_leaves_its_issue_free()
+    public async Task Draft_refused_for_a_given_branch_name_leaves_its_issue_free()
     {
         _options.BranchTemplate = "agent/{issue}-{slug}";
         _forge.Issues.Add(new FakeIssue(8, "Добавить файл", "", []) { Assignee = IssueAssignee.Nobody });
         await _sync.ImportIssuesAsync(Ct);
         var draft = Assert.Single(await _tasks.ListAsync(Ct));
 
-        var refused = await _drafts.QueueAsync(draft.Id, new QueueDraftRequest(Description: "The spec."), Ct);
+        await _tasks.CreateAsync("app", "Another", "", Ct, TaskTargets.Resolve(_options, "app", null, null, new Dictionary<string, string> { ["app"] = "fix/file" }).Target);
+
+        var refused = await _drafts.QueueAsync(
+            draft.Id,
+            new QueueDraftRequest(Description: "The spec.", Branches: new Dictionary<string, string> { ["app"] = "fix/file" }),
+            Ct);
 
         // An issue taken here would have its draft queued by the next import, without the spec.
         Assert.Equal(["branches"], refused.Errors.Keys);

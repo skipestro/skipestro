@@ -102,6 +102,14 @@ public sealed class BranchNamesTests
     }
 
     [Theory]
+    [InlineData("Fix it", 42L, "agent/42-fix-it-01234567")]
+    [InlineData("Fix it", null, "agent/fix-it-01234567")]
+    [InlineData("Добавить повтор подключения к NATS", 42L, "agent/42-01234567")]
+    [InlineData("?!", null, "agent/01234567")]
+    public void Fallback_has_the_parts_the_task_gives(string title, long? issue, string branch) =>
+        Assert.Equal(branch, BranchNames.Fallback(Facts(title, issue)));
+
+    [Theory]
     [InlineData("feature/APP-12_retry")]
     [InlineData("agent/42-fix")]
     [InlineData("fix/ошибка")]

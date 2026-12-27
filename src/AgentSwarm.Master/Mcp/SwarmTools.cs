@@ -183,7 +183,7 @@ public sealed class SwarmTools(
         [Description("Per repository, a base branch other than the catalog's.")]
         IReadOnlyDictionary<string, string>? baseBranches = null,
         [Description("The model to run on; omit for the master's default.")] string? model = null,
-        [Description("Per repository, the name of its task branch; omit for the name the branch template makes. If it cannot make one, the call is refused with the reason: give a name then.")]
+        [Description("Per repository, the name of its task branch; omit for the name the branch template makes, or one after the title and the task's id where it cannot.")]
         IReadOnlyDictionary<string, string>? branches = null,
         [Description("The agent to run it, by its name in list_workers, such as claude; omit for the master's default.")] string? agent = null,
         [Description("Components its worker must have beyond what the catalog requires for the repositories, by their names in list_workers, such as docker; the task waits until a worker has them.")]
@@ -209,7 +209,7 @@ public sealed class SwarmTools(
         [Description("Per repository, a base branch other than the catalog's.")]
         IReadOnlyDictionary<string, string>? baseBranches = null,
         [Description("The model to run on; omit for the draft's or the master's default.")] string? model = null,
-        [Description("Per repository, the name of its task branch; omit for the name the branch template makes. If it cannot make one, the call is refused with the reason: give a name then.")]
+        [Description("Per repository, the name of its task branch; omit for the name the branch template makes, or one after the title and the task's id where it cannot.")]
         IReadOnlyDictionary<string, string>? branches = null,
         [Description("The agent to run it, by its name in list_workers, such as claude; omit for the draft's or the master's default.")] string? agent = null,
         [Description("Components its worker must have beyond what the catalog requires for the repositories, by their names in list_workers, such as docker; the task waits until a worker has them. Omit for those the draft has; what is given replaces them.")]

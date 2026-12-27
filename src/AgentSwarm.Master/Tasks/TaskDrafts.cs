@@ -102,15 +102,14 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
 
     /// <summary>
     /// Queues a draft for an agent, with what <paramref name="request"/> gives in place of what the draft says. The
-    /// issue of one that has an issue is assigned to the master's user first, unless someone else took it. A branch
-    /// its template cannot name is refused, unless <paramref name="nameAnyway"/> says that nobody can give it a name.
+    /// issue of one that has an issue is assigned to the master's user first, unless someone else took it.
     /// </summary>
-    public async Task<QueueDraftResult> QueueAsync(string id, QueueDraftRequest? request, CancellationToken cancellationToken, bool nameAnyway = false)
+    public async Task<QueueDraftResult> QueueAsync(string id, QueueDraftRequest? request, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            return await QueueAloneAsync(id, request ?? new QueueDraftRequest(), nameAnyway, cancellationToken);
+            return await QueueAloneAsync(id, request ?? new QueueDraftRequest(), cancellationToken);
         }
         catch (HttpRequestException ex)
         {
@@ -122,7 +121,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
         }
     }
 
-    private async Task<QueueDraftResult> QueueAloneAsync(string id, QueueDraftRequest request, bool nameAnyway, CancellationToken cancellationToken)
+    private async Task<QueueDraftResult> QueueAloneAsync(string id, QueueDraftRequest request, CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         var draft = await connection.QuerySingleOrDefaultAsync<DraftRow>(
@@ -156,7 +155,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
 
         // Before the issue is taken: the import would queue the draft of a taken issue without the spec given here.
         var title = Given(request.Title) ?? draft.Title;
-        if ((await TaskStore.NameBranchesAsync(connection, null, id, target, options.Value, title, draft.IssueNumber, nameAnyway)).Errors is { Count: > 0 } unnamed)
+        if ((await TaskStore.NameBranchesAsync(connection, null, id, target, options.Value, title, draft.IssueNumber)).Errors is { Count: > 0 } unnamed)
         {
             return QueueDraftResult.Refused("branches", [.. unnamed]);
         }
@@ -168,7 +167,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
 
         var at = timeProvider.GetUtcNow();
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        var (named, taken) = await TaskStore.NameBranchesAsync(connection, transaction, id, target, options.Value, title, draft.IssueNumber, nameAnyway);
+        var (named, taken) = await TaskStore.NameBranchesAsync(connection, transaction, id, target, options.Value, title, draft.IssueNumber);
         if (taken.Count > 0)
         {
             return QueueDraftResult.Refused("branches", [.. taken]);

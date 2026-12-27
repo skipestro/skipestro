@@ -54,7 +54,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
 
     /// <summary>
     /// Queues a task on <paramref name="repository"/>; without a target it is worked on alone, and
-    /// without an agent or a model on the master's default. Its branches must have names (<see cref="BranchErrorsAsync"/>).
+    /// without an agent or a model on the master's default. The names given for its branches must do (<see cref="BranchErrorsAsync"/>).
     /// </summary>
     public async Task<TaskView> CreateAsync(
         string repository,
@@ -92,7 +92,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
                 now,
             },
             transaction);
-        var (named, errors) = await NameBranchesAsync(connection, transaction, id, target, _options, title, issue: null, nameAnyway: false);
+        var (named, errors) = await NameBranchesAsync(connection, transaction, id, target, _options, title, issue: null);
         if (errors.Count > 0)
         {
             throw new InvalidOperationException(string.Join(' ', errors));
@@ -180,10 +180,9 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
     }
 
     /// <summary>
-    /// The name of each task branch of a new task: the one given, else the one its template makes. A name that is no
-    /// good, that another task's branch in the repository has or that the template cannot make is an error, which
-    /// whoever creates the task answers with a name of their own; with <paramref name="nameAnyway"/>, where nobody can, a branch
-    /// the template cannot name gets <see cref="BranchNames.Fallback"/>.
+    /// The name of each task branch of a new task: the one given, else the one its template makes, else
+    /// <see cref="BranchNames.Fallback"/>. A given name that is no good or that another task's branch in the repository
+    /// has is an error, since whoever gave it wants that one.
     /// </summary>
     internal static async Task<(IReadOnlyList<NamedRepository> Named, IReadOnlyList<string> Errors)> NameBranchesAsync(
         System.Data.IDbConnection connection,
@@ -192,17 +191,17 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         TaskTarget target,
         MasterOptions options,
         string title,
-        long? issue,
-        bool nameAnyway)
+        long? issue)
     {
         var repositories = new List<NamedRepository>();
         var errors = new List<string>();
         foreach (var repository in target.Repositories)
         {
+            var facts = new BranchFacts(taskId, title, issue, repository.Repository);
             var given = repository.Branch is not null;
             var result = given
                 ? BranchNameResult.Named(repository.Branch!)
-                : BranchNames.FromTemplate(TemplateOf(options, repository.Repository), new BranchFacts(taskId, title, issue, repository.Repository));
+                : BranchNames.FromTemplate(TemplateOf(options, repository.Repository), facts);
             if (result.Name is { } name && await IsBranchTakenAsync(connection, transaction, repository.Repository, name))
             {
                 result = BranchNames.Taken(name, repository.Repository);
@@ -212,25 +211,25 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
             {
                 repositories.Add(new NamedRepository(repository, result.Name));
             }
-            else if (nameAnyway && !given)
+            else if (given)
             {
-                repositories.Add(new NamedRepository(repository, BranchNames.Fallback(taskId, issue), result.Reason));
+                errors.Add($"Branch for '{repository.Repository}': {result.Reason}.");
             }
             else
             {
-                errors.Add($"Branch for '{repository.Repository}': {result.Reason}.{(given ? "" : " Give the branch a name.")}");
+                repositories.Add(new NamedRepository(repository, BranchNames.Fallback(facts), result.Reason));
             }
         }
 
         return (repositories, errors);
     }
 
-    /// <summary>What keeps the branches of a task about to be created as <paramref name="id"/> from being named.</summary>
+    /// <summary>What is wrong with the names given for the branches of a task about to be created as <paramref name="id"/>.</summary>
     public async Task<IReadOnlyList<string>> BranchErrorsAsync(string id, TaskTarget target, string title, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(target);
         await using var connection = await database.OpenAsync(cancellationToken);
-        return (await NameBranchesAsync(connection, null, id, target, _options, title, issue: null, nameAnyway: false)).Errors;
+        return (await NameBranchesAsync(connection, null, id, target, _options, title, issue: null)).Errors;
     }
 
     /// <summary>

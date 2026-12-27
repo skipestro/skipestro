@@ -88,8 +88,8 @@ public sealed class MasterOptions
     /// <summary>
     /// How a task's branches are named where a repository's catalog entry says nothing: a template of
     /// <see cref="Tasks.BranchNames.Placeholders"/>, such as <c>agent/{issue}-{slug}</c>. A task the template
-    /// gives no name, one without an issue for that example, is refused unless a name comes with it; one from an issue is
-    /// then named by <see cref="Tasks.BranchNames.Fallback"/>.
+    /// gives no name, one without an issue for that example, has its branch named by <see cref="Tasks.BranchNames.Fallback"/>
+    /// unless a name comes with it.
     /// </summary>
     public string BranchTemplate { get; set; } = "agent/{taskId}";
 

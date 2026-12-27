@@ -124,14 +124,15 @@ public static partial class BranchNames
     }
 
     /// <summary>
-    /// The name of a branch its template cannot name, for a task nobody is there to name it for: after the task's
-    /// issue, if it has one, and its id.
+    /// The name of a branch its template cannot name: after the task's issue and title, as far as it has an issue and
+    /// the title gives a slug that says something, and its id, which no other task's branch has.
     /// </summary>
-    public static string Fallback(string taskId, long? issue)
+    public static string Fallback(BranchFacts facts)
     {
-        ArgumentNullException.ThrowIfNull(taskId);
-        var shortId = ShortId(taskId);
-        return issue is null ? $"agent/{shortId}" : string.Create(CultureInfo.InvariantCulture, $"agent/{issue}-{shortId}");
+        ArgumentNullException.ThrowIfNull(facts);
+        var (slug, notLatin) = Slug(facts.Title);
+        string?[] parts = [facts.Issue?.ToString(CultureInfo.InvariantCulture), notLatin ? null : slug, ShortId(facts.TaskId)];
+        return $"agent/{string.Join('-', parts.Where(p => !string.IsNullOrEmpty(p)))}";
     }
 
     private static string ShortId(string taskId) => taskId.Length > 8 ? taskId[..8] : taskId;

@@ -57,32 +57,26 @@ public sealed class TaskBranchTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Task_whose_branch_the_template_cannot_name_is_refused_with_the_reason()
+    public async Task Branch_the_template_cannot_name_is_named_after_the_title_and_id_and_the_log_says_why()
     {
-        var result = await _creation.CreateAsync(new CreateTaskRequest("lib", "Retry the push", ""), Ct);
+        var task = await CreateAsync(new CreateTaskRequest("lib", "Retry the push", ""));
 
-        Assert.Null(result.Task);
+        var branch = $"agent/retry-the-push-{task.Id[..8]}";
+        Assert.Equal(branch, Assert.Single(await _tasks.GetRepositoriesAsync(task.Id, Ct)).Branch);
+        var note = Assert.Single(await _tasks.GetEventsAsync(task.Id, Ct), e => e.Kind == TaskEvents.BranchUnnamed);
         Assert.Equal(
-            "Branch for 'lib': the template 'agent/{issue}-{slug}' needs {issue}, and the task has no issue. Give the branch a name.",
-            Assert.Single(result.Errors["branches"]));
-        Assert.Empty(await _tasks.ListAsync(Ct));
+            $"Branch for 'lib' named '{branch}', not from the template: the template 'agent/{{issue}}-{{slug}}' needs {{issue}}, and the task has no issue",
+            note.Summary);
     }
 
     [Fact]
-    public async Task Draft_whose_branch_the_template_cannot_name_waits_for_a_name()
+    public async Task Draft_is_queued_also_if_the_template_cannot_name_its_branch()
     {
         using var drafts = new TaskDrafts(_db.Database, new FakeForges([]), Options.Create(_options), TimeProvider.System);
         var draft = await CreateAsync(new CreateTaskRequest("lib", "Retry the push", "", Draft: true));
 
-        var refused = await drafts.QueueAsync(draft.Id, null, Ct);
-
-        Assert.Equal(ControlOutcome.Refused, refused.Outcome);
-        Assert.Equal(["branches"], refused.Errors.Keys);
-        Assert.Equal(SwarmTaskStatus.Draft, (await _tasks.GetAsync(draft.Id, Ct))!.Status);
-
-        // Where nobody can give one, as for an issue assigned on the forge, the task's id does.
-        Assert.Equal(ControlOutcome.Done, (await drafts.QueueAsync(draft.Id, null, Ct, nameAnyway: true)).Outcome);
-        Assert.Equal($"agent/{draft.Id[..8]}", Assert.Single(await _tasks.GetRepositoriesAsync(draft.Id, Ct)).Branch);
+        Assert.Equal(ControlOutcome.Done, (await drafts.QueueAsync(draft.Id, null, Ct)).Outcome);
+        Assert.Equal($"agent/retry-the-push-{draft.Id[..8]}", Assert.Single(await _tasks.GetRepositoriesAsync(draft.Id, Ct)).Branch);
     }
 
     [Fact]
@@ -107,14 +101,14 @@ public sealed class TaskBranchTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Branch_the_template_names_like_another_tasks_is_refused()
+    public async Task Branch_the_template_names_like_another_tasks_gets_a_name_of_its_own()
     {
         _options.Repositories["app"].BranchTemplate = "fix/{slug}";
         await CreateAsync(new CreateTaskRequest("app", "Retry the push", ""));
 
-        var second = await _creation.CreateAsync(new CreateTaskRequest("app", "Retry the PUSH", ""), Ct);
+        var second = await CreateAsync(new CreateTaskRequest("app", "Retry the PUSH", ""));
 
-        Assert.StartsWith("Branch for 'app': 'fix/retry-the-push' is already the branch of another task in 'app'.", Assert.Single(second.Errors["branches"]), StringComparison.Ordinal);
+        Assert.Equal($"agent/retry-the-push-{second.Id[..8]}", Assert.Single(await _tasks.GetRepositoriesAsync(second.Id, Ct)).Branch);
     }
 
     private async Task<TaskView> CreateAsync(CreateTaskRequest request)
