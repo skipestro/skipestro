@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using AgentSwarm.Contracts;
+using AgentSwarm.Forges;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Master.Workers;
@@ -152,9 +153,10 @@ public sealed class Scheduler(
         {
             try
             {
-                authors[repository.Name] = await repository.Forge.GetCommitAuthorAsync(cancellationToken);
+                var user = await repository.Forge.GetUserAsync(cancellationToken);
+                authors[repository.Name] = new CommitAuthor(user.Name, user.Email ?? CommitAuthor.Default.Email);
             }
-            catch (HttpRequestException ex)
+            catch (ForgeException ex)
             {
                 logger.LogWarning(ex, "Could not ask the forge of repository {Repository} who the master acts as.", repository.Name);
             }

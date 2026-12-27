@@ -1,4 +1,5 @@
 using System.Text;
+using AgentSwarm.Forges;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
@@ -100,7 +101,7 @@ public sealed class TaskReview(SqliteDatabase database, IForgeRegistry forges, T
                 {
                     await CommentAsync(changes, $"Sent back to the agent:\n\n{remarks.Trim()}", cancellationToken);
                 }
-                catch (HttpRequestException ex)
+                catch (ForgeException ex)
                 {
                     logger.LogWarning(ex, "Task {TaskId}: the remarks could not be left on its pull requests.", id);
                 }
@@ -132,7 +133,7 @@ public sealed class TaskReview(SqliteDatabase database, IForgeRegistry forges, T
                     }
                     else if (state == PullRequestState.Open)
                     {
-                        await repository.Issues.CommentAsync(repository.Project, number, text, cancellationToken);
+                        await repository.Forge.CommentPullRequestAsync(repository.Project, number, text, cancellationToken);
                         await repository.Forge.ClosePullRequestAsync(repository.Project, number, cancellationToken);
                     }
                 }
@@ -164,7 +165,7 @@ public sealed class TaskReview(SqliteDatabase database, IForgeRegistry forges, T
         {
             if (change is { OnForge: { } repository, PullNumber: { } number })
             {
-                await repository.Issues.CommentAsync(repository.Project, number, text, cancellationToken);
+                await repository.Forge.CommentPullRequestAsync(repository.Project, number, text, cancellationToken);
             }
         }
     }
@@ -201,7 +202,7 @@ public sealed class TaskReview(SqliteDatabase database, IForgeRegistry forges, T
         {
             return await decide(changes);
         }
-        catch (HttpRequestException ex)
+        catch (ForgeException ex)
         {
             logger.LogWarning(ex, "Task {TaskId}: the forge failed while it was being reviewed.", id);
             return Refused($"The forge failed; the task is still in review. {ex.Message}");

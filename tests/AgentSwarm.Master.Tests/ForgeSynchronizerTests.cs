@@ -1,4 +1,5 @@
 using AgentSwarm.Contracts;
+using AgentSwarm.Forges;
 using AgentSwarm.Master.Events;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Scheduling;
@@ -210,6 +211,21 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         var assign = Assert.Single(await CommandsAsync(MessageTypes.AssignTask)).Envelope.PayloadAs<AssignTask>();
         Assert.Equal(task.Id, assign.TaskId);
         Assert.Equal(new CommitAuthor("Swarm Bot", "bot@forge"), Assert.Single(assign.Repositories).Author);
+    }
+
+    [Fact]
+    public async Task Forge_that_does_not_say_who_the_master_is_holds_up_only_tasks_on_its_repositories()
+    {
+        _forges["api"].Unreachable = true;
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "", []));
+        _forges["api"].Issues.Add(new FakeIssue(8, "Add a call", "", []));
+        await _sync.ImportIssuesAsync(Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["shop", "api", "web"], [WorkerComponent.Agent("claude")]), Ct);
+
+        await _scheduler.AssignQueuedAsync(Ct);
+
+        var tasks = (await _tasks.ListAsync(Ct)).ToDictionary(t => t.Title, t => t.Status);
+        Assert.Equal((SwarmTaskStatus.Assigned, SwarmTaskStatus.Queued), (tasks["Add a file"], tasks["Add a call"]));
     }
 
     [Fact]
@@ -868,7 +884,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
     }
 
     /// <summary>One project of a forge in memory: issues with assignment, labels and comments, pull requests with states and reviews.</summary>
-    private sealed class InMemoryForge(string project) : ITaskSource, IForge
+    private sealed class InMemoryForge(string project) : IIssueTracker, IForge
     {
         public string Project { get; } = project;
         public List<FakeIssue> Issues { get; } = [];
@@ -893,7 +909,13 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
 
         public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken)
         {
-            (Pulls.FirstOrDefault(p => p.Number == issue)?.Comments ?? Issues.Single(i => i.Number == issue).Comments).Add(body);
+            Issues.Single(i => i.Number == issue).Comments.Add(body);
+            return Task.CompletedTask;
+        }
+
+        public Task CommentPullRequestAsync(string project, long number, string body, CancellationToken cancellationToken)
+        {
+            Pulls.Single(p => p.Number == number).Comments.Add(body);
             return Task.CompletedTask;
         }
 
@@ -915,14 +937,14 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
             return Task.FromResult(new PullRequestStatus(pull.State, [.. pull.ChangeRequests]));
         }
 
-        /// <summary>Set to make every merge fail as an unreachable forge does.</summary>
+        /// <summary>Set to make merges and asking for the user fail as an unreachable forge does.</summary>
         public bool Unreachable { get; set; }
 
         public Task<string?> MergePullRequestAsync(string project, long number, string headCommit, CancellationToken cancellationToken)
         {
             if (Unreachable)
             {
-                throw new HttpRequestException("no connection");
+                throw new ForgeException("no connection");
             }
 
             var pull = Pulls.Single(p => p.Number == number);
@@ -952,7 +974,7 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
             return Task.CompletedTask;
         }
 
-        public Task<CommitAuthor> GetCommitAuthorAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new CommitAuthor("Swarm Bot", "bot@forge"));
+        public Task<ForgeUser> GetUserAsync(CancellationToken cancellationToken) =>
+            Unreachable ? throw new ForgeException("no connection") : Task.FromResult(new ForgeUser("Swarm Bot", "bot@forge"));
     }
 }

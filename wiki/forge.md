@@ -2,8 +2,13 @@
 title: Forge Flow
 ---
 
-Code in `Forges/`. `ForgeSyncService` runs `ForgeSynchronizer` in rounds. `ForgejoAdapter` is the only
-`ITaskSource`/`IForge`; `IForgeRegistry` maps catalog repositories to adapters.
+What a task makes of its forge is in the master's `Forges/`: `ForgeSyncService` runs `ForgeSynchronizer` in rounds, and
+`IForgeRegistry` maps catalog repositories to connections. How to talk to a forge is in its adapter ([architecture.md](architecture.md)), an
+`IIssueTracker` and an `IForge`; `ForgejoAdapter` is the only one.
+
+An adapter turns every failure of its API, a timeout too, into a `ForgeException`: callers catch nothing else, so
+any other exception stops work that has nothing to do with that forge. A timeout of `HttpClient` looks like a cancellation, which
+is easily missed.
 
 ## Issues become tasks
 
@@ -21,7 +26,7 @@ stored. Such a draft cannot be deleted, since the next round would bring it back
 
 The same round ends the task of an issue that is no longer open and assigned to the master's user, unless the task is
 `Done` or `Cancelled`: closed, deleted or taken off the master's user, it is `Cancelled` with that reason (see below).
-Each missing issue is asked for on its own (`ITaskSource.GetIssueAsync`), so a list the forge got wrong cancels nothing, and the task's pull
+Each missing issue is asked for on its own (`IIssueTracker.GetIssueAsync`), so a list the forge got wrong cancels nothing, and the task's pull
 requests are checked first, since merging one with `Closes #N` closes the issue too and the task must end `Done`.
 A retried task whose issue is still closed or unassigned is cancelled again on the next round; the task of an
 issue assigned again is imported anew only once the old one is deleted.

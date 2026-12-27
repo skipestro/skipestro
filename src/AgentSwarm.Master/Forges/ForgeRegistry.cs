@@ -1,11 +1,12 @@
+using AgentSwarm.Forges;
 using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Master.Forges;
 
 /// <summary>A catalog repository that lives on a forge, with the adapters to reach it.</summary>
-public sealed record ForgeRepository(string Name, CatalogRepository Catalog, string Project, ITaskSource Issues, IForge Forge);
+public sealed record ForgeRepository(string Name, CatalogRepository Catalog, string Project, IIssueTracker Issues, IForge Forge);
 
-/// <summary>Hands out the task source and forge adapters of the catalog's repositories.</summary>
+/// <summary>Hands out the issue trackers and forges of the catalog's repositories.</summary>
 public interface IForgeRegistry
 {
     /// <summary>The catalog repositories that live on a forge.</summary>
@@ -15,27 +16,24 @@ public interface IForgeRegistry
     ForgeRepository? Find(string name);
 }
 
-/// <summary>Builds one adapter per configured forge.</summary>
+/// <summary>Connects to every configured forge, through the factory of its type.</summary>
 public sealed class ForgeRegistry : IForgeRegistry, IDisposable
 {
-    private readonly List<IDisposable> _adapters = [];
+    private readonly Dictionary<string, IForgeConnection> _connections = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ForgeRepository> _repositories = new(StringComparer.Ordinal);
 
-    public ForgeRegistry(IOptions<MasterOptions> options)
+    public ForgeRegistry(IOptions<MasterOptions> options, IEnumerable<IForgeFactory> factories)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var adapters = new Dictionary<string, ForgejoAdapter>(StringComparer.Ordinal);
+        var types = factories.ToDictionary(f => f.Type, StringComparer.OrdinalIgnoreCase);
         foreach (var (name, forge) in options.Value.Forges)
         {
-            if (!string.Equals(forge.Type, "forgejo", StringComparison.OrdinalIgnoreCase))
+            if (!types.TryGetValue(forge.Type, out var factory))
             {
-                throw new InvalidOperationException($"Forge '{name}' is of type '{forge.Type}'; only 'forgejo' is supported.");
+                throw new InvalidOperationException($"Forge '{name}' is of type '{forge.Type}'; supported: {string.Join(", ", types.Keys.Order(StringComparer.Ordinal))}.");
             }
 
-            var url = forge.Url.EndsWith('/') ? forge.Url : forge.Url + "/";
-            var adapter = new ForgejoAdapter(new Uri(url), forge.Token);
-            adapters[name] = adapter;
-            _adapters.Add(adapter);
+            _connections[name] = factory.Connect(new ForgeSettings(forge.Url, forge.Token));
         }
 
         foreach (var (name, repository) in options.Value.Repositories)
@@ -45,7 +43,7 @@ public sealed class ForgeRegistry : IForgeRegistry, IDisposable
                 continue;
             }
 
-            if (!adapters.TryGetValue(repository.Forge, out var adapter))
+            if (!_connections.TryGetValue(repository.Forge, out var connection))
             {
                 throw new InvalidOperationException($"Repository '{name}' refers to forge '{repository.Forge}', which is not configured.");
             }
@@ -55,7 +53,7 @@ public sealed class ForgeRegistry : IForgeRegistry, IDisposable
                 throw new InvalidOperationException($"Repository '{name}' is on forge '{repository.Forge}' but names no project.");
             }
 
-            _repositories[name] = new ForgeRepository(name, repository, repository.Project, adapter, adapter);
+            _repositories[name] = new ForgeRepository(name, repository, repository.Project, connection.Issues, connection.Forge);
         }
     }
 
@@ -65,9 +63,9 @@ public sealed class ForgeRegistry : IForgeRegistry, IDisposable
 
     public void Dispose()
     {
-        foreach (var adapter in _adapters)
+        foreach (var connection in _connections.Values)
         {
-            adapter.Dispose();
+            connection.Dispose();
         }
     }
 }

@@ -1,4 +1,5 @@
 using AgentSwarm.Master.Events;
+using AgentSwarm.Forges.Forgejo;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Mcp;
 using AgentSwarm.Master.Scheduling;
@@ -92,6 +93,7 @@ public static class MasterApp
         builder.Services.AddSingleton<WorkerReconciler>();
         builder.Services.AddHostedService<MasterMessagingService>();
         builder.Services.AddHostedService<SchedulerService>();
+        builder.Services.AddForgejo();
         builder.Services.AddSingleton<IForgeRegistry, ForgeRegistry>();
         builder.Services.AddSingleton<ForgeSynchronizer>();
         builder.Services.AddSingleton<TaskReview>();

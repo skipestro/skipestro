@@ -1,5 +1,5 @@
-using AgentSwarm.Contracts;
-using AgentSwarm.Master.Forges;
+using AgentSwarm.Forges;
+using AgentSwarm.Forges.Forgejo;
 
 namespace AgentSwarm.IntegrationTests;
 
@@ -31,12 +31,12 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
     }
 
     [Fact]
-    public async Task Commit_author_is_the_user_of_the_token_by_full_name_else_by_login()
+    public async Task User_the_master_acts_as_is_that_of_the_token_by_full_name_else_by_login()
     {
         using var named = new ForgejoAdapter(fixture.Server.Url, await fixture.Server.CreateUserWithTokenAsync("named", "Swarm Bot"));
 
-        Assert.Equal(new CommitAuthor("Swarm Bot", "named@localhost"), await named.GetCommitAuthorAsync(Ct));
-        Assert.Equal(new CommitAuthor("bot", "bot@localhost"), await fixture.Adapter.GetCommitAuthorAsync(Ct));
+        Assert.Equal(new ForgeUser("Swarm Bot", "named@localhost"), await named.GetUserAsync(Ct));
+        Assert.Equal(new ForgeUser("bot", "bot@localhost"), await fixture.Adapter.GetUserAsync(Ct));
     }
 
     [Fact]
@@ -135,6 +135,8 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
         Assert.Contains("conflict", conflict, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(PullRequestState.Open, (await fixture.Adapter.GetPullRequestAsync(project, second.Number, Ct)).State);
 
+        await fixture.Adapter.CommentPullRequestAsync(project, second.Number, "Declined.", Ct);
+        Assert.Equal(["Declined."], await fixture.Server.CommentsAsync(project, second.Number));
         await fixture.Adapter.ClosePullRequestAsync(project, second.Number, Ct);
         Assert.Equal(PullRequestState.ClosedWithoutMerge, (await fixture.Adapter.GetPullRequestAsync(project, second.Number, Ct)).State);
     }

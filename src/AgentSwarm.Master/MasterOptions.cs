@@ -213,7 +213,7 @@ public sealed class McpOptions
 /// <summary>One forge: where it is and how the master's bot user signs in.</summary>
 public sealed class ForgeOptions
 {
-    /// <summary>Kind of forge; only <c>forgejo</c> for now.</summary>
+    /// <summary>Kind of forge, by which its adapter is chosen; only <c>forgejo</c> for now.</summary>
     public string Type { get; set; } = "forgejo";
 
     /// <summary>Web address of the forge, e.g. https://forge.example/.</summary>

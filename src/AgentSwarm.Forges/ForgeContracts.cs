@@ -1,6 +1,4 @@
-using AgentSwarm.Contracts;
-
-namespace AgentSwarm.Master.Forges;
+namespace AgentSwarm.Forges;
 
 /// <summary>Whom an issue is assigned to; the master's user counts also among others.</summary>
 public enum IssueAssignee
@@ -17,6 +15,12 @@ public sealed record SourceIssue(long Number, string Title, string Body, string 
 
 /// <summary>Whether an issue is open, and whom it is assigned to.</summary>
 public sealed record IssueStatus(bool Open, IssueAssignee Assignee);
+
+/// <summary>
+/// A user of the forge: <paramref name="Name"/> is the full name, else the login, and <paramref name="Email"/> the address
+/// by which the forge links commits to the account, or null if it tells none.
+/// </summary>
+public sealed record ForgeUser(string Name, string? Email);
 
 /// <summary>A pull request as the forge numbers and shows it.</summary>
 public sealed record PullRequest(long Number, string Url);
@@ -42,7 +46,8 @@ public sealed record PullRequestStatus(PullRequestState State, IReadOnlyList<Cha
 /// Where tasks come from: open issues, ready for an agent once assigned to the forge user the master acts as and
 /// drafts while nobody has them, kept informed through comments. A project is the repository's path on the forge, e.g. <c>team/app</c>.
 /// </summary>
-public interface ITaskSource
+/// <remarks>Every call fails with a <see cref="ForgeException"/> and nothing else, unless it was cancelled.</remarks>
+public interface IIssueTracker
 {
     /// <summary>Every open issue.</summary>
     Task<IReadOnlyList<SourceIssue>> FetchOpenAsync(string project, CancellationToken cancellationToken);
@@ -60,6 +65,7 @@ public interface ITaskSource
 }
 
 /// <summary>The Git host's API: pull requests and their reviews. Git itself runs on the workers.</summary>
+/// <remarks>Every call fails with a <see cref="ForgeException"/> and nothing else, unless it was cancelled.</remarks>
 public interface IForge
 {
     /// <summary>
@@ -86,12 +92,16 @@ public interface IForge
     /// <summary>Closes the pull request without merging it.</summary>
     Task ClosePullRequestAsync(string project, long number, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Leaves a comment on the pull request. Not the same as commenting on an issue: only some forges number the two together.
+    /// </summary>
+    Task CommentPullRequestAsync(string project, long number, string body, CancellationToken cancellationToken);
+
     /// <summary>Replaces the pull request's description.</summary>
     Task UpdatePullRequestBodyAsync(string project, long number, string body, CancellationToken cancellationToken);
 
     /// <summary>
-    /// The user the master acts as, as the author of the agent's commits: its full name, else its login,
-    /// and its email, so that the forge links the commits to that account.
+    /// The user the master acts as, who is also the author of the agent's commits.
     /// </summary>
-    Task<CommitAuthor> GetCommitAuthorAsync(CancellationToken cancellationToken);
+    Task<ForgeUser> GetUserAsync(CancellationToken cancellationToken);
 }

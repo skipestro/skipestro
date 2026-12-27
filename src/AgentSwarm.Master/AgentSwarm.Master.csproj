@@ -5,6 +5,8 @@
     <RunWorkingDirectory>$(MSBuildProjectDirectory)</RunWorkingDirectory>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\AgentSwarm.Forges.Forgejo\AgentSwarm.Forges.Forgejo.csproj" />
+    <ProjectReference Include="..\AgentSwarm.Forges\AgentSwarm.Forges.csproj" />
     <ProjectReference Include="..\AgentSwarm.Messaging\AgentSwarm.Messaging.csproj" />
   </ItemGroup>
   <ItemGroup>

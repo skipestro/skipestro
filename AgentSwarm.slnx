@@ -2,6 +2,8 @@
   <Folder Name="/src/">
     <Project Path="src/AgentSwarm.Cli/AgentSwarm.Cli.csproj" />
     <Project Path="src/AgentSwarm.Contracts/AgentSwarm.Contracts.csproj" />
+    <Project Path="src/AgentSwarm.Forges/AgentSwarm.Forges.csproj" />
+    <Project Path="src/AgentSwarm.Forges.Forgejo/AgentSwarm.Forges.Forgejo.csproj" />
     <Project Path="src/AgentSwarm.Master/AgentSwarm.Master.csproj" />
     <Project Path="src/AgentSwarm.Messaging/AgentSwarm.Messaging.csproj" />
     <Project Path="src/AgentSwarm.Updater/AgentSwarm.Updater.csproj" />
@@ -11,6 +13,7 @@
     <Project Path="tests/AgentSwarm.Cli.Tests/AgentSwarm.Cli.Tests.csproj" />
     <Project Path="tests/AgentSwarm.FakeHc/AgentSwarm.FakeHc.csproj" />
     <Project Path="tests/AgentSwarm.FakeSsh/AgentSwarm.FakeSsh.csproj" />
+    <Project Path="tests/AgentSwarm.Forges.Tests/AgentSwarm.Forges.Tests.csproj" />
     <Project Path="tests/AgentSwarm.IntegrationTests/AgentSwarm.IntegrationTests.csproj" />
     <Project Path="tests/AgentSwarm.Master.Tests/AgentSwarm.Master.Tests.csproj" />
     <Project Path="tests/AgentSwarm.Messaging.Tests/AgentSwarm.Messaging.Tests.csproj" />

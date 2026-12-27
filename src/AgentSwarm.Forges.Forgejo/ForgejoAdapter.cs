@@ -3,12 +3,11 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using AgentSwarm.Contracts;
 
-namespace AgentSwarm.Master.Forges;
+namespace AgentSwarm.Forges.Forgejo;
 
 /// <summary>Issues and pull requests of one Forgejo instance, through its REST API.</summary>
-public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
+public sealed class ForgejoAdapter : IIssueTracker, IForge, IForgeConnection
 {
     private const int PageSize = 50;
 
@@ -34,6 +33,10 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }
 
+    IIssueTracker IForgeConnection.Issues => this;
+
+    IForge IForgeConnection.Forge => this;
+
     public async Task<IReadOnlyList<SourceIssue>> FetchOpenAsync(string project, CancellationToken cancellationToken)
     {
         var login = await LoginAsync(cancellationToken);
@@ -53,14 +56,14 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
 
     public async Task<IssueStatus?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken)
     {
-        using var response = await _http.GetAsync(new Uri($"repos/{project}/issues/{issue}", UriKind.Relative), cancellationToken);
+        using var response = await RequestAsync(HttpMethod.Get, $"repos/{project}/issues/{issue}", null, cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             return null;
         }
 
         await EnsureSuccessAsync(response, cancellationToken);
-        var dto = (await response.Content.ReadFromJsonAsync<IssueStatusDto>(Json, cancellationToken))!;
+        var dto = await ReadAsync<IssueStatusDto>(response, cancellationToken);
         var login = await LoginAsync(cancellationToken);
         return new IssueStatus(dto.State == "open", AssigneeOf(dto.Assignees, login));
     }
@@ -149,7 +152,7 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
         };
         for (var attempt = 1; ; attempt++)
         {
-            using var response = await _http.PostAsJsonAsync(new Uri($"repos/{project}/pulls/{number}/merge", UriKind.Relative), body, cancellationToken);
+            using var response = await RequestAsync(HttpMethod.Post, $"repos/{project}/pulls/{number}/merge", body, cancellationToken);
             if (response.StatusCode is not (HttpStatusCode.MethodNotAllowed or HttpStatusCode.Conflict))
             {
                 await EnsureSuccessAsync(response, cancellationToken);
@@ -172,14 +175,18 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
     public Task ClosePullRequestAsync(string project, long number, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Patch, $"repos/{project}/pulls/{number}", new { state = "closed" }, cancellationToken);
 
+    // Forgejo keeps the comments of a pull request with those of its issue, under one number.
+    public Task CommentPullRequestAsync(string project, long number, string body, CancellationToken cancellationToken) =>
+        CommentAsync(project, number, body, cancellationToken);
+
     public void Dispose() => _http.Dispose();
 
-    public async Task<CommitAuthor> GetCommitAuthorAsync(CancellationToken cancellationToken)
+    public async Task<ForgeUser> GetUserAsync(CancellationToken cancellationToken)
     {
         var user = await UserAsync(cancellationToken);
-        return new CommitAuthor(
+        return new ForgeUser(
             string.IsNullOrWhiteSpace(user.FullName) ? user.Login : user.FullName.Trim(),
-            string.IsNullOrWhiteSpace(user.Email) ? CommitAuthor.Default.Email : user.Email);
+            string.IsNullOrWhiteSpace(user.Email) ? null : user.Email);
     }
 
     /// <summary>The login of the user whose token the adapter holds.</summary>
@@ -189,26 +196,56 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
     private async Task<UserDto> UserAsync(CancellationToken cancellationToken) =>
         _user ??= await GetAsync<UserDto>("user", cancellationToken);
 
-    private async Task<T> GetAsync<T>(string path, CancellationToken cancellationToken)
-    {
-        using var response = await _http.GetAsync(new Uri(path, UriKind.Relative), cancellationToken);
-        await EnsureSuccessAsync(response, cancellationToken);
-        return (await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken))!;
-    }
+    private Task<T> GetAsync<T>(string path, CancellationToken cancellationToken) => SendAsync<T>(HttpMethod.Get, path, null, cancellationToken);
 
     private async Task SendAsync(HttpMethod method, string path, object body, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative)) { Content = JsonContent.Create(body, options: Json) };
-        using var response = await _http.SendAsync(request, cancellationToken);
+        using var response = await RequestAsync(method, path, body, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
     }
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string path, object body, CancellationToken cancellationToken)
+    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative)) { Content = JsonContent.Create(body, options: Json) };
-        using var response = await _http.SendAsync(request, cancellationToken);
+        using var response = await RequestAsync(method, path, body, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
-        return (await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken))!;
+        return await ReadAsync<T>(response, cancellationToken);
+    }
+
+    /// <summary>Sends a request and returns whatever the forge answers; only no answer at all is a failure here.</summary>
+    private async Task<HttpResponseMessage> RequestAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative));
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body, options: Json);
+        }
+
+        try
+        {
+            return await _http.SendAsync(request, cancellationToken);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new ForgeException($"Forgejo could not be reached for {method} {path}: {ex.Message}", ex);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            // How HttpClient reports its own timeout.
+            throw new ForgeException($"Forgejo did not answer {method} {path} in time.", ex);
+        }
+    }
+
+    private static async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken) ?? throw new JsonException("The answer is null.");
+        }
+        catch (JsonException ex)
+        {
+            // A proxy in front of the forge may answer with a page of its own.
+            throw new ForgeException($"Forgejo's answer to {response.RequestMessage?.Method} {response.RequestMessage?.RequestUri} cannot be read: {ex.Message}", ex);
+        }
     }
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
@@ -216,10 +253,10 @@ public sealed class ForgejoAdapter : ITaskSource, IForge, IDisposable
         if (!response.IsSuccessStatusCode)
         {
             var text = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new HttpRequestException(
-                $"Forgejo answered {(int)response.StatusCode} to {response.RequestMessage?.Method} {response.RequestMessage?.RequestUri}: {text}",
-                null,
-                response.StatusCode == 0 ? HttpStatusCode.InternalServerError : response.StatusCode);
+            throw new ForgeException($"Forgejo answered {(int)response.StatusCode} to {response.RequestMessage?.Method} {response.RequestMessage?.RequestUri}: {text}")
+            {
+                RetryAfter = response.Headers.RetryAfter?.Delta,
+            };
         }
     }
 

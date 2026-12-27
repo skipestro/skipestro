@@ -22,7 +22,7 @@ so that a draft reserves no branch name and its branch is named after the final 
 `Scheduler` (on a timer) picks a registered, online worker that serves every one of those repositories, runs no
 other task and registered the task's agent and the components it needs as ready, sets `Assigned` and enqueues `AssignTask` in one
 transaction. `AssignTask` carries the workspace layout appended to the prompt, and per repository its branch and the forge user the
-master acts as (`IForge.GetCommitAuthorAsync`) as the author of the agent's commits.
+master acts as (`IForge.GetUserAsync`) as the author of the agent's commits.
 
 A task without an agent of its own gets `Master:DefaultAgent` when it is first assigned, and keeps it from then on: only
 the agent that ran a session can resume it. The scheduler never falls back to another agent; `TaskAttention` says what

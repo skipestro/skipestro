@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgentSwarm.Forges;
 using AgentSwarm.Master.Forges;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
@@ -111,7 +112,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
         {
             return await QueueAloneAsync(id, request ?? new QueueDraftRequest(), cancellationToken);
         }
-        catch (HttpRequestException ex)
+        catch (ForgeException ex)
         {
             return QueueDraftResult.Refused("issue", $"The forge failed; the task is still a draft. {ex.Message}");
         }
