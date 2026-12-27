@@ -9,6 +9,15 @@ Testcontainers; the Forgejo tests start `codeberg.org/forgejo/forgejo:<version>-
 `ForgejoServer`), whose pull requests update asynchronously after a push — wait for them rather than asserting at
 once.
 
+## Linux in CI, Windows here
+
+CI (`.forgejo/workflows/ci.yml`) runs the tests in a Linux container, on pull requests and on `master`. What only
+Windows can do is skipped there with `Assert.SkipUnless` and its reason: the batch files standing in for workers and
+`hc`, the worker's `.exe`, folders kept by an open file. A green CI says nothing about these, so run the whole suite on
+Windows as well.
+
+Test processes may share the machine with a whole suite: a time limit in a test has to leave room for PowerShell to start.
+
 ## Shared helpers and internals
 
 Test helpers shared across projects (`tests/Shared/*`, `TestDatabase.cs`, `NatsServer.cs`) are linked with

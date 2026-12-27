@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: docker
+    timeout-minutes: 20
+    container:
+      image: mcr.microsoft.com/dotnet/sdk:10.0
+    env:
+      # The Docker of the runner, for the containers the tests start.
+      DOCKER_HOST: tcp://127.0.0.1:2375
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      # Node also runs the actions below.
+      - name: Install Node and ssh
+        run: apt-get update -qq && apt-get install -y -qq nodejs openssh-client > /dev/null
+
+      # GitVersion needs the whole history.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore
+        run: dotnet restore AgentSwarm.slnx
+
+      - name: Build
+        run: dotnet build AgentSwarm.slnx --no-restore
+
+      - name: Test
+        run: dotnet test --solution AgentSwarm.slnx --no-build --no-ansi --no-progress

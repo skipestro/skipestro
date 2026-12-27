@@ -19,10 +19,10 @@
 > - **After a change, fix what it made wrong.** Correct or delete the stale text in place — never append a note
 >   about what changed.
 
-- [build-run.md](build-run.md) — build and test platform, analyzers as errors, central package versions, the
-  machine's old git
-- [testing.md](testing.md) — containers the tests start, helpers shared across test projects, test hosts, the
-  fake herdr-core
+- [build-run.md](build-run.md) — build and test platform, analyzers as errors, central package versions,
+  CI's runner, the machine's old git
+- [testing.md](testing.md) — what CI on Linux leaves out, containers the tests start, helpers shared across test
+  projects, test hosts, the fake herdr-core
 - [architecture.md](architecture.md) — projects and their dependencies, SQLite schemas and migrations,
   configuration binding
 - [messaging.md](messaging.md) — the outbox/inbox invariant, streams and subjects, registration and
