@@ -147,11 +147,13 @@ public sealed class ForgeSynchronizer(
                        t.issue_reported AS Reported, t.error AS Error, t.end_status AS EndStatus,
                        (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id) AS Changes,
                        (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id AND c.pr_number IS NULL) AS ChangesWithoutPullRequest,
-                       (SELECT GROUP_CONCAT(c.pr_url, ' ') FROM task_changes c WHERE c.task_id = t.id) AS PullRequestUrls
+                       (SELECT GROUP_CONCAT(c.pr_url, ' ') FROM task_changes c WHERE c.task_id = t.id) AS PullRequestUrls,
+                       CASE WHEN t.status = @inReview AND NOT EXISTS (SELECT 1 FROM task_changes c WHERE c.task_id = t.id)
+                            THEN (SELECT r.report FROM task_runs r WHERE r.task_id = t.id ORDER BY r.number DESC LIMIT 1) END AS Report
                 FROM tasks t
                 WHERE t.issue_number IS NOT NULL AND t.status <> @draft
                 """,
-                new { draft = SwarmTaskStatus.Draft })).ToList();
+                new { draft = SwarmTaskStatus.Draft, inReview = SwarmTaskStatus.InReview })).ToList();
         }
 
         foreach (var row in rows)
@@ -549,7 +551,7 @@ public sealed class ForgeSynchronizer(
 
     private static string Stage(IssueRow row) => row.Status switch
     {
-        SwarmTaskStatus.InReview when row.Changes > 0 && row.ChangesWithoutPullRequest == 0 => Reported.Review,
+        SwarmTaskStatus.InReview when row.ChangesWithoutPullRequest == 0 => Reported.Review,
         SwarmTaskStatus.Failed => Reported.Failed,
         SwarmTaskStatus.Done => Reported.Done,
         SwarmTaskStatus.Cancelled => Reported.Cancelled,
@@ -560,6 +562,7 @@ public sealed class ForgeSynchronizer(
 
     private static string? Comment(IssueRow row, string wanted) => wanted switch
     {
+        Reported.Review when row.Changes == 0 => $"The agent changed nothing. Its report, which waits for a person to accept it:\n\n{row.Report}",
         Reported.Review when row.Reported == Reported.Rework => $"Review worked in: {row.PullRequestUrls}",
         Reported.Review => $"Ready for review: {row.PullRequestUrls}",
         Reported.Failed => $"The agent could not finish this: {row.Error}",
@@ -584,6 +587,9 @@ public sealed class ForgeSynchronizer(
         public long Changes { get; init; }
         public long ChangesWithoutPullRequest { get; init; }
         public string? PullRequestUrls { get; init; }
+
+        /// <summary>The agent's report on a task in review that changed nothing.</summary>
+        public string? Report { get; init; }
     }
 
     /// <summary>A pushed branch of a task in review, with its pull request once there is one.</summary>

@@ -67,6 +67,7 @@ a task's changes are copies of it too.
 - A task in review is decided on in the tab with its changes, not in the list, so that nothing is merged unseen. The
   changes come from the person's own clone, not from the master, which has none, or the worker, which may be off: a
   repository without a workspace in `projects.json` has no diff.
+- A task that changed nothing has a tab with its report instead, with the same decisions.
 - Without a pull request accepting merges nothing, so the button there says that the branch is kept.
 - Comments on a diff's lines are kept in Herdr's shared values, as its `localStorage` is apart for each tab and dialog, and are never put on the lines of a pull request. Each
   has its commit and the lines themselves: after another push the numbers may mean other lines, so such a comment is

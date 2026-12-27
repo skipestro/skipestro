@@ -44,6 +44,9 @@ its tasks. Do not add a lease that re-plans on its own.
 task) and moves the task to `Running`, then `InReview` / `Failed` / `Cancelled`. A `TaskUsage` goes into `message_usage` ([usage.md](usage.md)). A failed or
 cancelled result also sends `ReleaseTask`, so the worker drops that working copy and a retry starts afresh.
 
+A success without changes goes to review too, by its report: a question or an experiment may need none, and only a person can tell that from
+work left undone. Without a report there is nothing to judge, so it fails; that is also what a worker too old to send one gets.
+
 ## Assignment numbers and reconciliation
 
 Every assignment of a task (the scheduler's, so also after a requeue, retry or re-planning) raises

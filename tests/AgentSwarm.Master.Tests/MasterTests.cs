@@ -532,7 +532,7 @@ public sealed class MasterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Success_without_changes_counts_as_a_failure()
+    public async Task Success_without_changes_or_a_report_counts_as_a_failure()
     {
         var task = await AssignedTaskAsync();
 
@@ -541,6 +541,18 @@ public sealed class MasterTests : IAsyncLifetime
         var view = (await _tasks.GetAsync(task.Id, Ct))!;
         Assert.Equal(SwarmTaskStatus.Failed, view.Status);
         Assert.Contains("without changing", view.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Success_without_changes_waits_for_review_with_its_report()
+    {
+        var task = await RunningTaskAsync();
+
+        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [], "s-1", Report: "It is 42."));
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal((SwarmTaskStatus.InReview, null), (view.Status, view.Error));
+        Assert.Empty(await _tasks.GetChangesAsync(task.Id, Ct));
     }
 
     [Fact]

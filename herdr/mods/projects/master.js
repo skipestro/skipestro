@@ -8,6 +8,13 @@ export async function cards() {
   return response.json();
 }
 
+/** What the agent of a task said at the end of its last finished run, or null. */
+export async function report(id) {
+  const response = await fetch(`${MASTER}/tasks/${id}`);
+  if (!response.ok) throw new Error(`The master answered ${response.status}.`);
+  return (await response.json()).report ?? null;
+}
+
 /** The registered workers, and the tunnels to the machines the master can start and stop them on. */
 export async function workers() {
   return Promise.all(["/workers", "/tunnels"].map(async (path) => {

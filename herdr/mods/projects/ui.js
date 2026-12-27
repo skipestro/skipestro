@@ -42,5 +42,5 @@ export function decide(form, card) {
   const commits = Object.fromEntries(card.changes.map((change) => [change.repository, change.commitSha]));
   const merges = card.changes.some((change) => change.pullRequestUrl);
   // The remarks are more than a line, and the comments to go with them are listed.
-  ask(form, { id: card.id, title: card.title, merges, commits }, form === "send-back" && readComments(card.id).length ? 620 : 460);
+  ask(form, { id: card.id, title: card.title, merges, unchanged: card.changes.length === 0, commits }, form === "send-back" && readComments(card.id).length ? 620 : 460);
 }

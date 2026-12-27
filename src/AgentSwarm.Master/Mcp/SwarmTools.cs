@@ -296,7 +296,7 @@ public sealed class SwarmTools(
     }
 
     [McpServerTool(Name = "accept_task", Destructive = true)]
-    [Description("Accepts a task in review: merges its pull requests into their base branches and ends the task as done. " +
+    [Description("Accepts a task in review: merges its pull requests into their base branches and ends the task as done. One that changed nothing has only its report, see get_task. " +
         "Accepting is a person's decision; ask before calling. If a pull request cannot be merged, the error says why and the task stays in review.")]
     public Task<TaskView> AcceptTaskAsync(
         [Description("The task id.")] string id,
@@ -313,7 +313,7 @@ public sealed class SwarmTools(
         DecidedAsync(id, review.SendBackAsync(id, remarks, cancellationToken), cancellationToken);
 
     [McpServerTool(Name = "decline_task", Destructive = true)]
-    [Description("Declines a task in review: closes its pull requests without merging and cancels the task. Declining is a person's " +
+    [Description("Declines a task in review: closes its pull requests, if it has any, without merging and cancels the task. Declining is a person's " +
         "decision; ask before calling.")]
     public Task<TaskView> DeclineTaskAsync(
         [Description("The task id.")] string id,

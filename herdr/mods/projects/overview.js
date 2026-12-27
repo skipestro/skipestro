@@ -3,7 +3,7 @@ import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, notify, panes, readTextFile, run, setShared, shared, spaces, terminals, theme } from "herdr";
 import { parseProjects } from "./catalog.js";
-import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, reasonOf, repositoriesOf, reviewsOf, spent, stateOf, stepsOf, tabOf, timeOf, versionLine, versionOf, waitOf, workspaceFor } from "./board.js";
+import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, reasonOf, reportTab, repositoriesOf, reviewsOf, spent, stateOf, stepsOf, tabOf, timeOf, versionLine, versionOf, waitOf, workspaceFor } from "./board.js";
 import { dropComments } from "./comments.js";
 import { cards, post, update } from "./master.js";
 import { action, ask, orange } from "./ui.js";
@@ -50,11 +50,12 @@ export class Overview {
     });
   }
 
-  // A pane without a name is headed by its mod's, "projects". Only the overview and the tasks' changes are in panes: the
+  // A pane without a name is headed by its mod's, "projects". Only the overview and the tasks' changes and reports are in panes: the
   // panel is a block of the layout, and the dialogs are overlays.
   namePane() {
-    const diffs = new Set(spaces().flatMap((s) => s.tabs).filter((tab) => tab.name?.startsWith("Diff: ")).map((tab) => tab.id));
-    for (const { pane, tab } of panes().filter((p) => p.mod === "projects" && !p.name)) run("pane.rename", { pane, name: diffs.has(tab) ? "Changes" : "Tasks" });
+    const tabs = new Map(spaces().flatMap((s) => s.tabs).map((tab) => [tab.id, tab.name ?? ""]));
+    const nameOf = (tab) => tabs.get(tab)?.startsWith("Diff: ") ? "Changes" : tabs.get(tab)?.startsWith("Report: ") ? "Report" : "Tasks";
+    for (const { pane, tab } of panes().filter((p) => p.mod === "projects" && !p.name)) run("pane.rename", { pane, name: nameOf(tab) });
   }
 
   choose(name, cx) {
@@ -143,10 +144,13 @@ export class Overview {
   }
 
   openDiff(card, change) {
-    const name = diffTab(change);
+    this.openTab(diffTab(change), { view: "diff", task: card.id, repository: change.repository });
+  }
+
+  openTab(name, props) {
     const tab = spaces().flatMap((s) => s.tabs).find((tab) => tab.name === name);
     if (tab) run("tab.select", { id: tab.id });
-    else run("tab.new", { name, mod: "projects", props: { view: "diff", task: card.id, repository: change.repository } });
+    else run("tab.new", { name, mod: "projects", props });
   }
 
   /**
@@ -212,6 +216,8 @@ export class Overview {
           .when(about.length > 1, (el) => el.child(div().flex_none().child(`${about[0]} · `)))
           .child(div().flex_1().min_w(0).text_color(this.stateColor(waitOf(card))).child(about.at(-1) ?? ""))))
         .when(changed, (el) => el.child(this.renderChanges(card)))
+        // Like changes, a report is decided on where it is read.
+        .when(review && !changed, (el) => el.child(h_flex().child(action(`report-${card.id}`, "View report", () => this.openTab(reportTab(card), { view: "report", task: card.id })))))
         .when(steps.length > 0, (el) => el.child(this.renderSteps(card, steps)));
     };
     const count = (title, list, color) => h_flex().gap(6).text_color(color).child(title).child(div().text_color(t.dim).child(String(list.length)));

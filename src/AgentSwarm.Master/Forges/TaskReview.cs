@@ -14,7 +14,7 @@ public sealed record ReviewDecision(ControlOutcome Outcome, string? Error = null
 /// <summary>
 /// Decides on a task in review from the master rather than on its forge: accepted (its pull requests are merged),
 /// sent back to its session with remarks, or declined (its pull requests are closed). A repository on no forge has
-/// no pull request, and its pushed branch is left to a person.
+/// no pull request, and its pushed branch is left to a person; a task that changed nothing has only its report to judge.
 /// </summary>
 /// <remarks>
 /// The forge comes first and the task's state after it, so a decision that failed halfway is made by asking again:
@@ -23,7 +23,9 @@ public sealed record ReviewDecision(ControlOutcome Outcome, string? Error = null
 public sealed class TaskReview(SqliteDatabase database, IForgeRegistry forges, TaskControl control, ILogger<TaskReview> logger)
 {
     /// <summary>Heads the remarks a session is sent back with.</summary>
-    public const string Remarks = "Your work on this task was reviewed and is sent back. Work these remarks in, commit and stop.\n\n";
+    public const string Remarks =
+        "Your work on this task was reviewed and is sent back. Work these remarks in, commit what you changed, if anything, and stop. "
+        + "If the result is a report rather than changes, end with the whole report again, not only with what is new in it.\n\n";
 
     /// <summary>
     /// Merges the task's pull requests, one after another, and ends the task as done. Only the commits its worker

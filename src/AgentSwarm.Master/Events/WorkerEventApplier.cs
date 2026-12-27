@@ -111,7 +111,9 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
         var changes = result.Changes ?? [];
         var (status, error) = result.Outcome switch
         {
-            TaskOutcome.Succeeded when changes.Count == 0 => (SwarmTaskStatus.Failed, "The agent finished without changing anything."),
+            // Without changes the agent's report is the result, for a person to judge as they would changes.
+            TaskOutcome.Succeeded when changes.Count == 0 && string.IsNullOrWhiteSpace(result.Report) =>
+                (SwarmTaskStatus.Failed, "The agent finished without changing anything and without a report."),
             TaskOutcome.Succeeded => (SwarmTaskStatus.InReview, result.Error),
 
             // The worker confirms a stop: the task stays stopped, with its working copy. A cancelled run of a

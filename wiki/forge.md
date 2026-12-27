@@ -51,6 +51,8 @@ called first and the task changed after, so a decision that failed halfway is ma
   others merged already, which the error names.
 - Forgejo answers "try again later" both while it checks a fresh push and for a conflict; the adapter retries for
   about ten seconds and then calls it a conflict.
+- A task that changed nothing is decided on by its report ([tasks.md](tasks.md)). Sent back to a new session, it takes the report along,
+  as no branch has it.
 - A repository on no forge has nothing to merge: accepting ends the task and names the branch left.
 
 ## Ending a task from the forge
@@ -64,7 +66,8 @@ ask for. A person's stop, continue, requeue or cancel clears a pending end.
 ## Issue comments
 
 Each issue is told of its task's state by comments (`issue_reported`), but not of the agent's questions, which are asked
-in its terminal ([hc-runtime.md](hc-runtime.md)).
+in its terminal ([hc-runtime.md](hc-runtime.md)). The report of a task that changed nothing is left there whole, and the issue closes only once it
+is accepted.
 
 ## Where the state lives
 

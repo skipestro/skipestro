@@ -12,6 +12,12 @@ const WITHOUT = {
   decline: { text: "The task is cancelled, and its branch stays in the repository." },
 };
 
+/** What they say on a task that changed nothing. */
+const UNCHANGED = {
+  accept: { text: "It changed nothing, so nothing is merged: the task ends as done." },
+  decline: { text: "The task is cancelled." },
+};
+
 /** What each decision or step asks and sends. A step is not one on a review, so it leaves the comments on the diff alone. */
 const DECISIONS = {
   accept: { title: "Accept the task", text: "Its pull requests are merged into their base branches.", button: "Accept" },
@@ -92,7 +98,7 @@ export class Form {
   render() {
     const t = theme();
     const { form, title, overlay } = this.p;
-    const about = { ...DECISIONS[form], ...(this.p.merges ? {} : WITHOUT[form]) };
+    const about = { ...DECISIONS[form], ...(this.p.unchanged ? UNCHANGED[form] : this.p.merges ? {} : WITHOUT[form]) };
     return v_flex().id("overview-form").track_focus(this.handle).w_full().p(18).gap(10).rounded(11).bg(t.popover).text_color(t.foreground).text_size(12.8)
       .on_key_down((e, cx) => { if (e.key === "enter" && !this.input) this.send(cx); })
       .when(this.long, (el) => sendKeys(el, (cx) => this.send(cx)))

@@ -709,6 +709,77 @@ public sealed class ForgeSynchronizerTests : IAsyncLifetime
         Assert.Single(await CommandsAsync(MessageTypes.ReleaseTask));
     }
 
+    [Fact]
+    public async Task Report_of_a_task_without_changes_is_left_on_its_issue_which_closes_once_accepted()
+    {
+        var task = await ReportedAsync("It is 42.");
+        await _sync.SyncIssuesAsync(Ct);
+        await _sync.SyncIssuesAsync(Ct);
+
+        Assert.EndsWith("\n\nIt is 42.", Assert.Single(_forge.Issues[0].Comments), StringComparison.Ordinal);
+        Assert.Empty(_forge.Pulls);
+        Assert.False(_forge.Issues[0].Closed);
+
+        Assert.Equal(ReviewDecision.Done, await _review.AcceptAsync(task.Id, Ct));
+        await _sync.SyncIssuesAsync(Ct);
+
+        Assert.Equal((TaskEvents.Done, "Accepted."), Last(await _tasks.GetEventsAsync(task.Id, Ct)));
+        Assert.True(_forge.Issues[0].Closed);
+    }
+
+    [Fact]
+    public async Task Report_sent_back_is_told_anew_and_changes_made_then_get_a_pull_request()
+    {
+        var task = await ReportedAsync("It is 42.");
+        await _sync.SyncIssuesAsync(Ct);
+        Assert.Equal(ReviewDecision.Done, await _review.SendBackAsync(task.Id, "Why?", Ct));
+        await _sync.SyncIssuesAsync(Ct);
+        await ResultAsync(task.Id, 2, new TaskResult(task.Id, TaskOutcome.Succeeded, [], "s-1", Report: "Six by seven."));
+        await _sync.SyncIssuesAsync(Ct);
+
+        Assert.EndsWith("Six by seven.", _forge.Issues[0].Comments[^1], StringComparison.Ordinal);
+
+        Assert.Equal(ReviewDecision.Done, await _review.SendBackAsync(task.Id, "Write it down.", Ct));
+        await _sync.SyncIssuesAsync(Ct);
+        await ResultAsync(task.Id, 3, new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", $"agent/{task.Id}", "abc")], "s-1", Report: "Wrote it."));
+        await _sync.OpenPullRequestsAsync(Ct);
+        await _sync.SyncIssuesAsync(Ct);
+
+        Assert.Equal($"Review worked in: {Assert.Single(_forge.Pulls).Url}", _forge.Issues[0].Comments[^1]);
+    }
+
+    [Fact]
+    public async Task Report_goes_with_the_remarks_to_a_new_session_when_its_worker_left()
+    {
+        var task = await ReportedAsync("It is 42.");
+        await ExecuteAsync("UPDATE tasks SET worker_id = NULL WHERE id = @id", new { id = task.Id });
+
+        Assert.Equal(ReviewDecision.Done, await _review.SendBackAsync(task.Id, "Why?", Ct));
+        await _scheduler.AssignQueuedAsync(Ct);
+
+        var prompt = (await CommandsAsync(MessageTypes.AssignTask))[^1].Envelope.PayloadAs<AssignTask>().Description;
+        Assert.Contains("Why?", prompt, StringComparison.Ordinal);
+        Assert.EndsWith("It is 42.", prompt.TrimEnd(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Declining_a_report_cancels_the_task()
+    {
+        var task = await ReportedAsync("It is 42.");
+
+        Assert.Equal(ReviewDecision.Done, await _review.DeclineAsync(task.Id, "Wrong.", Ct));
+
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal((SwarmTaskStatus.Cancelled, "Declined: Wrong."), (view.Status, view.Error));
+    }
+
+    private async Task<TaskView> ReportedAsync(string report)
+    {
+        var task = await AssignedFromIssueAsync();
+        await ResultAsync(task.Id, 1, new TaskResult(task.Id, TaskOutcome.Succeeded, [], "s-1", Report: report));
+        return task;
+    }
+
     private async Task<TaskView> WorkspaceTaskInReviewAsync()
     {
         _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "", ["repo:api"]));

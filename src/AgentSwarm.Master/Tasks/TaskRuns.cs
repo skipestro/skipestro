@@ -68,6 +68,17 @@ public sealed class TaskRuns(SqliteDatabase database)
             new { taskId });
     }
 
+    /// <summary>The report of the task's last run if the task has changed nothing, so that the report is all there is of it.</summary>
+    internal static Task<string?> ReportWithoutChangesAsync(IDbTransaction transaction, string taskId) =>
+        transaction.Connection!.QueryFirstOrDefaultAsync<string?>(
+            """
+            SELECT report FROM task_runs
+            WHERE task_id = @taskId AND NOT EXISTS (SELECT 1 FROM task_changes WHERE task_id = @taskId)
+            ORDER BY number DESC LIMIT 1
+            """,
+            new { taskId },
+            transaction);
+
     /// <summary>Records the run a worker's result ends; it began when the task was last given to the worker.</summary>
     internal static Task AddAsync(IDbTransaction transaction, string workerId, TaskResult result, string? error, DateTimeOffset at) =>
         transaction.Connection!.ExecuteAsync(

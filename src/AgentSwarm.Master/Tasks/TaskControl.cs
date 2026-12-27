@@ -34,11 +34,14 @@ public enum ControlOutcome
 public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProvider timeProvider)
 {
     /// <summary>What a continued session is told.</summary>
-    public const string ContinueMessage = "A person stopped this task and now asks you to go on. Carry on with the task from where you left off, commit your work and stop.";
+    public const string ContinueMessage = "A person stopped this task and now asks you to go on. Carry on with the task from where you left off, commit what you changed, if anything, and stop.";
 
     // Heads a review for a session that starts afresh, since the worker that held the task is gone.
     internal const string ReviewForNewSession =
         "An earlier attempt at this task was reviewed; its work is on the task branches. Address this review:\n\n";
+
+    // Follows the review of a task that changed nothing, as no branch has what the earlier attempt found.
+    internal const string ReportForNewSession = "\n\nThe earlier attempt changed nothing. This was its report:\n\n";
 
     /// <summary>
     /// Stops a queued, assigned or running task. A queued task has no worker and is stopped at once; for
@@ -128,6 +131,7 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
             async (tx, task) =>
             {
                 await RecordAsync(tx, id, TaskEvents.ReviewRequested, message);
+                var report = task.WorkerId is null ? await TaskRuns.ReportWithoutChangesAsync(tx, id) : null;
                 await tx.Connection!.ExecuteAsync(
                     """
                     UPDATE tasks SET status = @status, pending_message = COALESCE(@pending, pending_message),
@@ -137,7 +141,7 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
                     new
                     {
                         status = task.WorkerId is null ? SwarmTaskStatus.Queued : SwarmTaskStatus.Assigned,
-                        pending = task.WorkerId is null ? ReviewForNewSession + message : null,
+                        pending = task.WorkerId is null ? ReviewForNewSession + message + (report is null ? "" : ReportForNewSession + report) : null,
                         reviewCursor,
                         now = Now(),
                         id,
