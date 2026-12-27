@@ -269,6 +269,8 @@ installed worker; `Worker:ComponentsPath` names another place), called as reposi
   `environment` with variables for the sessions and the repository hooks. `Hc:Environment` in the worker's settings wins over these.
 - `icon.svg`, optional, up to 32 KB, for lists of workers. It is drawn in one color whatever its own are, so what is to stand out in it has
   to be a hole.
+- `usage.md`, optional, tells agents what they cannot see for themselves, such as the variable with the tool's path or the options it
+  needs. Keep it concise: it is loaded into every session on the worker, whether or not the task uses the tool.
 
 ```powershell
 $version = docker version --format '{{.Server.Version}}'

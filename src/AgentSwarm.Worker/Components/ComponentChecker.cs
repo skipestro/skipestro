@@ -13,12 +13,13 @@ namespace AgentSwarm.Worker.Components;
 /// with a <c>component.json</c> and, unless its being there says enough, a <c>check.ps1</c>. That script tells whether the
 /// component can be used now by writing a JSON object: <c>version</c>, <c>problem</c> if it cannot, and
 /// <c>environment</c>, the variables sessions and repository hooks reach it by. All of them may be left out. An <c>icon.svg</c>
-/// is what lists of workers show it by.
+/// is what lists of workers show it by, and a <c>usage.md</c> what sessions are told about it.
 /// </summary>
 public sealed class ComponentChecker(IOptions<WorkerOptions> options, IOptions<HcOptions> hc, ILogger<ComponentChecker> logger) : IDisposable
 {
     private const string Manifest = "component.json";
     private const string Script = "check.ps1";
+    private const string Usage = "usage.md";
 
     /// <summary>All icons together, in bytes: they go into one NATS message with the rest of the registration.</summary>
     private const int MaxIcons = 128 * 1024;
@@ -63,6 +64,16 @@ public sealed class ComponentChecker(IOptions<WorkerOptions> options, IOptions<H
     }
 
     /// <summary>
+    /// What is installed, by name, whether it works now or not: sessions keep what they were first told, and a tool that is off
+    /// may be back by the next turn.
+    /// </summary>
+    public IReadOnlyList<InstalledTool> ReadInstalled() =>
+        Folders().Where(IsComponent).Select(folder => new InstalledTool(
+            Path.GetFileName(folder),
+            Text(Parse(Read(Path.Combine(folder, Manifest)) ?? "")?["description"]),
+            File.Exists(Path.Combine(folder, Usage)) ? Text(Read(Path.Combine(folder, Usage))) : null)).ToList();
+
+    /// <summary>
     /// The agents and the components as the master is to know them. A component with the name of an agent set up here is
     /// that agent's program: the two are one, ready if both are.
     /// </summary>
@@ -81,8 +92,7 @@ public sealed class ComponentChecker(IOptions<WorkerOptions> options, IOptions<H
         SearchPath.Refresh();
 
         var root = Root();
-        var folders = Directory.Exists(root) ? Directory.GetDirectories(root).Order(StringComparer.Ordinal).ToList() : [];
-        var found = await Task.WhenAll(folders.Where(IsComponent).Select(folder => CheckOneAsync(folder, cancellationToken)));
+        var found = await Task.WhenAll(Folders().Where(IsComponent).Select(folder => CheckOneAsync(folder, cancellationToken)));
 
         var environment = new Dictionary<string, string>();
         foreach (var (name, value) in found.Where(f => f.Component.Ready).SelectMany(f => f.Environment))
@@ -129,6 +139,23 @@ public sealed class ComponentChecker(IOptions<WorkerOptions> options, IOptions<H
     private string Root() =>
         Path.GetFullPath(options.Value.ComponentsPath
             ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.Value.DatabasePath))!, "components"));
+
+    private List<string> Folders() =>
+        Directory.Exists(Root()) ? Directory.GetDirectories(Root()).Order(StringComparer.Ordinal).ToList() : [];
+
+    /// <summary>The text of a component's file; null if it cannot be read, as a session can do without.</summary>
+    private string? Read(string file)
+    {
+        try
+        {
+            return File.ReadAllText(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "{File} cannot be read; sessions are not told what it says.", file);
+            return null;
+        }
+    }
 
     private bool IsComponent(string folder)
     {
@@ -246,7 +273,9 @@ public sealed class ComponentChecker(IOptions<WorkerOptions> options, IOptions<H
         }
     }
 
-    private static string? Text(JsonNode? value) => value?.ToString().Trim() is { Length: > 0 } text ? text : null;
+    private static string? Text(JsonNode? value) => Text(value?.ToString());
+
+    private static string? Text(string? value) => value?.Trim() is { Length: > 0 } text ? text : null;
 
     private sealed class ComponentException(string message) : Exception(message);
 }

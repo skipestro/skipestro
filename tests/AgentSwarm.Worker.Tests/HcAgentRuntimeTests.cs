@@ -77,11 +77,22 @@ public sealed class HcAgentRuntimeTests : IDisposable
     }
 
     [Fact]
-    public async Task Session_is_given_the_rules_as_a_file()
+    public async Task Session_is_given_the_rules_and_the_tools_of_the_worker_as_a_file()
     {
+        _components.Add("claude");
         await RunAsync("success", new AgentRunRequest("claude", "Fix the bug", _workDir));
 
+        // The agent itself is no tool.
         Assert.Equal(AgentRules.Text, await File.ReadAllTextAsync(_log + ".system-prompt", Ct));
+
+        _components.Add("chrome", "@{ problem = 'gone' } | ConvertTo-Json");
+        await File.WriteAllTextAsync(Path.Combine(_components.Folder, "chrome", "usage.md"), "Its path is in `CHROME_BIN`.\r\n\r\nHeadless only.\r\n", Ct);
+        _components.Add("docker");
+        await RunAsync("success", new AgentRunRequest("claude", "Fix the bug", _workDir));
+
+        var prompt = await File.ReadAllTextAsync(_log + ".system-prompt", Ct);
+        Assert.StartsWith(AgentRules.Text, prompt, StringComparison.Ordinal);
+        Assert.EndsWith("\n\n- chrome: For tests\n  Its path is in `CHROME_BIN`.\n\n  Headless only.\n- docker: For tests\n", prompt, StringComparison.Ordinal);
     }
 
     [Fact]

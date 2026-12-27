@@ -90,6 +90,24 @@ public sealed class ComponentCheckerTests : IDisposable
     }
 
     [Fact]
+    public async Task Installed_tools_are_told_of_without_checking_them()
+    {
+        _components.Add("chrome", "throw 'not to be run'");
+        await File.WriteAllTextAsync(Path.Combine(_components.Folder, "chrome", "usage.md"), "Headless only.\n", Ct);
+        _components.Add("empty");
+        await File.WriteAllTextAsync(Path.Combine(_components.Folder, "empty", "component.json"), "{}", Ct);
+        await File.WriteAllTextAsync(Path.Combine(_components.Folder, "empty", "usage.md"), "\n", Ct);
+        _components.Add("odd");
+        await File.WriteAllTextAsync(Path.Combine(_components.Folder, "odd", "component.json"), "no JSON", Ct);
+        _components.Add("My Tool");
+        using var checker = _components.Checker();
+
+        Assert.Equal(
+            [new InstalledTool("chrome", "For tests", "Headless only."), new InstalledTool("empty"), new InstalledTool("odd")],
+            checker.ReadInstalled());
+    }
+
+    [Fact]
     public void Component_named_as_an_agent_is_its_program()
     {
         var joined = ComponentChecker.Join(

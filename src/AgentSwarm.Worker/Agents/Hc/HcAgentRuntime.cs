@@ -93,7 +93,10 @@ internal sealed class HcAgentRuntime(
             folder,
             Directory.CreateDirectory(Path.Combine(folder, "events")).FullName,
             Directory.CreateDirectory(Path.Combine(folder, "system-prompt")).FullName);
-        await File.WriteAllTextAsync(folders.SystemPromptFile, AgentRules.Text, cancellationToken);
+
+        // The component of an agent is what runs the session, or another it has no use for.
+        var tools = components.ReadInstalled().Where(t => agents.All(a => a.Name != t.Name)).ToList();
+        await File.WriteAllTextAsync(folders.SystemPromptFile, AgentRules.With(tools), cancellationToken);
         if (request.Prompt.Length > LongestPromptArgument)
         {
             folders = folders with { Prompt = Directory.CreateDirectory(Path.Combine(folder, "prompt")).FullName };

@@ -29,6 +29,10 @@ change nothing.
 A component with the name of an agent in the settings is that agent's program and is reported as one with it. A component is what
 the master schedules by and several repositories may share; what one repository alone needs belongs into its hook.
 
+Sessions are told of every tool that is installed, ready or not: a resumed session of Claude Code keeps the system prompt it began
+with, and the agent finds out by itself what does not work. So a `usage.md` has to name the variables it speaks of; the worker does not
+list them, as only a check that succeeds tells them.
+
 Components name their icons by hash, and the registration carries the icons once beside them: the master is asked for the list of workers every few
 seconds, for an icon only when somebody lacks it. All icons of a worker together are kept well below NATS' limit for a message, since a
 registration above it would keep the worker out of the swarm for the sake of a picture.

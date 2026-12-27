@@ -51,7 +51,7 @@ API key. `ClaudeFolder` writes the answers beforehand into a configuration folde
 ## The agent's prompt and settings
 
 A session of Claude Code runs on its own system prompt with `AgentRules` appended (stay in the working copy, commit but never
-push, no fetch: `origin/*` is as fresh as the run's start) and loads project settings only (`--setting-sources project`),
+push, no fetch: `origin/*` is as fresh as the run's start; the [tools](worker.md) of the worker) and loads project settings only (`--setting-sources project`),
 so the repository's CLAUDE.md counts and the settings of the account the worker runs as do not.
 
 What is appended goes in a file of the turn's own folder, since a command line on Windows is limited and the task's prompt needs
