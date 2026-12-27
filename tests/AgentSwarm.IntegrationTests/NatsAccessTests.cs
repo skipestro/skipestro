@@ -42,9 +42,13 @@ public sealed class NatsAccessTests : IAsyncLifetime
         var database = Path.Combine(_folder, "master.db");
         _access = new NatsAccess(Options.Create(new MasterOptions { DatabasePath = database, NatsAccess = new NatsAccessOptions { File = AccessFile } }));
         _access.Prepare();
-        _nats = new NatsServer { Access = await File.ReadAllTextAsync(AccessFile, Ct) };
+        _nats = new NatsServer { Access = await ReadAccessAsync() };
         await _nats.InitializeAsync();
+        await StartMasterAsync();
+    }
 
+    private async Task StartMasterAsync()
+    {
         _master = MasterApp.Build([], builder =>
         {
             builder.WebHost.UseTestServer();
@@ -52,7 +56,7 @@ public sealed class NatsAccessTests : IAsyncLifetime
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Master:NatsUrl"] = _nats.Url,
-                ["Master:DatabasePath"] = database,
+                ["Master:DatabasePath"] = Path.Combine(_folder, "master.db"),
                 ["Master:NatsAccess:File"] = AccessFile,
             });
         });
@@ -84,11 +88,33 @@ public sealed class NatsAccessTests : IAsyncLifetime
         Assert.True((await RegisterAsync(worker, "w1")).Accepted);
 
         using var removed = await _http.DeleteAsync("/tunnels/w1", Ct);
-        await WaitForAsync(async () => !(await File.ReadAllTextAsync(AccessFile, Ct)).Contains(Key("w1").PublicKey, StringComparison.Ordinal));
+        await WaitForAsync(async () => !(await ReadAccessAsync()).Contains(Key("w1").PublicKey, StringComparison.Ordinal));
         await ReloadAsync();
         await WaitForAsync(() => Task.FromResult(worker.ConnectionState != NatsConnectionState.Open));
         await using var again = Worker("w1");
         await Assert.ThrowsAsync<NatsException>(async () => await again.ConnectAsync());
+    }
+
+    [Fact]
+    public async Task Master_that_is_refused_as_it_starts_tries_again()
+    {
+        _http.Dispose();
+        await _master.StopAsync(Ct);
+        await _master.DisposeAsync();
+        var access = await ReadAccessAsync();
+        await _nats.SetAccessAsync(access.Replace(_access.Master!.PublicKey, Key("nobody").PublicKey, StringComparison.Ordinal), Ct);
+        await using (var system = new NatsConnection(_access.System.SignIn(new NatsOpts { Url = _nats.Url })))
+        {
+            await system.ConnectAsync();
+            await system.RequestAsync<string, string>($"$SYS.REQ.SERVER.{system.ServerInfo!.Id}.RELOAD", "", cancellationToken: Ct);
+        }
+
+        await StartMasterAsync();
+        await Task.Delay(TimeSpan.FromSeconds(2), Ct);
+
+        await LetInAsync("w1");
+        await using var worker = Worker("w1");
+        Assert.True((await RegisterAsync(worker, "w1")).Accepted);
     }
 
     [Fact]
@@ -220,8 +246,27 @@ public sealed class NatsAccessTests : IAsyncLifetime
 
         // The master's own, which would keep NATS from starting if it were in the file twice.
         Assert.Equal(HttpStatusCode.NoContent, await SetAsync("w2", _access.Master!.PublicKey));
+        await _master.StopAsync(Ct);
         _access.Write([new NatsWorker("w2", _access.Master!.PublicKey)]);
-        Assert.Equal(2, (await File.ReadAllTextAsync(AccessFile, Ct)).Split(_access.Master!.PublicKey).Length);
+        Assert.Equal(2, (await ReadAccessAsync()).Split(_access.Master!.PublicKey).Length);
+    }
+
+    /// <summary>The file, which the master may be replacing at the moment.</summary>
+    private async Task<string> ReadAccessAsync()
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await using var file = new FileStream(AccessFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(file);
+                return await reader.ReadToEndAsync(Ct);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 20)
+            {
+                await Task.Delay(50, Ct);
+            }
+        }
     }
 
     private NatsKey Key(string id) => NatsKey.Load(Path.Combine(_folder, "workers", $"{id}.key"));
@@ -242,7 +287,7 @@ public sealed class NatsAccessTests : IAsyncLifetime
         await AddTunnelAsync(id);
         using var set = await _http.PutAsJsonAsync($"/tunnels/{id}/nats-key", new NatsKeyRequest(Key(id).PublicKey), Ct);
         Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
-        await WaitForAsync(async () => (await File.ReadAllTextAsync(AccessFile, Ct)).Contains(Key(id).PublicKey, StringComparison.Ordinal));
+        await WaitForAsync(async () => (await ReadAccessAsync()).Contains(Key(id).PublicKey, StringComparison.Ordinal));
         await ReloadAsync();
         await WaitForAsync(async () =>
         {
@@ -254,7 +299,7 @@ public sealed class NatsAccessTests : IAsyncLifetime
     /// <summary>The server is in a container, which the file has to be brought into before the master has it read again.</summary>
     private async Task ReloadAsync()
     {
-        await _nats.SetAccessAsync(await File.ReadAllTextAsync(AccessFile, Ct), Ct);
+        await _nats.SetAccessAsync(await ReadAccessAsync(), Ct);
         _master.Services.GetRequiredService<NatsAccessService>().Change();
     }
 

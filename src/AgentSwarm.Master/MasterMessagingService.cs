@@ -21,8 +21,11 @@ public sealed class MasterMessagingService(
     WorkerReconciler reconciler,
     ILogger<MasterMessagingService> logger) : BackgroundService
 {
+    private static readonly TimeSpan ConnectRetryDelay = TimeSpan.FromSeconds(1);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        await ConnectAsync(stoppingToken);
         await StreamTopology.EnsureStreamsAsync(jetStream, logger, stoppingToken);
         var consumer = await StreamTopology.EnsureMasterConsumerAsync(jetStream, logger, stoppingToken);
         logger.LogInformation("Master is listening for workers.");
@@ -85,6 +88,27 @@ public sealed class MasterMessagingService(
             }
 
             await AnswerAsync(message, reply, stoppingToken);
+        }
+    }
+
+    /// <summary>
+    /// Connects, however long it takes. NATS refuses a good key too while it reads anew who may connect, which the master has it do just
+    /// as it starts. Once connected, the client sees to it by itself.
+    /// </summary>
+    private async Task ConnectAsync(CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            try
+            {
+                await nats.ConnectAsync().AsTask().WaitAsync(cancellationToken);
+                return;
+            }
+            catch (NatsException ex)
+            {
+                logger.LogWarning("NATS did not let the master in ({Reason}); trying again.", ex.GetBaseException().Message);
+                await Task.Delay(ConnectRetryDelay, cancellationToken);
+            }
         }
     }
 

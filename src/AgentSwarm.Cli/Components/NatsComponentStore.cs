@@ -58,6 +58,23 @@ internal sealed class NatsComponentStore(Uri address, string keyPath) : ICompone
             return true;
         });
 
+    /// <summary>Tries more than once: NATS refuses a good key too while it reads anew who may connect, as when a worker was just added.</summary>
+    private static async Task OpenAsync(NatsConnection connection)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await connection.ConnectAsync();
+                return;
+            }
+            catch (NatsException) when (attempt < 4)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(300));
+            }
+        }
+    }
+
     private NatsConnection Connect()
     {
         var options = new NatsOpts { Url = address.ToString(), Name = "agentswarm", InboxPrefix = "_INBOX.components" };
@@ -80,9 +97,11 @@ internal sealed class NatsComponentStore(Uri address, string keyPath) : ICompone
 
     private async Task<T> AskAsync<T>(Func<NatsObjContext, Task<T>> ask)
     {
+        _connection ??= Connect();
         try
         {
-            return await ask(new NatsObjContext(new NatsJSContext(_connection ??= Connect())));
+            await OpenAsync(_connection);
+            return await ask(new NatsObjContext(new NatsJSContext(_connection)));
         }
         catch (NatsException ex)
         {

@@ -39,6 +39,7 @@ and asked for later.
 - The master writes the file again at every start, but NATS starts first. So the file lets the master in before it ever ran
   (`AgentSwarm.Master.exe nats-access`, run by the installer), and a key of the master that was removed takes the installer. Of NATS' folder the master may
   change only `access`: the rest of the server's settings is not its business.
+- While the server reads the file again it refuses good keys too. Whoever connects has to try more than once.
 - A worker may write only to subjects that name it, and read its own commands and the releases. A new subject or stream has to be
   added in `NatsAccess`, or the server drops it, which the sender hears nothing of but a timeout.
 - An agent runs as its worker's user, so it can read that key and pass itself off as that worker, but as no other and not as the master.
