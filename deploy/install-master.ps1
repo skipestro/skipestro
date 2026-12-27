@@ -23,6 +23,8 @@
       %ProgramData%\AgentSwarm\Access\api-key    the key of the master's API and MCP server, made by the master; readable by the
                                                  service, administrators and the people the installer was run for
 
+    Everything under <DataRoot> is closed to other users of the machine; to look at the database or the logs, be an administrator.
+
     NATS and the master listen on localhost only: workers on other machines reach them through the master's tunnels, which
     `agentswarm worker add` sets up.
 
@@ -191,6 +193,13 @@ Copy-Program $UpdaterSource $updaterProgram
 New-Item -ItemType Directory -Force -Path $updaterData | Out-Null
 Protect-Secret $updaterData $masterService
 Set-OnDemandService $updaterService 'AgentSwarm Updater' "`"$(Join-Path $updaterProgram 'AgentSwarm.Updater.exe')`" --InstallRoot `"$InstallRoot`" --DataRoot `"$DataRoot`" --Url $Url" 'Installs a newer release of the AgentSwarm master; runs only while it does.' $masterService
+
+# Tasks, reports and messages are nobody else's business either, an agent's of a worker on this machine least of all. The services keep
+# the rights they were given on their folders.
+Grant-ServiceRead $masterData $masterService
+foreach ($root in @($DataRoot, (Split-Path $access)) | Select-Object -Unique) {
+    Protect-Root $root @("NT SERVICE\$natsService", "NT SERVICE\$masterService", "*$userSid")
+}
 
 Start-Service $natsService
 Start-Service $masterService

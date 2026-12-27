@@ -487,7 +487,7 @@ another branch is a pre-release of the next version. It needs the full history, 
 as their product version, with the commit after a `+`; the installers print it, the master serves its own at
 `GET /version` and each worker's in `GET /workers`; Herdr shows both.
 
-The programs go to `C:\Program Files\AgentSwarm`, the data and the settings to `C:\ProgramData\AgentSwarm`. The
+The programs go to `C:\Program Files\AgentSwarm`, the data and the settings to `C:\ProgramData\AgentSwarm`, which only administrators can look into. The
 master's settings are in `C:\ProgramData\AgentSwarm\Master\appsettings.json`, written once and
 readable only by the service and administrators; a change there takes `Restart-Service AgentSwarm-Master`. The catalog is in its database and
 needs no restart. The installer waits for `http://localhost:5080/health`.

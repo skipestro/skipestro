@@ -105,6 +105,19 @@ function Get-AccountSid([string]$Account) {
     }
 }
 
+# Closes a folder, and all in it that has no rights of its own, to everybody but SYSTEM and administrators: ProgramData lets every
+# user read. Those named may see what is in the folder itself, no more.
+function Protect-Root([string]$Path, [string[]]$Seen) {
+    New-Item -ItemType Directory -Force -Path $Path | Out-Null
+    $grants = @($Seen | ForEach-Object { "${_}:RX" })
+    Invoke-Icacls $Path /inheritance:r /grant:r @grants '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
+}
+
+# Lets the service's account read a folder and what is in it.
+function Grant-ServiceRead([string]$Path, [string]$Service) {
+    Invoke-Icacls $Path /grant "NT SERVICE\${Service}:(OI)(CI)RX"
+}
+
 # The folder of the API's key: the service makes the key there, and whoever may read it may use the API. Files in it take its
 # rights on, so another key is readable to the same people. Those let in before stay.
 function Set-KeyFolder([string]$Path, [string]$Service, [string]$UserSid) {

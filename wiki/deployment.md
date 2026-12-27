@@ -22,6 +22,8 @@ the rights on the folder it lies in are the whole of the authorization: Windows 
 - The key has a folder of its own, since the service must not write beside its settings, and a new file has to take on the rights of the old one.
 - It keeps out other users, not programs of a person who may read it. And whoever takes the port while the master is off gets the key from
   the panel, which goes on asking: accepted, as only TLS would prevent it. A key that may be known is replaced by removing its file.
+- The key would be worth little if the database could be read past it, and `ProgramData` lets every user read. So the installer closes the whole of
+  `ProgramData\AgentSwarm`, and a folder in it is open only to whom it is granted. The person sees the names there and the key, nothing more.
 - NATS still asks nobody who they are, so such an agent can pass itself off as the master to the workers.
 
 ## A worker
