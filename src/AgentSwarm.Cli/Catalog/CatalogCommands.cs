@@ -313,8 +313,21 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
 
     private async Task CheckAsync(string name, RepositoryInfo repository, CancellationToken cancellationToken)
     {
+        // Over HTTPS the forge may give the master tokens for the workers, which then need nothing of their own.
+        var token = repository.Forge is not null && repository.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            ? await master.TryGitTokenAsync(name, cancellationToken)
+            : new GitTokenInfo(false);
+        if (token.Given)
+        {
+            terminal.Write("The master gets a token for the workers to clone and push it with.");
+        }
+        else if (token.Error is { } error)
+        {
+            terminal.Write($"The master gets no token for the workers: {error}");
+        }
+
         terminal.Write("Trying it from the workers' machines...");
-        var lines = await reach.CheckAsync(name, repository, cancellationToken);
+        var lines = await reach.CheckAsync(name, repository, token.Given || token.Error is not null, cancellationToken);
         foreach (var line in lines.DefaultIfEmpty("there are none yet"))
         {
             terminal.Write($"  {line}");

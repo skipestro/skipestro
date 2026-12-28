@@ -272,6 +272,7 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
     public Task UpdatePullRequestBodyAsync(string project, long number, string body, CancellationToken cancellationToken) =>
         _api.SendAsync(HttpMethod.Patch, $"repos/{project}/pulls/{number}", new { body }, cancellationToken);
 
+    /// <summary>As an app their addresses are for HTTPS, since it gives the workers tokens for that; a user's are for the workers' own SSH keys.</summary>
     public async Task<IReadOnlyList<ForgeProject>> GetProjectsAsync(CancellationToken cancellationToken)
     {
         var projects = await (_app is null
@@ -279,7 +280,7 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
             : InstalledAsync(_app, cancellationToken));
         return projects
             .Where(p => !p.Archived && (_app is not null || p.Permissions?.Push == true))
-            .Select(p => new ForgeProject(p.FullName, p.SshUrl, string.IsNullOrEmpty(p.DefaultBranch) ? "main" : p.DefaultBranch))
+            .Select(p => new ForgeProject(p.FullName, _app is null ? p.SshUrl : p.CloneUrl, string.IsNullOrEmpty(p.DefaultBranch) ? "main" : p.DefaultBranch))
             .ToList();
     }
 
@@ -322,7 +323,7 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
 
     private sealed record PermissionDto(string Permission);
 
-    private sealed record ProjectDto(string FullName, string SshUrl, string? DefaultBranch, bool Archived, PushDto? Permissions);
+    private sealed record ProjectDto(string FullName, string SshUrl, string CloneUrl, string? DefaultBranch, bool Archived, PushDto? Permissions);
 
     private sealed record PushDto(bool Push);
 

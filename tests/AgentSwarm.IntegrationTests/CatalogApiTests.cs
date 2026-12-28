@@ -65,6 +65,12 @@ public sealed class CatalogApiTests : IAsyncLifetime, IDisposable
             using var projects = await http.GetAsync("/forges/main/projects", ct);
             Assert.Equal(HttpStatusCode.BadGateway, projects.StatusCode);
 
+            using var onForge = await http.PutAsJsonAsync("/repositories/forged", new RepositoryRequest("https://forge.example/team/app.git", Forge: "main", Project: "team/app"), ct);
+            Assert.Equal(HttpStatusCode.NoContent, onForge.StatusCode);
+            Assert.Equal(new GitTokenView(false), await http.GetFromJsonAsync<GitTokenView>("/repositories/forged/git-token", ct));
+            using var unknown = await http.GetAsync("/repositories/ghost/git-token", ct);
+            Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+
             using var moved = await http.PutAsJsonAsync("/forges/main", new ForgeRequest("forgejo", "http://localhost:2"), ct);
             using var used = await http.DeleteAsync("/repositories/app", ct);
             using var gone = await http.DeleteAsync("/workspaces/ghost", ct);

@@ -87,7 +87,10 @@ public sealed class GitHubAppTests : IDisposable
         _gitHub.On(Projects, new JsonObject { ["repositories"] = new JsonArray([.. Enumerable.Range(1, 100).Select(n => (JsonNode)Project($"app{n}", archived: n > 1))]) }.ToJsonString());
         _gitHub.On(Projects.Replace("&page=1", "&page=2", StringComparison.Ordinal), new JsonObject { ["repositories"] = new JsonArray(Project("web")) }.ToJsonString());
 
-        Assert.Equal(["team/app1", "team/web"], (await _adapter.GetProjectsAsync(Ct)).Select(p => p.Project));
+        // Workers get a token for HTTPS, so that is the way they are to go.
+        Assert.Equal(
+            [("team/app1", "https://github.com/team/app1.git"), ("team/web", "https://github.com/team/web.git")],
+            (await _adapter.GetProjectsAsync(Ct)).Select(p => (p.Project, p.Url)));
     }
 
     [Fact]
@@ -220,6 +223,7 @@ public sealed class GitHubAppTests : IDisposable
     {
         ["full_name"] = $"team/{name}",
         ["ssh_url"] = $"git@github.com:team/{name}.git",
+        ["clone_url"] = $"https://github.com/team/{name}.git",
         ["default_branch"] = "main",
         ["archived"] = archived,
         ["permissions"] = new JsonObject { ["push"] = false },

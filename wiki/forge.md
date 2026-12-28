@@ -26,7 +26,7 @@ is easily missed.
   account; an app installed for several is refused rather than one of them picked.
 - An app also makes tokens for git on the workers (`IForge.SignInToGitAsync`, [worker.md](worker.md)), each for one repository and its code alone. The right
   to change workflows is asked for only where the app has it: GitHub refuses a token that asks for more than that, and without it a push that touches
-  `.github/workflows`. GitHub goes on taking a withdrawn token for a while, so none is withdrawn; it ends after an hour.
+  `.github/workflows`. GitHub goes on taking a withdrawn token for a while, so none is withdrawn; it ends after an hour. The projects of an app are therefore offered to the catalog with their HTTPS address, those of a user with the SSH one.
 
 ## Watching a forge
 

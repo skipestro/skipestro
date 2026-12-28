@@ -140,6 +140,13 @@ internal sealed class MasterClient(Uri address, MasterKey key) : IMaster, ICatal
         return await response.Content.ReadFromJsonAsync<List<ProjectInfo>>(cancellationToken) ?? [];
     }
 
+    public async Task<GitTokenInfo> TryGitTokenAsync(string repository, CancellationToken cancellationToken)
+    {
+        using var response = await SendAsync(HttpMethod.Get, $"repositories/{Uri.EscapeDataString(repository)}/git-token", null, cancellationToken);
+        await CheckChangeAsync(response, cancellationToken);
+        return (await response.Content.ReadFromJsonAsync<GitTokenInfo>(cancellationToken))!;
+    }
+
     public Task SaveForgeAsync(string name, string type, string url, string? token, string? appId, string? authorName, string? authorEmail, CancellationToken cancellationToken) =>
         ChangeAsync(HttpMethod.Put, "forges", name, new { type, url, token, appId, authorName, authorEmail }, cancellationToken);
 

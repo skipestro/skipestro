@@ -10,7 +10,7 @@ public sealed record IssueAddress(string Project, long Number);
 public sealed record PullRequest(long Number, string Url);
 
 /// <summary>
-/// A repository on the forge: its path there, the address to clone it from over SSH and its default branch.
+/// A repository on the forge: its path there, the address workers are to clone it from and its default branch.
 /// </summary>
 public sealed record ForgeProject(string Project, string Url, string DefaultBranch);
 

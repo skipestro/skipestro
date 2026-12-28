@@ -25,6 +25,9 @@ public sealed record CatalogView(
     IReadOnlyDictionary<string, ForgeView> Forges,
     IReadOnlyList<string> ForgeTypes);
 
+/// <summary>Whether the forge of a repository gives the master a token for git on the workers, or why it refuses; never which.</summary>
+public sealed record GitTokenView(bool Given, string? Error = null);
+
 /// <summary>Shows the catalog and changes it.</summary>
 internal static class CatalogApi
 {
@@ -48,6 +51,24 @@ internal static class CatalogApi
                 ct)));
         app.MapDelete("/repositories/{name}", async (string name, CatalogService catalog, CancellationToken ct) =>
             Answer(await catalog.RemoveRepositoryAsync(name, ct)));
+
+        // A token is made for the answer and forgotten: whether the forge does it shows in no other way.
+        app.MapGet("/repositories/{name}/git-token", async (string name, ICatalog catalog, IForgeRegistry forges, CancellationToken ct) =>
+        {
+            if (!catalog.Current.Repositories.ContainsKey(name))
+            {
+                return Answer(CatalogChange.NotFound);
+            }
+
+            try
+            {
+                return Results.Ok(new GitTokenView(forges.Find(name) is { } repository && await repository.Forge.SignInToGitAsync(repository.Project, ct) is not null));
+            }
+            catch (ForgeException ex)
+            {
+                return Results.Ok(new GitTokenView(false, ex.Message));
+            }
+        });
 
         app.MapGet("/workspaces", (ICatalog catalog) => catalog.Current.Workspaces.Keys.Order(StringComparer.Ordinal));
         app.MapPut("/workspaces/{name}", async (string name, WorkspaceRequest request, CatalogService catalog, CancellationToken ct) =>

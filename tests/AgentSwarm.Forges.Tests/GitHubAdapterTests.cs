@@ -310,6 +310,7 @@ public sealed class GitHubAdapterTests : IDisposable
     {
         ["full_name"] = name,
         ["ssh_url"] = $"git@github.com:{name}.git",
+        ["clone_url"] = $"https://github.com/{name}.git",
         ["default_branch"] = "trunk",
         ["archived"] = archived,
         ["permissions"] = new JsonObject { ["push"] = push },

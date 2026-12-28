@@ -82,7 +82,8 @@ The master keeps these connections itself (`Tunnels/`), one `ssh` per tunnel.
 
 `agentswarm repository add` tries from the workers' machines whether they reach the repository, over the SSH of the person at the terminal as `worker add` does:
 the master's own key there runs nothing but `control.ps1`. The check reads the worker's settings for its key and changes nothing. It warns only, as the key is
-often let in on the forge after that.
+often let in on the forge after that. Where workers get tokens from the master the machines only try whether the forge answers: a token leaves the master for a worker
+at a task and for nobody else, the CLI included.
 
 ## Starting and stopping workers
 

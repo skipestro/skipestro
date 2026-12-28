@@ -1,4 +1,6 @@
 using System.CommandLine;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using AgentSwarm.Cli.Catalog;
 
@@ -222,6 +224,48 @@ public sealed class CatalogCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task Repository_that_workers_get_tokens_for_is_tried_without_what_their_machines_have()
+    {
+        var remote = await RemoteAndWorkerAsync();
+        using var forge = new HttpListener();
+        var url = $"http://localhost:{FreePort()}/";
+        forge.Prefixes.Add(url);
+        forge.Start();
+        var asking = Task.Run(
+            async () =>
+            {
+                var request = await forge.GetContextAsync();
+                request.Response.StatusCode = 401;
+                request.Response.AddHeader("WWW-Authenticate", "Basic realm=forge");
+                request.Response.Close();
+            },
+            Ct);
+        var reach = new RepositoryReach(_machine, _workers);
+
+        // To be asked who one is means that the forge can be reached.
+        Assert.Equal(["w1: reaches it"], await reach.CheckAsync("app", new RepositoryInfo($"{url}team/app.git", "main"), byToken: true, Ct));
+        await asking;
+        Assert.Equal(["w1: reaches it, but there is no branch 'trunk'"], await reach.CheckAsync("app", new RepositoryInfo(remote, "trunk"), byToken: true, Ct));
+        Assert.StartsWith(
+            "w1: does not reach it: ",
+            Assert.Single(await reach.CheckAsync("app", new RepositoryInfo(Path.Combine(_folder, "ghost.git"), "main"), byToken: true, Ct)),
+            StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, null, "The master gets a token for the workers to clone and push it with.")]
+    [InlineData(false, "The app is suspended.", "The master gets no token for the workers: The app is suspended.")]
+    public async Task Check_of_a_repository_by_HTTPS_tells_whether_the_forge_gives_the_master_a_token(bool given, string? error, string told)
+    {
+        _master.Repositories["app"] = new RepositoryInfo("https://forge.example/team/app.git", "main", Forge: "main", Project: "team/app");
+        _master.Token = new GitTokenInfo(given, error);
+
+        await _commands.CheckRepositoryAsync("app", Ct);
+
+        Assert.Equal([told, "Trying it from the workers' machines...", "  there are none yet"], _terminal.Lines);
+    }
+
+    [Fact]
     public void Address_is_read_from_the_command_line()
     {
         var option = new Option<Uri>("--master") { CustomParser = CatalogCommandLine.Address };
@@ -245,6 +289,13 @@ public sealed class CatalogCommandsTests : IDisposable
             Path.Combine(worker, "appsettings.json"), System.Text.Json.JsonSerializer.Serialize(new { Worker = new { SshKeyPath = key } }), Ct);
         await _workers.SaveTunnelAsync("w1", "agent@laptop", [], [], Ct);
         return remote;
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     private static async Task GitAsync(params string[] arguments)
@@ -296,6 +347,12 @@ public sealed class CatalogCommandsTests : IDisposable
             ForgeError is null
                 ? Task.FromResult<IReadOnlyList<ProjectInfo>>([new("team/app", "ssh://git@forge/team/app.git", "main"), new("team/docs", "ssh://git@forge/team/docs.git", "trunk")])
                 : throw new CliException(ForgeError);
+
+        /// <summary>What the forge gives the master for workers; without it nobody is to ask.</summary>
+        public GitTokenInfo? Token { get; set; }
+
+        public Task<GitTokenInfo> TryGitTokenAsync(string repository, CancellationToken cancellationToken) =>
+            Task.FromResult(Token ?? throw new NotSupportedException());
 
         public Task SaveForgeAsync(string name, string type, string url, string? token, string? appId, string? authorName, string? authorEmail, CancellationToken cancellationToken) =>
             Note($"forge {name} {type} {url} {token}{(appId is null ? "" : $" app {appId}")} {authorName} {authorEmail}");

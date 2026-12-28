@@ -109,7 +109,7 @@ on a subscription it shows what the tokens would have cost, and a model missing 
 
 The master takes tasks from the issues of a forge and opens a pull request for each. It acts as a bot user of its own, or on GitHub as an app (below).
 For a user, create one, give it write access to the repositories, create an API token for it, and give each worker's SSH key
-write access: as the key of a machine user with write access, or as a deploy key per repository
+write access, as the workers clone and push over SSH: as the key of a machine user with write access, or as a deploy key per repository
 (GitHub takes a key for one repository only, so with several there it has to be the bot's own).
 
 The token needs, on Forgejo, the scopes `read:user` (for the list of repositories it can write to), `write:issue` and `write:repository`; on
@@ -119,8 +119,16 @@ collaborator of. The bot has to accept GitHub's invitation to the repository fir
 A GitHub App takes no account and no e-mail address of its own, has rights to the chosen repositories only, and its tokens last an hour. Make one under
 *Settings → Developer settings → GitHub Apps* of the account the repositories are of: no webhook, the repository permissions *Contents*, *Issues* and
 *Pull requests* with *Read and write*. Then generate its private key, a `.pem` file, and install the app for the repositories. The master uses an app that
-is installed for one account only. The workers do not sign in as the app: they push over SSH as ever, so each needs its key let in, and as a deploy key with write access it
-serves one worker and one repository.
+is installed for one account only. Its repositories are cloned and pushed over HTTPS, and the workers need no keys let in: the master gives a worker
+a token for the repository of its task, which ends within an hour. If the agents are to change files under `.github/workflows`, the app also needs *Workflows* with *Read and
+write*; GitHub refuses such a push without it. A right added later has to be accepted for the installation too.
+
+A repository of the app that is in the catalog with an SSH URL goes on over SSH with the workers' keys. To move it, change its URL as below. A task keeps the
+URL it was given to its worker with, also when a review sends it back, so take the deploy keys out on GitHub only once the tasks from before are done:
+
+```shell
+agentswarm repository edit app --url https://github.com/team/app.git
+```
 
 Then tell the master about the forge and put the repository on it:
 
@@ -134,6 +142,7 @@ agentswarm repository add app --project team/app               # or name one
 
 The clone URL and the base branch are the forge's unless given. `repository add` then tries from every worker's machine whether its worker gets at the
 repository and, over SSH, may push to it, and shows the key that has to be let in where it does not; `agentswarm repository check app` tries again.
+For a repository of a GitHub App it tells whether GitHub gives the master a token and whether the workers' machines reach GitHub.
 
 The agents' commits are by the name and e-mail address given with the forge (`--author-name`, `--author-email`). The forge goes by the address alone in telling whose a commit is, so it should be one of the bot's account; anything else is shown without a
 profile. On GitHub that is an address added to the account, or, to give away none, the one GitHub makes: `<id>+<login>@users.noreply.github.com`,

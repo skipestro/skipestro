@@ -413,6 +413,8 @@ public sealed class RestorePointTests : IDisposable
 
         public Task<IReadOnlyList<string>> GetWorkspacesAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public Task<GitTokenInfo> TryGitTokenAsync(string repository, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<IReadOnlyList<ProjectInfo>> GetProjectsAsync(string forge, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task SaveForgeAsync(string name, string type, string url, string? token, string? appId, string? authorName, string? authorEmail, CancellationToken cancellationToken) => throw new NotSupportedException();

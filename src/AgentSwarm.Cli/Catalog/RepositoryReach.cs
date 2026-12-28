@@ -2,19 +2,23 @@ using System.Text.Json;
 
 namespace AgentSwarm.Cli.Catalog;
 
-/// <summary>Has the workers' machines look whether they get at a repository, each with its worker's own key.</summary>
+/// <summary>Has the workers' machines look whether they get at a repository, each with its worker's own key where the master gives it no token.</summary>
 internal sealed class RepositoryReach(IPrograms programs, IMaster master)
 {
     /// <summary>A line for each worker whose machine the master knows.</summary>
-    public async Task<IReadOnlyList<string>> CheckAsync(string name, RepositoryInfo repository, CancellationToken cancellationToken)
+    /// <param name="name">Its name in the catalog.</param>
+    /// <param name="repository">The repository.</param>
+    /// <param name="byToken">Whether workers sign in with a token of the master's. It is not brought to their machines for this, so they only try whether the forge answers.</param>
+    /// <param name="cancellationToken">Ends the check.</param>
+    public async Task<IReadOnlyList<string>> CheckAsync(string name, RepositoryInfo repository, bool byToken, CancellationToken cancellationToken)
     {
         var tunnels = await master.GetTunnelsAsync(cancellationToken);
-        return await Task.WhenAll(tunnels.OrderBy(t => t.Name, StringComparer.Ordinal).Select(async t => $"{t.Name}: {await AskAsync(t.Target, name, repository, cancellationToken)}"));
+        return await Task.WhenAll(tunnels.OrderBy(t => t.Name, StringComparer.Ordinal).Select(async t => $"{t.Name}: {await AskAsync(t.Target, name, repository, byToken, cancellationToken)}"));
     }
 
-    private async Task<string> AskAsync(string target, string name, RepositoryInfo repository, CancellationToken cancellationToken)
+    private async Task<string> AskAsync(string target, string name, RepositoryInfo repository, bool byToken, CancellationToken cancellationToken)
     {
-        var result = await new Ssh(programs).TryRunAsync(target, Script(name, repository), cancellationToken);
+        var result = await new Ssh(programs).TryRunAsync(target, byToken ? TokenScript(repository) : Script(name, repository), cancellationToken);
         if (result.ExitCode != 0)
         {
             return $"not asked, as its machine did not answer: {Ssh.Told(result)}";
@@ -40,6 +44,18 @@ internal sealed class RepositoryReach(IPrograms programs, IMaster master)
             _ => $"does not reach it: {answer.Error}",
         };
     }
+
+    // A forge that asks who is there has been reached. Whatever the machine has to answer with is left out, as the worker does.
+    private static string TokenScript(RepositoryInfo repository) =>
+        $$"""
+        $env:GIT_TERMINAL_PROMPT = '0'
+        $env:LC_ALL = 'C'
+        $said = & git -c credential.helper= -c core.askPass= ls-remote --exit-code -- {{RemoteScripts.Quote(repository.Url)}} {{RemoteScripts.Quote($"refs/heads/{repository.BaseBranch}")}} 2>&1 | Out-String
+        $code = $LASTEXITCODE
+        if ($said -match 'could not read Username') { $code = 0 }
+        @{ ExitCode = $code; Error = ($said -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 3) -join ' ' } | ConvertTo-Json -Compress
+        exit 0
+        """;
 
     // The key and the known hosts are those the worker itself uses for the repository.
     private static string Script(string name, RepositoryInfo repository) =>
@@ -78,5 +94,5 @@ internal sealed class RepositoryReach(IPrograms programs, IMaster master)
         exit 0
         """;
 
-    private sealed record Answer(int ExitCode, string? Error, string? Refusal, string? Key);
+    private sealed record Answer(int ExitCode, string? Error, string? Refusal = null, string? Key = null);
 }
