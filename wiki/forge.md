@@ -115,6 +115,19 @@ called first and the task changed after, so a decision that failed halfway is ma
   as no branch has it.
 - A repository on no forge has nothing to merge: accepting ends the task and names the branch left.
 
+## The master's own clones
+
+`Diffs/` shows what a task changed (`GET /tasks/{id}/diff`) from a bare clone per repository in `clones/` beside the database, made when first
+asked for. A clone rather than the forge's API: one way for every forge and for none, without the forge's limits on the size of a diff.
+
+- A repository on a forge is read at the forge's own address with what the master signs in with (`IForge.GetGitRemoteAsync`), not at the catalog's URL,
+  which is for the workers and may need their keys. That may be the master's own token, so unlike `SignInToGitAsync` it never leaves the master.
+- One on no forge is read at the catalog's URL, over SSH with the key of the tunnels; the server has to let it in, and the error names it.
+- A clone only reads and never pushes: branches are the workers' business.
+- The commit of a deleted branch is fetched from its pull request (`refs/pull/<n>/head`, the same on Forgejo and GitHub).
+- A file's diff is given for the task's present commit only. Comments are tied to line numbers, so those of another commit must not pass for them.
+- The fetch outlasts the request: Herdr gives up before the first one of a large repository is through, and finds it done when it asks again.
+
 ## Ending a task from the forge
 
 `TaskControl.EndFromForgeAsync` ends a task at once (`ReleaseTask` to its worker) unless its session runs. A running

@@ -77,6 +77,9 @@ public sealed class ForgejoServer : IAsyncLifetime
         return project;
     }
 
+    /// <summary>Closes a repository to all but its owner and those it was opened to.</summary>
+    public Task MakePrivateAsync(string project) => SendAsync(_admin, HttpMethod.Patch, $"repos/{project}", new { @private = true });
+
     /// <summary>Registers a new deploy key with write access and returns the private key file.</summary>
     public async Task<string> AddDeployKeyAsync(string project, string folder)
     {

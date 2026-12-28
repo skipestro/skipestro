@@ -17,6 +17,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\TempGitRepository.cs" LinkBase="Shared" />
+    <Compile Include="..\Skipestro.Master.Tests\FakeCatalog.cs" Link="Shared\FakeCatalog.cs" />
+    <Compile Include="..\Skipestro.Master.Tests\FakeForges.cs" Link="Shared\FakeForges.cs" />
     <Compile Include="..\Skipestro.Messaging.Tests\NatsServer.cs" Link="Shared\NatsServer.cs" />
     <Compile Include="..\Skipestro.IntegrationTests\ApiClient.cs" Link="Shared\ApiClient.cs" />
     <Compile Include="..\Skipestro.IntegrationTests\FakeHc.cs" Link="Shared\FakeHc.cs" />

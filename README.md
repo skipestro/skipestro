@@ -573,7 +573,7 @@ Everything since the restore point is lost: tasks, their logs and changes of the
 ## Installing the master on Windows
 
 The master node installs as two Windows services, NATS and the master, from a [signed release](#signed-releases) of the version of the
-[command](#installing-the-command). It needs PowerShell 7 and winget ([Preparing a machine](#preparing-a-machine)); Windows asks for an administrator:
+[command](#installing-the-command). It needs PowerShell 7, winget, and Git on the PATH of all users for the diffs it shows ([Preparing a machine](#preparing-a-machine)); Windows asks for an administrator:
 
 ```powershell
 skipestro master install   # fetches the release, installs the NATS server through winget, registers and starts both services

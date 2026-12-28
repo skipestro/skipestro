@@ -8,6 +8,7 @@ using NATS.Client.Core;
 using Skipestro.Forges.Forgejo;
 using Skipestro.Forges.GitHub;
 using Skipestro.Master.Catalog;
+using Skipestro.Master.Diffs;
 using Skipestro.Master.Events;
 using Skipestro.Master.Forges;
 using Skipestro.Master.Mcp;
@@ -123,6 +124,8 @@ public static class MasterApp
         builder.Services.AddSingleton<ForgeObserver>();
         builder.Services.AddSingleton<ForgePublisher>();
         builder.Services.AddSingleton<TaskReview>();
+        builder.Services.AddSingleton<GitClones>();
+        builder.Services.AddSingleton<TaskDiff>();
         builder.Services.AddHostedService<ForgeSyncService>();
         builder.Services.AddSingleton<TunnelStore>();
         builder.Services.AddSingleton<TunnelKey>();
@@ -305,6 +308,13 @@ public static class MasterApp
         tasks.MapGet("/{id}/runs/{number:int}", async (string id, int number, SessionRuns runs, CancellationToken ct) =>
             await runs.GetAsync(id, number, ct) is { } run ? Results.Ok(run) : Results.NotFound());
 
+        // What a task pushed to one repository: the changed files, and the diff of one of them. The fetch goes on if the caller gives up, as the
+        // first one of a large repository may take longer than anybody waits; asked again, it is there.
+        tasks.MapGet("/{id}/diff", (string id, string repository, TaskDiff diff) =>
+            ShownAsync(diff.ListAsync(id, repository, app.Lifetime.ApplicationStopping), Results.NotFound()));
+        tasks.MapGet("/{id}/diff/file", (string id, string repository, string commit, string path, TaskDiff diff, CancellationToken ct) =>
+            ShownAsync(diff.ReadAsync(id, repository, commit, path, ct), Results.Conflict(new { error = "The task has pushed something else since." })));
+
         // Queues a draft for an agent, with the spec given or as it stands.
         tasks.MapPost("/{id}/queue", async (string id, QueueDraftRequest? request, TaskDrafts drafts, TaskStore store, CancellationToken ct) =>
             await drafts.QueueAsync(id, request, ct) switch
@@ -344,6 +354,19 @@ public static class MasterApp
             DecidedAsync(review.SendBackAsync(id, request.Message, ct), id, store, ct));
         tasks.MapPost("/{id}/decline", (string id, ReviewTaskRequest? request, TaskReview review, TaskStore store, CancellationToken ct) =>
             DecidedAsync(review.DeclineAsync(id, request?.Message, ct), id, store, ct));
+    }
+
+    private static async Task<IResult> ShownAsync<T>(Task<T?> shown, IResult none)
+        where T : class
+    {
+        try
+        {
+            return await shown is { } found ? Results.Ok(found) : none;
+        }
+        catch (GitException ex)
+        {
+            return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status502BadGateway);
+        }
     }
 
     private static async Task<IResult> DecidedAsync(Task<ReviewDecision> decision, string id, TaskStore store, CancellationToken cancellationToken) =>

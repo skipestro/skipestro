@@ -58,7 +58,7 @@ public interface IIssueTracker
     Task CloseIssueAsync(string project, long issue, CancellationToken cancellationToken);
 }
 
-/// <summary>The Git host's API: pull requests and their reviews. Git itself runs on the workers.</summary>
+/// <summary>The Git host's API: pull requests and their reviews. Git itself runs on the nodes.</summary>
 /// <remarks>Every call fails with a <see cref="ForgeException"/> and nothing else, unless it was cancelled.</remarks>
 public interface IForge
 {
@@ -102,7 +102,13 @@ public interface IForge
     /// that may leave the master: the token the master itself signs in with never does.
     /// </summary>
     Task<GitSignIn?> SignInToGitAsync(string project, CancellationToken cancellationToken) => Task.FromResult<GitSignIn?>(null);
+
+    /// <summary>Where the master itself reads the project with git. What it signs in with may be its own token, so it never leaves the master.</summary>
+    Task<GitRemote> GetGitRemoteAsync(string project, CancellationToken cancellationToken);
 }
+
+/// <summary>An address git fetches from, and what to sign in with there; null for a remote that asks for nothing.</summary>
+public sealed record GitRemote(string Url, GitSignIn? SignIn);
 
 /// <summary>A user name and a password for git, good at the addresses under <paramref name="Site"/> only.</summary>
 public sealed record GitSignIn(string Site, string UserName, string Password)

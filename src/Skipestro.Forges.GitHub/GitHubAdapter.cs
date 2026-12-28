@@ -9,6 +9,9 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
     private const int PageSize = 100;
     private const int LongestTitle = 256;
 
+    // The user name GitHub takes with any token.
+    private const string GitUser = "x-access-token";
+
     // About ten seconds: how long a merge waits for GitHub to decide whether a fresh push can be merged.
     private const int MergeAttempts = 20;
     private static readonly TimeSpan MergeRetryDelay = TimeSpan.FromMilliseconds(500);
@@ -16,6 +19,7 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
     private readonly ForgeHttpClient _api;
     private readonly Uri _site;
     private readonly GitHubApp? _app;
+    private readonly GitSignIn? _user;
     private readonly string _graphQl;
 
     /// <param name="url">Where people open GitHub, e.g. <c>https://github.com</c>.</param>
@@ -36,6 +40,7 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
         HttpClient http;
         if (appId is null)
         {
+            _user = new GitSignIn(root.GetLeftPart(UriPartial.Authority), GitUser, secret);
             http = Client(limited);
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
         }
@@ -285,7 +290,10 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
     }
 
     public async Task<GitSignIn?> SignInToGitAsync(string project, CancellationToken cancellationToken) =>
-        _app is null ? null : new GitSignIn(_site.GetLeftPart(UriPartial.Authority), "x-access-token", await _app.RepositoryTokenAsync(project, cancellationToken));
+        _app is null ? null : new GitSignIn(_site.GetLeftPart(UriPartial.Authority), GitUser, await _app.RepositoryTokenAsync(project, cancellationToken));
+
+    public async Task<GitRemote> GetGitRemoteAsync(string project, CancellationToken cancellationToken) =>
+        new(new Uri(_site, $"{project}.git").AbsoluteUri, await SignInToGitAsync(project, cancellationToken) ?? _user);
 
     /// <summary>The repositories the app is installed for. Of each GitHub says that the app may not push, whatever its rights.</summary>
     private async Task<List<ProjectDto>> InstalledAsync(GitHubApp app, CancellationToken cancellationToken)

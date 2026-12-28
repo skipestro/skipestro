@@ -2,9 +2,15 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Skipestro.Contracts;
 using Skipestro.Forges.GitHub;
+using Skipestro.Master;
+using Skipestro.Master.Diffs;
+using Skipestro.Master.Forges;
+using Skipestro.Master.Tests;
+using Skipestro.Messaging.Sqlite;
 using Skipestro.Tests.Shared;
 using Skipestro.Worker;
 using Skipestro.Worker.Workspaces;
@@ -166,6 +172,32 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
         other.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", signIns.Last!.Password);
         using var issue = await other.PostAsJsonAsync(Api("issues"), new { }, Ct);
         Assert.Equal(System.Net.HttpStatusCode.Forbidden, issue.StatusCode);
+    }
+
+    [Fact]
+    public async Task Master_reads_a_pull_request_into_its_own_clone_even_without_the_branch()
+    {
+        var target = await BranchAsync("target");
+        var (branch, commit) = await CommitAsync("change", "one");
+        var pull = await OpenAsync(branch, target);
+        using (var deleted = await Http.DeleteAsync(Api($"git/refs/heads/{branch}"), Ct))
+        {
+            Assert.True(deleted.IsSuccessStatusCode);
+        }
+
+        using var folder = new TempGitRepository();
+        var catalog = new MasterOptions { Repositories = { ["app"] = new CatalogRepository { Forge = "github", Project = Project } } };
+        var clones = new GitClones(
+            new SqliteDatabase(Path.Combine(folder.Root, "master.db")),
+            new FakeCatalog(catalog),
+            new FakeForges([new ForgeRepository("app", catalog.Repositories["app"], Project, Adapter, Adapter)]),
+            null!,
+            Options.Create(catalog),
+            NullLogger<GitClones>.Instance);
+        await clones.FetchAsync(new PushedCommit("app", branch, target, commit, pull.Number), Ct);
+
+        var names = await clones.ReadAsync("app", ["diff", "--name-only", $"{GitClones.BaseRef(target)}...{commit}"], Ct);
+        Assert.Equal($"{_prefix}.txt", names.Trim());
     }
 
     /// <summary>What the master does for the worker, without NATS between them.</summary>

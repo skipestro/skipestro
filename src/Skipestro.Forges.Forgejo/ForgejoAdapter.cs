@@ -14,11 +14,15 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
 
     private readonly ForgeHttpClient _api;
     private readonly Uri _site;
+    private readonly GitSignIn _signIn;
 
     public ForgejoAdapter(Uri baseUrl, string token, HttpMessageHandler? handler = null)
     {
         ArgumentNullException.ThrowIfNull(baseUrl);
         _site = baseUrl;
+
+        // With a token for a password Forgejo does not look at the user name.
+        _signIn = new GitSignIn(baseUrl.GetLeftPart(UriPartial.Authority), "skipestro", token);
         var http = handler is null ? new HttpClient() : new HttpClient(handler);
         http.BaseAddress = new Uri(baseUrl, "api/v1/");
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("token", token);
@@ -55,6 +59,9 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
 
     public Task CloseIssueAsync(string project, long issue, CancellationToken cancellationToken) =>
         _api.SendAsync(HttpMethod.Patch, $"repos/{project}/issues/{issue}", new { state = "closed" }, cancellationToken);
+
+    public Task<GitRemote> GetGitRemoteAsync(string project, CancellationToken cancellationToken) =>
+        Task.FromResult(new GitRemote(new Uri(_site, $"{project}.git").AbsoluteUri, _signIn));
 
     public Task UpdatePullRequestBodyAsync(string project, long number, string body, CancellationToken cancellationToken) =>
         _api.SendAsync(HttpMethod.Patch, $"repos/{project}/pulls/{number}", new { body }, cancellationToken);

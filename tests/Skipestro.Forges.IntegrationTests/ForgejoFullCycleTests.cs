@@ -11,6 +11,7 @@ using Microsoft.Extensions.Hosting;
 using Skipestro.IntegrationTests;
 using Skipestro.Master;
 using Skipestro.Master.Catalog;
+using Skipestro.Master.Diffs;
 using Skipestro.Master.Tasks;
 using Skipestro.Messaging.Tests;
 using Skipestro.Tests.Shared;
@@ -62,6 +63,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         var token = await _forgejo.CreateUserWithTokenAsync("bot");
         var project = await _forgejo.CreateRepositoryAsync("app", "bot");
         var deployKey = await _forgejo.AddDeployKeyAsync(project, Path.Combine(_root, "keys"));
+        await _forgejo.MakePrivateAsync(project);
         var issue = await _forgejo.CreateIssueAsync(project, "Add a file", "Write fake-agent.txt.", await _forgejo.CreateLabelAsync(project, "agent"));
 
         await using var master = MasterApp.Build([], builder =>
@@ -95,6 +97,17 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             await WaitUntilAsync(async () => (await _forgejo.CommentsAsync(project, issue)) is [var taken, var review]
                 && taken.StartsWith("Taken by Skipestro", StringComparison.Ordinal)
                 && review.Contains((string)pull["html_url"]!, StringComparison.Ordinal), "issue told it is taken and in review");
+
+            // The master shows the change from a clone of its own, which it reads with the bot's token: its key is known to nobody.
+            var address = $"/tasks/{task.Task.Id}/diff";
+            var changed = (await client.GetFromJsonAsync<ChangedFiles>($"{address}?repository=app", Ct))!;
+            Assert.Equal((task.Changes.Single().CommitSha, "fake-agent.txt"), (changed.CommitSha, changed.Files.Single().Path));
+            var rows = await client.GetFromJsonAsync<List<DiffRow>>($"{address}/file?repository=app&commit={changed.CommitSha}&path=fake-agent.txt", Ct);
+            Assert.Contains(rows!, r => r.Kind == "+");
+            using (var outdated = await client.GetAsync($"{address}/file?repository=app&commit=other&path=fake-agent.txt", Ct))
+            {
+                Assert.Equal(System.Net.HttpStatusCode.Conflict, outdated.StatusCode);
+            }
 
             // A review asking for changes resumes the same session, whose new commit lands in the same pull request.
             var firstCommit = task.Changes.Single().CommitSha;

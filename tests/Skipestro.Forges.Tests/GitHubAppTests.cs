@@ -159,12 +159,17 @@ public sealed class GitHubAppTests : IDisposable
     }
 
     [Fact]
-    public async Task User_s_token_is_not_given_to_git()
+    public async Task User_s_token_is_not_given_to_workers()
     {
         using var adapter = new GitHubAdapter(new Uri("https://github.com"), "ghp_token", _clock, handler: _gitHub);
 
         Assert.Null(await adapter.SignInToGitAsync("team/app", Ct));
         Assert.Empty(_gitHub.Requests);
+
+        // The master itself reads with it.
+        Assert.Equal(
+            new GitRemote("https://github.com/team/app.git", new GitSignIn("https://github.com", "x-access-token", "ghp_token")),
+            await adapter.GetGitRemoteAsync("team/app", Ct));
     }
 
     [Fact]

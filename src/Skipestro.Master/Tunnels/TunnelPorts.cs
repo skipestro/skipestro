@@ -44,6 +44,9 @@ internal static partial class TunnelPorts
         }
     }
 
+    /// <summary>Whether git reaches the address by SSH.</summary>
+    public static bool IsSsh(string url) => url.StartsWith("ssh://", StringComparison.OrdinalIgnoreCase) || ScpLike().IsMatch(url);
+
     /// <summary>Git's short form of an SSH address, <c>git@host:path</c>; a drive letter is no host.</summary>
     [GeneratedRegex(@"\A([^@/\\:]+@)?(?<host>[^@/\\:]{2,}):(?!//)")]
     private static partial Regex ScpLike();

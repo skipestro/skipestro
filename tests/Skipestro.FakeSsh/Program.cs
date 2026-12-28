@@ -1,6 +1,6 @@
 // Stands in for ssh and ssh-keygen. What a connection does depends on the host: "up" stays connected, "drop" is lost
 // right after it is up, any other cannot be reached. Every connection adds its arguments to <key's folder>/ssh.log.
-// A command (no -N) is written to commands.log there and answered with what answer.json there holds, if anything; while
+// The user git at "denied" is not let in. A command (no -N) is written to commands.log there and answered with what answer.json there holds, if anything; while
 // there is a file named hold it takes its time, and then notes in done.log that it was not cut short.
 if (args.Contains("-t"))
 {
@@ -15,6 +15,12 @@ if (!args.Contains("-N"))
 {
     var folder = Path.GetDirectoryName(key)!;
     Append(Path.Combine(folder, "commands.log"), $"{args[^2]} {args[^1]}\n");
+    if (args.Contains("git@denied"))
+    {
+        Console.Error.WriteLine("git@denied: Permission denied (publickey).");
+        return 255;
+    }
+
     if (args[^2] != "up")
     {
         Console.Error.WriteLine($"ssh: connect to host {args[^2]} port 22: Connection timed out");

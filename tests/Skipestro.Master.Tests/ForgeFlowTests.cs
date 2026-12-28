@@ -1549,6 +1549,8 @@ public sealed class ForgeFlowTests : IAsyncLifetime
             return Task.CompletedTask;
         }
 
+        public Task<GitRemote> GetGitRemoteAsync(string project, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<IReadOnlyList<ForgeProject>> GetProjectsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }
