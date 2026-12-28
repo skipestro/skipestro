@@ -238,7 +238,7 @@ queues the draft as it stands; assigning it to a person or closing it removes th
 
 A task in review is decided on with its pull requests on Forgejo, or without leaving the master, beside its changes in
 Herdr or with the API. A task that needed no changes, such as a question or an investigation, comes to review with its
-agent's report instead: "View report" in Herdr shows it, and it is left as a comment on the task's issue.
+agent's report instead: "View report" in Herdr shows it; the task's issue is told only that there is one.
 
 - **Accept** (`POST /tasks/<id>/accept`) merges its pull requests, each the way its repository merges by default, and
   the task is `Done`. If one cannot be merged, for a conflict say, the answer tells why and the task stays in review.

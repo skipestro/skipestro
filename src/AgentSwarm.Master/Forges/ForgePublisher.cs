@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
+using AgentSwarm.Forges;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
@@ -12,10 +14,19 @@ namespace AgentSwarm.Master.Forges;
 /// </summary>
 /// <remarks>
 /// Every forge call is repeatable: a step that fails, or a crash between a forge call and the database
-/// update that records it, is simply done again on the next round. A failure holds up its own task only.
+/// update that records it, is simply done again. A failure holds up its own task only, and longer each time it is repeated.
 /// </remarks>
-public sealed class ForgePublisher(SqliteDatabase database, ILogger<ForgePublisher> logger)
+public sealed class ForgePublisher(SqliteDatabase database, TimeProvider timeProvider, ILogger<ForgePublisher> logger)
 {
+    private static readonly TimeSpan FirstPause = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan LongestPause = TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// What failed on each forge and until when it is let be. A forge whose settings change is connected to anew, so that what
+    /// was mended there is tried at once. A forge has one loop, so nothing here is used by two at a time.
+    /// </summary>
+    private readonly ConditionalWeakTable<ConnectedForge, Dictionary<(string TaskId, string Step), Pause>> _pauses = [];
+
     /// <summary>What was last reported on an issue, kept in <c>tasks.issue_reported</c>.</summary>
     private static class Reported
     {
@@ -57,7 +68,7 @@ public sealed class ForgePublisher(SqliteDatabase database, ILogger<ForgePublish
 
         foreach (var task in rows.GroupBy(r => r.TaskId))
         {
-            await TryAsync(task.Key, () => OpenPullRequestsAsync(forge, [.. task], cancellationToken), cancellationToken);
+            await TryAsync(forge, task.Key, "pull requests", () => OpenPullRequestsAsync(forge, [.. task], cancellationToken), cancellationToken);
         }
     }
 
@@ -108,13 +119,11 @@ public sealed class ForgePublisher(SqliteDatabase database, ILogger<ForgePublish
                        t.issue_reported AS Reported, t.error AS Error, t.end_status AS EndStatus,
                        (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id) AS Changes,
                        (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id AND c.pr_number IS NULL) AS ChangesWithoutPullRequest,
-                       (SELECT GROUP_CONCAT(c.pr_url, ' ') FROM task_changes c WHERE c.task_id = t.id) AS PullRequestUrls,
-                       CASE WHEN t.status = @inReview AND NOT EXISTS (SELECT 1 FROM task_changes c WHERE c.task_id = t.id)
-                            THEN (SELECT r.report FROM session_runs r WHERE r.task_id = t.id ORDER BY r.number DESC LIMIT 1) END AS Report
+                       (SELECT GROUP_CONCAT(c.pr_url, ' ') FROM task_changes c WHERE c.task_id = t.id) AS PullRequestUrls
                 FROM tasks t
                 WHERE t.issue_number IS NOT NULL AND t.status <> @draft AND t.issue_repository IN @repositories
                 """,
-                new { draft = SwarmTaskStatus.Draft, inReview = SwarmTaskStatus.InReview, repositories = forge.Repositories.Select(r => r.Name) })).ToList();
+                new { draft = SwarmTaskStatus.Draft, repositories = forge.Repositories.Select(r => r.Name) })).ToList();
         }
 
         foreach (var row in rows)
@@ -124,7 +133,7 @@ public sealed class ForgePublisher(SqliteDatabase database, ILogger<ForgePublish
             if (row.EndStatus is null && row.Reported != wanted)
             {
                 var repository = forge.Repositories.Single(r => r.Name == row.Repository);
-                await TryAsync(row.TaskId, () => UpdateIssueAsync(repository, row, wanted, cancellationToken), cancellationToken);
+                await TryAsync(forge, row.TaskId, wanted, () => UpdateIssueAsync(repository, row, wanted, cancellationToken), cancellationToken);
             }
         }
     }
@@ -148,15 +157,32 @@ public sealed class ForgePublisher(SqliteDatabase database, ILogger<ForgePublish
             new { wanted, row.TaskId });
     }
 
-    private async Task TryAsync(string taskId, Func<Task> work, CancellationToken cancellationToken)
+    /// <summary>
+    /// Does one step for a task, unless it failed lately. What a forge refuses it mostly refuses again, and asking it on every round
+    /// uses up what it answers in an hour. Each step has a pause of its own, so that a task that has moved on is shown at once.
+    /// </summary>
+    private async Task TryAsync(ConnectedForge forge, string taskId, string step, Func<Task> work, CancellationToken cancellationToken)
     {
+        var pauses = _pauses.GetOrCreateValue(forge);
+        var before = pauses.GetValueOrDefault((taskId, step));
+        if (before?.Until > timeProvider.GetUtcNow())
+        {
+            return;
+        }
+
         try
         {
             await work();
+            pauses.Remove((taskId, step));
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "Task {TaskId} could not be shown on its forge; it is tried again on the next round.", taskId);
+            var length = before is null ? FirstPause : before.Length * 2;
+            length = length > LongestPause ? LongestPause : length;
+            var asked = (ex as ForgeException)?.RetryAfter ?? TimeSpan.Zero;
+            var until = timeProvider.GetUtcNow() + (asked > length ? asked : length);
+            pauses[(taskId, step)] = new Pause(length, until);
+            logger.LogError(ex, "Task {TaskId} could not be shown on its forge ({Step}); it is tried again after {Until}.", taskId, step, until);
         }
     }
 
@@ -195,6 +221,8 @@ public sealed class ForgePublisher(SqliteDatabase database, ILogger<ForgePublish
             row);
     }
 
+    private sealed record Pause(TimeSpan Length, DateTimeOffset Until);
+
     private static string Stage(IssueRow row) => row.Status switch
     {
         SwarmTaskStatus.InReview when row.ChangesWithoutPullRequest == 0 => Reported.Review,
@@ -208,7 +236,7 @@ public sealed class ForgePublisher(SqliteDatabase database, ILogger<ForgePublish
 
     private static string? Comment(IssueRow row, string wanted) => wanted switch
     {
-        Reported.Review when row.Changes == 0 => $"The agent changed nothing. Its report, which waits for a person to accept it:\n\n{row.Report}",
+        Reported.Review when row.Changes == 0 => $"The agent changed nothing. Its report waits in the master for a person to decide on it: task `{row.TaskId}`.",
         Reported.Review when row.Reported == Reported.Rework => $"Review worked in: {row.PullRequestUrls}",
         Reported.Review => $"Ready for review: {row.PullRequestUrls}",
         Reported.Failed => $"The agent could not finish this: {row.Error}",
@@ -231,9 +259,6 @@ public sealed class ForgePublisher(SqliteDatabase database, ILogger<ForgePublish
         public long Changes { get; init; }
         public long ChangesWithoutPullRequest { get; init; }
         public string? PullRequestUrls { get; init; }
-
-        /// <summary>The agent's report on a task in review that changed nothing.</summary>
-        public string? Report { get; init; }
     }
 
     /// <summary>A pushed branch of a task in review, with its pull request once there is one.</summary>

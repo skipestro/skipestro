@@ -63,6 +63,10 @@ closed while a review is worked in or while the task is stopped:
 - new changes-requested reviews, for a task in review only → `ContinueTask` to the same worker's session, grouped
   by repository, or back to the queue with the reviews in the prompt if the worker was removed.
 
+A review is an instruction to the agent, and on a public repository anyone may write one. So an adapter leaves out those of people without
+write access, and those their reviewer has lifted by approving since, which a new session would work in again. Forgejo does not let the bot
+ask for the rights of others, but calls a decision that counts `official`, and dismisses it itself once its reviewer makes another.
+
 A review is new to a session that was not given it as it reads now: `session_reviews` has the id and a hash of the text of each one
 given, by session. An order of ids would not do, since a review may get its id when it is begun and be submitted after later ones. So
 
@@ -99,8 +103,12 @@ ask for. A person's stop, continue, requeue or cancel clears a pending end.
 ## Issue comments
 
 Each issue is told of its task's state by comments (`issue_reported`), but not of the agent's questions, which are asked
-in its terminal ([hc-runtime.md](hc-runtime.md)). The report of a task that changed nothing is left there whole, and the issue closes only once it
-is accepted.
+in its terminal ([hc-runtime.md](hc-runtime.md)). Of the report of a task that changed nothing they say only that it waits in
+the master: it is written for the person who gave the task, and may tell of things the readers of the issue should not see. The issue closes only
+once it is accepted.
+
+What a forge refuses, `ForgePublisher` tries again after a pause that doubles up to half an hour, for each task and step apart. The pauses are
+kept in memory only: a restart of the master, or a change to the forge in the catalog, has everything tried at once.
 
 ## Where the state lives
 

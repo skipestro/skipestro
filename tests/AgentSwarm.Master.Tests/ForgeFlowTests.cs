@@ -10,6 +10,7 @@ using AgentSwarm.Master.Usage;
 using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Tests;
+using AgentSwarm.Tests.Shared;
 using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -37,6 +38,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     private Rounds _sync = null!;
     private ForgeObserver _observer = null!;
     private ForgePublisher _publisher = null!;
+    private readonly ManualClock _publisherClock = new();
     private TaskControl _control = null!;
     private TaskReview _review = null!;
     private TaskDrafts _drafts = null!;
@@ -73,7 +75,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         _review = new TaskReview(_db.Database, forges, _control, NullLogger<TaskReview>.Instance);
         _drafts = new TaskDrafts(_db.Database, forges, new FakeCatalog(options.Value), options, TimeProvider.System);
         _observer = new ForgeObserver(_db.Database, forges, _control, _drafts, new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<ForgeObserver>.Instance);
-        _publisher = new ForgePublisher(_db.Database, NullLogger<ForgePublisher>.Instance);
+        _publisher = new ForgePublisher(_db.Database, _publisherClock, NullLogger<ForgePublisher>.Instance);
         _sync = new Rounds(_db, forges, _observer, _publisher);
         await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
     }
@@ -808,9 +810,42 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         Assert.Single(_forge.Issues[1].Comments);
 
         _forge.Issues[0].Locked = false;
+        _publisherClock.Now += TimeSpan.FromMinutes(1);
         await _sync.SyncIssuesAsync(Ct);
         Assert.Single(_forge.Issues[0].Comments);
         Assert.Single(_forge.Issues[1].Comments);
+    }
+
+    [Fact]
+    public async Task Issue_that_cannot_be_told_is_asked_ever_more_rarely_until_there_is_something_else_to_tell()
+    {
+        var issue = new FakeIssue(7, "One", "", []) { Locked = true };
+        _forge.Issues.Add(issue);
+        await _sync.ImportIssuesAsync(Ct);
+
+        var asked = new List<int>();
+        for (var minute = 0; minute <= 100; minute++)
+        {
+            var before = issue.Refused;
+            await _sync.SyncIssuesAsync(Ct);
+            if (issue.Refused > before)
+            {
+                asked.Add(minute);
+            }
+
+            _publisherClock.Now += TimeSpan.FromMinutes(1);
+        }
+
+        Assert.Equal([0, 1, 3, 7, 15, 31, 61, 91], asked);
+
+        issue.Locked = false;
+        await _sync.SyncIssuesAsync(Ct);
+        Assert.Empty(issue.Comments);
+        await _scheduler.AssignQueuedAsync(Ct);
+        var task = Assert.Single(await _tasks.ListAsync(Ct));
+        await ResultAsync(task.Id, 1, new TaskResult(task.Id, TaskOutcome.Failed, [], Error: "boom"));
+        await _sync.SyncIssuesAsync(Ct);
+        Assert.StartsWith("The agent could not finish this", Assert.Single(issue.Comments), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1029,13 +1064,15 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Report_of_a_task_without_changes_is_left_on_its_issue_which_closes_once_accepted()
+    public async Task Issue_of_a_task_without_changes_is_told_of_the_report_but_not_what_it_says_and_closes_once_accepted()
     {
         var task = await ReportedAsync("It is 42.");
         await _sync.SyncIssuesAsync(Ct);
         await _sync.SyncIssuesAsync(Ct);
 
-        Assert.EndsWith("\n\nIt is 42.", Assert.Single(_forge.Issues[0].Comments), StringComparison.Ordinal);
+        var comment = Assert.Single(_forge.Issues[0].Comments);
+        Assert.Contains($"`{task.Id}`", comment, StringComparison.Ordinal);
+        Assert.DoesNotContain("42", comment, StringComparison.Ordinal);
         Assert.Empty(_forge.Pulls);
         Assert.False(_forge.Issues[0].Closed);
 
@@ -1056,7 +1093,8 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         await ResultAsync(task.Id, 2, new TaskResult(task.Id, TaskOutcome.Succeeded, [], "s-1", Report: "Six by seven."));
         await _sync.SyncIssuesAsync(Ct);
 
-        Assert.EndsWith("Six by seven.", _forge.Issues[0].Comments[^1], StringComparison.Ordinal);
+        Assert.Equal(2, _forge.Issues[0].Comments.Count);
+        Assert.Equal(_forge.Issues[0].Comments[0], _forge.Issues[0].Comments[1]);
 
         Assert.Equal(ReviewDecision.Done, await _review.SendBackAsync(task.Id, "Write it down.", Ct));
         await _sync.SyncIssuesAsync(Ct);
@@ -1249,6 +1287,9 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         /// <summary>Set to have the forge refuse comments on it.</summary>
         public bool Locked { get; set; }
+
+        /// <summary>How many comments were refused.</summary>
+        public int Refused { get; set; }
     }
 
     private sealed class FakePull(string project, long number, string head, string baseBranch, string body)
@@ -1296,6 +1337,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
             var found = Issues.Single(i => i.Number == issue);
             if (found.Locked)
             {
+                found.Refused++;
                 throw new ForgeException("locked");
             }
 

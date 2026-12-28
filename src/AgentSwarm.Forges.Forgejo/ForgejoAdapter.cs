@@ -123,9 +123,21 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
             _ => PullRequestState.Open,
         };
 
+        var reviews = new List<ReviewDto>();
+        for (var page = 1; ; page++)
+        {
+            var batch = await GetAsync<List<ReviewDto>>($"repos/{project}/pulls/{number}/reviews?page={page}&limit={PageSize}", cancellationToken);
+            reviews.AddRange(batch);
+            if (batch.Count < PageSize)
+            {
+                break;
+            }
+        }
+
+        // Official is the decision of one whose word counts, which takes the right to write; the bot may not ask for the rights of
+        // others. A reviewer's next decision, an approval too, has Forgejo dismiss the one before.
         var requests = new List<ChangesRequested>();
-        var reviews = await GetAsync<List<ReviewDto>>($"repos/{project}/pulls/{number}/reviews", cancellationToken);
-        foreach (var review in reviews.Where(r => r.State == "REQUEST_CHANGES" && !r.Dismissed).OrderBy(r => r.Id))
+        foreach (var review in reviews.Where(r => r is { State: "REQUEST_CHANGES", Official: true, Dismissed: false }).OrderBy(r => r.Id))
         {
             var comments = await GetAsync<List<ReviewCommentDto>>($"repos/{project}/pulls/{number}/reviews/{review.Id}/comments", cancellationToken);
             requests.Add(new ChangesRequested(
@@ -290,7 +302,7 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
 
     private sealed record PullDto(long Number, string HtmlUrl, string State, bool Merged, BranchDto Head);
 
-    private sealed record ReviewDto(long Id, string State, string? Body, bool Dismissed);
+    private sealed record ReviewDto(long Id, string State, string? Body, bool Dismissed, bool Official);
 
     private sealed record ReviewCommentDto(long Id, string? Path, long? Position, long? OriginalPosition, string? Body);
 }

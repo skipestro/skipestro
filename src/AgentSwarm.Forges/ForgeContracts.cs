@@ -47,7 +47,10 @@ public sealed record ReviewComment(long Id, string Path, long? Line, string Body
 /// </summary>
 public sealed record ChangesRequested(long ReviewId, string Body, IReadOnlyList<ReviewComment> Comments);
 
-/// <summary>A pull request's state and the reviews on it that asked for changes, oldest first.</summary>
+/// <summary>
+/// A pull request's state and the reviews on it that ask for changes, oldest first. They are told to an agent as what to do, so
+/// only those of people who may write to the repository are among them, and none whose reviewer has approved since or that was dismissed.
+/// </summary>
 public sealed record PullRequestStatus(PullRequestState State, IReadOnlyList<ChangesRequested> ChangeRequests);
 
 /// <summary>

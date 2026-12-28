@@ -20,6 +20,7 @@ public sealed class ForgejoServer : IAsyncLifetime
     private const int HttpPort = 3000;
     private const int SshPort = 2222;
     private const string AdminPassword = "Root-passw0rd";
+    private const string UserPassword = "User-passw0rd";
     private static readonly string[] AllScopes = ["all"];
 
     private readonly IContainer _container = new ContainerBuilder(Image)
@@ -61,9 +62,8 @@ public sealed class ForgejoServer : IAsyncLifetime
     /// <summary>Creates a user and returns an API token for it.</summary>
     public async Task<string> CreateUserWithTokenAsync(string name, string fullName = "")
     {
-        const string password = "User-passw0rd";
-        await PostAsync(_admin, "admin/users", new { username = name, full_name = fullName, email = $"{name}@localhost", password, must_change_password = false });
-        using var asUser = Client(name, password);
+        await PostAsync(_admin, "admin/users", new { username = name, full_name = fullName, email = $"{name}@localhost", password = UserPassword, must_change_password = false });
+        using var asUser = Client(name, UserPassword);
         var token = await PostAsync(asUser, $"users/{name}/tokens", new { name = "agentswarm", scopes = AllScopes });
         return (string)token!["sha1"]!;
     }
@@ -131,6 +131,21 @@ public sealed class ForgejoServer : IAsyncLifetime
 
     public Task RequestChangesAsync(string project, long pull, string body) =>
         PostAsync(_admin, $"repos/{project}/pulls/{pull}/reviews", new { @event = "REQUEST_CHANGES", body });
+
+    /// <summary>Reviews as a user made with <see cref="CreateUserWithTokenAsync"/>.</summary>
+    /// <param name="project">The repository.</param>
+    /// <param name="pull">The pull request's number.</param>
+    /// <param name="user">Who reviews.</param>
+    /// <param name="decision"><c>REQUEST_CHANGES</c>, <c>APPROVED</c> or <c>COMMENT</c>.</param>
+    /// <param name="body">What the review says.</param>
+    public async Task ReviewAsync(string project, long pull, string user, string decision, string body)
+    {
+        using var client = Client(user, UserPassword);
+        await PostAsync(client, $"repos/{project}/pulls/{pull}/reviews", new { @event = decision, body });
+    }
+
+    public Task AddCollaboratorAsync(string project, string user) =>
+        SendAsync(_admin, HttpMethod.Put, $"repos/{project}/collaborators/{user}", new { permission = "write" });
 
     /// <summary>Merges, waiting while Forgejo still checks whether a fresh push can be merged.</summary>
     public async Task MergeAsync(string project, long pull)
