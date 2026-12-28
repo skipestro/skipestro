@@ -103,9 +103,9 @@ public sealed class TaskBoardTests : IAsyncLifetime
 
         Assert.Equal(
             [
-                new BoardChange("app", "", "b", "trunk", "c", "https://forge/1"),
-                new BoardChange("gone", "libs/gone", "b", null, "c", null),
-                new BoardChange("lib", "libs/lib", "b", "release", "c", null),
+                new BoardChange("app", "b", "trunk", "c", "https://forge/1"),
+                new BoardChange("gone", "b", null, "c", null),
+                new BoardChange("lib", "b", "release", "c", null),
             ],
             cards["In review"]);
         Assert.Empty(cards["Working"]);

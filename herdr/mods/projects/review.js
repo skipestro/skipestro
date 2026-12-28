@@ -1,15 +1,12 @@
 // A tab with what a task changed in one repository, comments on its lines, and the decisions on the task.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Scrollbar, Textarea, TextareaState, VirtualListScrollHandle, v_virtual_list } from "gpui-base";
-import { appHome, exec, readTextFile, settings, shared, theme } from "herdr";
-import { parseProjects } from "./catalog.js";
-import { folderOf, noFolderFor } from "./board.js";
+import { settings, shared, theme } from "herdr";
 import { anchorOf, arrange, dropComments, isLine, linesOf, placeOf, reach, readComments, saveComment, wrap } from "./comments.js";
-import { loadChange, loadFile } from "./diff.js";
-import { cards } from "./master.js";
+import { cards, changedFiles, fileDiff } from "./master.js";
 import { action, bindSendKeys, decide, sendKeys } from "./ui.js";
 
-/** How long after a failure git is tried again: every try goes to the remote. */
+/** How long after a failure the changes are asked for again: every try has the master go to the remote. */
 const RETRY = 30000;
 
 const rowHeight = (size) => Math.ceil(size * 1.7);
@@ -18,6 +15,13 @@ const charWidth = (size) => size * 0.64;
 /** How many characters a line of a comment holds, and how many lines of its own a loose one shows. */
 const COLUMNS = 72;
 const FRAGMENT = 8;
+
+/** Herdr draws a tab as nothing, so each becomes the spaces to the next stop of four. */
+function spaced(line) {
+  let text = "";
+  for (const char of line) text += char === "\t" ? " ".repeat(4 - (text.length % 4)) : char;
+  return text;
+}
 
 /** What a comment among the rows says, line by line. The list needs each item's height, so the text is broken here. */
 function sayingOf({ comment, loose }) {
@@ -64,7 +68,7 @@ export class Review {
           this.card = card;
           if (change.commitSha !== this.commit) {
             this.retryAt = Date.now() + RETRY;
-            await this.load(card, change);
+            await this.load(change);
             this.retryAt = 0;
           }
           this.change = change;
@@ -81,18 +85,17 @@ export class Review {
     });
   }
 
-  async load(card, change) {
-    const folder = folderOf(parseProjects(await readTextFile(`${appHome()}/projects.json`) ?? "{}"), card, change.path);
-    if (!folder) throw new Error(`${noFolderFor(card)}. Clone it and add the folder there to see them here.`);
-    this.git = async (args) => {
-      try { return await exec("git", args, { cwd: folder, timeout: 120000 }); } catch (e) { throw new Error(`git does not run in ${folder}: ${e?.message ?? e}`); }
-    };
-    const { range, files } = await loadChange(this.git, change);
-    this.range = range;
+  async load(change) {
+    const { files } = await changedFiles(this.p.task, this.p.repository);
     this.files = files;
     const kept = files.find((file) => file.path === this.path) ?? files[0];
     this.path = kept?.path ?? null;
-    this.show(kept ? await loadFile(this.git, range, kept.path) : []);
+    this.show(kept ? await this.rowsOf(change.commitSha, kept.path) : []);
+  }
+
+  async rowsOf(commit, path) {
+    const rows = await fileDiff(this.p.task, this.p.repository, commit, path);
+    return rows.map((row) => row.kind === "@" ? row : { ...row, text: spaced(row.text) });
   }
 
   pick(path, cx) {
@@ -102,7 +105,7 @@ export class Review {
     cx.notify();
     cx.spawn(async (cx) => {
       let rows;
-      try { rows = await loadFile(this.git, this.range, path); } catch (e) { rows = [{ kind: "", text: String(e?.message ?? e) }]; }
+      try { rows = await this.rowsOf(this.commit, path); } catch (e) { rows = [{ kind: "", text: String(e?.message ?? e) }]; }
       if (this.path === path) this.show(rows);
       cx.notify();
     });

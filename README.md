@@ -464,8 +464,8 @@ and failed ones included, are listed above the board with the reason, those in r
 A task at work or in the queue can be stopped there, a stopped one continued, put back in the queue or cancelled, and a failed or cancelled one started again, with a note for the agent if you like. "Write spec" on a draft opens a
 Claude Code session that works out its spec with you (it needs the `orchestrate` skill). A task in review lists
 the repositories it changed: "View PR" opens the pull request in the browser, "View diff" a tab with the changes, where
-the task is accepted, sent back or declined. The diff is read with git from your clone in `projects.json`: the branch is
-fetched there, nothing in the working copy changes. Press a line of the diff,
+the task is accepted, sent back or declined. The diff comes from a clone of the master's own, so you
+need neither a clone nor access to the repository. Press a line of the diff,
 or drag over several, to comment on it; "Send back" takes the comments on all
 its repositories along to the agent, with any other remarks. Until then they stay on this machine. The board talks to the master on this computer, `http://localhost:5080`.
 

@@ -4,6 +4,9 @@ import { readTextFile } from "herdr";
 const MASTER = "http://localhost:5080";
 const KEY_FILE = "C:/ProgramData/Skipestro/Access/api-key";
 
+// Herdr's own words for it are only the address. It may also have given up on a master that is still at it.
+const NO_ANSWER = "The master has not answered yet.";
+
 let key = null;
 
 class NotLetIn extends Error {}
@@ -50,6 +53,40 @@ export async function componentIcon(hash) {
   return response.text();
 }
 
+/** What a task last pushed to a repository: the commit and the files it changed. The master fetches it first, which may take a while. */
+export async function changedFiles(id, repository) {
+  return found(await answerOf(`/tasks/${id}/diff?repository=${encodeURIComponent(repository)}`));
+}
+
+/** The rows of one of those files' diff, at that commit. */
+export async function fileDiff(id, repository, commit, path) {
+  const query = Object.entries({ repository, commit, path }).map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join("&");
+  return found(await answerOf(`/tasks/${id}/diff/file?${query}`));
+}
+
+async function answerOf(path) {
+  try {
+    return await ask(path);
+  } catch (error) {
+    throw error instanceof NotLetIn ? error : new Error(NO_ANSWER);
+  }
+}
+
+async function found(response) {
+  if (response.ok) return response.json();
+  throw new Error(response.status === 404 ? "The master has no such change; it may be too old to show any." : await reasonOf(response));
+}
+
+/** Why the master refused, in its own words if it gave any. */
+async function reasonOf(response) {
+  try {
+    const answer = JSON.parse(await response.text());
+    const reason = answer.error ?? (answer.errors && Object.values(answer.errors).flat().join(" "));
+    if (reason) return reason;
+  } catch { /* no reason given */ }
+  return `The master answered ${response.status}.`;
+}
+
 /** The master's version and a newer one there is, or null from a master too old to tell. */
 export async function update() {
   const response = await ask("/update");
@@ -67,14 +104,7 @@ export async function post(path, body) {
     });
   } catch (error) {
     if (error instanceof NotLetIn) throw error;
-    // Herdr's own words for it are only the address. It may also have given up on a master that is still at it.
-    throw new Error("The master has not answered yet.");
+    throw new Error(NO_ANSWER);
   }
-  if (response.ok) return;
-  let reason = `The master answered ${response.status}.`;
-  try {
-    const answer = JSON.parse(await response.text());
-    reason = answer.error ?? (answer.errors ? Object.values(answer.errors).flat().join(" ") : reason);
-  } catch { /* no reason given */ }
-  throw new Error(reason);
+  if (!response.ok) throw new Error(await reasonOf(response));
 }

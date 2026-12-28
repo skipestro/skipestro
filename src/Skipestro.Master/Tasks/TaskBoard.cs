@@ -36,9 +36,8 @@ public sealed record BoardCard(
 /// <summary>
 /// What a task pushed to one repository, enough to show its diff: <paramref name="CommitSha"/> on
 /// <paramref name="Branch"/> against <paramref name="BaseBranch"/>, null for a repository no longer in the catalog.
-/// <paramref name="Path"/> is where the repository lies in its workspace, empty for the root.
 /// </summary>
-public sealed record BoardChange(string Repository, string Path, string Branch, string? BaseBranch, string CommitSha, string? PullRequestUrl);
+public sealed record BoardChange(string Repository, string Branch, string? BaseBranch, string CommitSha, string? PullRequestUrl);
 
 /// <summary>
 /// The tasks for a board that asks often: the drafts, those going on and the latest ended ones, without the
@@ -85,7 +84,7 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
             })).ToList();
         var changes = (await connection.QueryAsync<ChangeRow>(
             """
-            SELECT c.task_id AS TaskId, c.repository AS Repository, COALESCE(r.path, '') AS Path, c.branch AS Branch,
+            SELECT c.task_id AS TaskId, c.repository AS Repository, c.branch AS Branch,
                    r.base_branch AS BaseBranch, c.commit_sha AS CommitSha, c.pr_url AS PullRequestUrl
             FROM task_changes c
             LEFT JOIN task_repositories r ON r.task_id = c.task_id AND r.repository = c.repository
@@ -113,7 +112,6 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
                 row.IssueUrl,
                 changes[row.Id].Select(c => new BoardChange(
                     c.Repository,
-                    c.Path,
                     c.Branch,
                     c.BaseBranch ?? catalog.Current.Repositories.GetValueOrDefault(c.Repository)?.BaseBranch,
                     c.CommitSha,
@@ -147,7 +145,6 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
     {
         public string TaskId { get; init; } = "";
         public string Repository { get; init; } = "";
-        public string Path { get; init; } = "";
         public string Branch { get; init; } = "";
         public string? BaseBranch { get; init; }
         public string CommitSha { get; init; } = "";
