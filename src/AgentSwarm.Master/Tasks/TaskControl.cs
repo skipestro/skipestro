@@ -1,5 +1,6 @@
 using System.Data;
 using AgentSwarm.Contracts;
+using AgentSwarm.Master.Forges;
 using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
@@ -38,7 +39,7 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
 
     private const string SelectTask =
         $"""
-        SELECT t.id AS Id, t.status AS Status, s.worker_id AS WorkerId, s.agent_session_id AS SessionId, COALESCE(s.stop_pending, 0) AS StopPending
+        SELECT t.id AS Id, t.status AS Status, t.assignment AS Assignment, s.worker_id AS WorkerId, s.agent_session_id AS SessionId, COALESCE(s.stop_pending, 0) AS StopPending
         FROM tasks t {TaskSessions.JoinOpen} WHERE t.id = @id
         """;
 
@@ -128,9 +129,9 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
     /// </summary>
     /// <param name="id">The task.</param>
     /// <param name="message">What the session is told.</param>
-    /// <param name="reviewCursors">By repository, the last review on its pull request the message covers, or null if it covers none.</param>
+    /// <param name="reviews">The reviews on its pull requests the message holds, or null if it holds none.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
-    public Task<ControlOutcome> SendBackAsync(string id, string message, IReadOnlyDictionary<string, long>? reviewCursors, CancellationToken cancellationToken) =>
+    public Task<ControlOutcome> SendBackAsync(string id, string message, IReadOnlyList<GivenReview>? reviews, CancellationToken cancellationToken) =>
         ControlAsync(
             id,
             [SwarmTaskStatus.InReview],
@@ -152,10 +153,9 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
                         id,
                     },
                     tx);
-                await tx.Connection!.ExecuteAsync(
-                    "UPDATE task_changes SET review_cursor = @cursor WHERE task_id = @id AND repository = @repository",
-                    (reviewCursors ?? new Dictionary<string, long>()).Select(c => new { id, repository = c.Key, cursor = c.Value }),
-                    tx);
+
+                // Without a worker it is the next session that is given them.
+                await SessionReviews.AddAsync(tx, id, task.WorkerId is null ? task.Assignment + 1 : task.Assignment, reviews ?? []);
                 if (task.WorkerId is not null)
                 {
                     await SendAsync(tx, task.WorkerId, MessageTypes.ContinueTask, id, new ContinueTask(id, message));
@@ -314,6 +314,7 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
         public string Status { get; init; } = "";
         public string? WorkerId { get; init; }
         public string? SessionId { get; init; }
+        public long Assignment { get; init; }
         public long StopPending { get; init; }
     }
 }

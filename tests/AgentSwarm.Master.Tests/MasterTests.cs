@@ -863,7 +863,7 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.Null(await _tasks.GetAsync(task.Id, Ct));
         Assert.NotNull(await _tasks.GetAsync(other.Id, Ct));
         await using var connection = await _db.Database.OpenAsync(Ct);
-        foreach (var table in new[] { "task_events", "task_changes", "task_repositories", "session_runs", "task_sessions" })
+        foreach (var table in new[] { "task_events", "task_changes", "task_repositories", "session_runs", "session_reviews", "task_sessions" })
         {
             Assert.Equal(0, await connection.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM {table} WHERE task_id = @id", new { id = task.Id }));
         }

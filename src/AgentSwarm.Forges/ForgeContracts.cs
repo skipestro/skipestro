@@ -38,10 +38,13 @@ public enum PullRequestState
     ClosedWithoutMerge,
 }
 
-/// <summary>A comment of a review on one place in the code.</summary>
-public sealed record ReviewComment(string Path, long? Line, string Body);
+/// <summary>A comment of a review on one place in the code. Its id never changes; its line may, once the code moves.</summary>
+public sealed record ReviewComment(long Id, string Path, long? Line, string Body);
 
-/// <summary>A review that asked for changes.</summary>
+/// <summary>
+/// A review that asked for changes. Its id never changes and is no other review's on the pull request; ids need not grow in the
+/// order the reviews were submitted.
+/// </summary>
 public sealed record ChangesRequested(long ReviewId, string Body, IReadOnlyList<ReviewComment> Comments);
 
 /// <summary>A pull request's state and the reviews on it that asked for changes, oldest first.</summary>

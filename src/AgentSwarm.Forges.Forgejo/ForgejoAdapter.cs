@@ -131,7 +131,7 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
             requests.Add(new ChangesRequested(
                 review.Id,
                 review.Body ?? "",
-                comments.Select(c => new ReviewComment(c.Path ?? "", c.Position is > 0 ? c.Position : c.OriginalPosition, c.Body ?? "")).ToList()));
+                comments.Select(c => new ReviewComment(c.Id, c.Path ?? "", c.Position is > 0 ? c.Position : c.OriginalPosition, c.Body ?? "")).ToList()));
         }
 
         return new PullRequestStatus(state, requests);
@@ -292,5 +292,5 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
 
     private sealed record ReviewDto(long Id, string State, string? Body, bool Dismissed);
 
-    private sealed record ReviewCommentDto(string? Path, long? Position, long? OriginalPosition, string? Body);
+    private sealed record ReviewCommentDto(long Id, string? Path, long? Position, long? OriginalPosition, string? Body);
 }

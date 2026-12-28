@@ -37,6 +37,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     private Rounds _sync = null!;
     private ForgeObserver _observer = null!;
     private ForgePublisher _publisher = null!;
+    private TaskControl _control = null!;
     private TaskReview _review = null!;
     private TaskDrafts _drafts = null!;
 
@@ -68,10 +69,10 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         _scheduler = new Scheduler(_db.Database, outbox, forges, new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(outbox, new UsagePricing(options), TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
-        var control = new TaskControl(_db.Database, outbox, TimeProvider.System);
-        _review = new TaskReview(_db.Database, forges, control, NullLogger<TaskReview>.Instance);
+        _control = new TaskControl(_db.Database, outbox, TimeProvider.System);
+        _review = new TaskReview(_db.Database, forges, _control, NullLogger<TaskReview>.Instance);
         _drafts = new TaskDrafts(_db.Database, forges, new FakeCatalog(options.Value), options, TimeProvider.System);
-        _observer = new ForgeObserver(_db.Database, forges, control, _drafts, new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<ForgeObserver>.Instance);
+        _observer = new ForgeObserver(_db.Database, forges, _control, _drafts, new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<ForgeObserver>.Instance);
         _publisher = new ForgePublisher(_db.Database, NullLogger<ForgePublisher>.Instance);
         _sync = new Rounds(_db, forges, _observer, _publisher);
         await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
@@ -248,7 +249,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     public async Task Review_asking_for_changes_continues_the_session_on_its_worker_once()
     {
         var task = await InReviewWithPullRequestAsync();
-        _forge.Pulls[0].ChangeRequests.Add(new ChangesRequested(41, "Rename it.", [new ReviewComment("a.txt", 3, "Too long.")]));
+        _forge.Pulls[0].ChangeRequests.Add(new ChangesRequested(41, "Rename it.", [new ReviewComment(1, "a.txt", 3, "Too long.")]));
 
         await _sync.CheckPullRequestsAsync(Ct);
         await _sync.CheckPullRequestsAsync(Ct);
@@ -262,6 +263,106 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         var recorded = Assert.Single(await _tasks.GetEventsAsync(task.Id, Ct), e => e.Kind == TaskEvents.ReviewRequested);
         Assert.Equal(message, recorded.Summary);
     }
+
+    [Fact]
+    public async Task Review_submitted_later_under_a_lower_id_is_not_missed()
+    {
+        var task = await InReviewWithPullRequestAsync();
+        _forge.Pulls[0].ChangeRequests.Add(new ChangesRequested(11, "Second begun.", []));
+        await _sync.CheckPullRequestsAsync(Ct);
+        await ReworkedAsync(task.Id, 2);
+
+        _forge.Pulls[0].ChangeRequests.Insert(0, new ChangesRequested(10, "First begun.", []));
+        await _sync.CheckPullRequestsAsync(Ct);
+
+        var message = await LastContinuedAsync();
+        Assert.Contains("First begun.", message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Second begun.", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Edited_review_is_given_again_as_edited_but_one_whose_lines_moved_is_not()
+    {
+        var task = await InReviewWithPullRequestAsync();
+        var requests = _forge.Pulls[0].ChangeRequests;
+        requests.Add(new ChangesRequested(41, "Rename it.", [new ReviewComment(1, "a.txt", 3, "Too long."), new ReviewComment(2, "b.txt", 1, "Why?")]));
+        await _sync.CheckPullRequestsAsync(Ct);
+        Assert.DoesNotContain(ForgeObserver.EditedReview, await LastContinuedAsync(), StringComparison.Ordinal);
+        await ReworkedAsync(task.Id, 2);
+
+        requests[0] = new ChangesRequested(41, "Rename it.", [new ReviewComment(2, "b.txt", null, "Why?"), new ReviewComment(1, "a.txt", 9, "Too long.")]);
+        await _sync.CheckPullRequestsAsync(Ct);
+        Assert.Single(await CommandsAsync(MessageTypes.ContinueTask));
+
+        requests[0] = new ChangesRequested(41, "Rename it.", [new ReviewComment(1, "a.txt", 9, "Too short.")]);
+        await _sync.CheckPullRequestsAsync(Ct);
+        await _sync.CheckPullRequestsAsync(Ct);
+        Assert.Equal(2, (await CommandsAsync(MessageTypes.ContinueTask)).Count);
+        Assert.Contains($"{ForgeObserver.EditedReview}\n\nRename it.\n\n- a.txt:9: Too short.", await LastContinuedAsync(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task New_session_is_given_the_reviews_an_earlier_one_was(bool retried)
+    {
+        var task = await InReviewWithPullRequestAsync();
+        _forge.Pulls[0].ChangeRequests.Add(new ChangesRequested(41, "Rename it.", []));
+        await _sync.CheckPullRequestsAsync(Ct);
+        if (retried)
+        {
+            await ResultAsync(task.Id, 2, new TaskResult(task.Id, TaskOutcome.Failed, [], "s-1", "boom"));
+            Assert.Equal(RetryOutcome.Queued, await _tasks.RetryAsync(task.Id, Ct));
+        }
+        else
+        {
+            await _control.StopAsync(task.Id, Ct);
+            await ResultAsync(task.Id, 2, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1"));
+            Assert.Equal(ControlOutcome.Done, await _control.RequeueAsync(task.Id, Ct));
+        }
+
+        await _scheduler.AssignQueuedAsync(Ct);
+        await ReworkedAsync(task.Id, 3);
+        await _sync.OpenPullRequestsAsync(Ct);
+        await _sync.CheckPullRequestsAsync(Ct);
+
+        Assert.Equal(2, (await CommandsAsync(MessageTypes.ContinueTask)).Count);
+        Assert.Contains("Rename it.", await LastContinuedAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain(ForgeObserver.EditedReview, await LastContinuedAsync(), StringComparison.Ordinal);
+        await using var connection = await _db.Database.OpenAsync(Ct);
+        Assert.Equal([1L, 2L], await connection.QueryAsync<long>("SELECT session FROM session_reviews WHERE task_id = @id ORDER BY session", new { id = task.Id }));
+    }
+
+    [Fact]
+    public async Task Task_without_a_worker_waits_for_a_new_review_and_then_gives_the_next_session_all_of_them_once()
+    {
+        var task = await InReviewWithPullRequestAsync();
+        _forge.Pulls[0].ChangeRequests.Add(new ChangesRequested(41, "Rename it.", []));
+        await _sync.CheckPullRequestsAsync(Ct);
+        await ReworkedAsync(task.Id, 2);
+        await _registry.RemoveAsync("w1", Ct);
+
+        await _sync.CheckPullRequestsAsync(Ct);
+        Assert.Equal(SwarmTaskStatus.InReview, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+
+        _forge.Pulls[0].ChangeRequests.Add(new ChangesRequested(42, "Document it.", []));
+        await _sync.CheckPullRequestsAsync(Ct);
+        await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
+        await _scheduler.AssignQueuedAsync(Ct);
+        var prompt = (await CommandsAsync(MessageTypes.AssignTask))[^1].Envelope.PayloadAs<AssignTask>().Description;
+        Assert.Contains("Rename it.", prompt, StringComparison.Ordinal);
+        Assert.Contains("Document it.", prompt, StringComparison.Ordinal);
+
+        await ReworkedAsync(task.Id, 3);
+        await _sync.CheckPullRequestsAsync(Ct);
+        Assert.Equal(SwarmTaskStatus.InReview, (await _tasks.GetAsync(task.Id, Ct))!.Status);
+    }
+
+    /// <summary>The session pushes something new and the task is in review again.</summary>
+    private Task<InboxDecision> ReworkedAsync(string task, long seq) =>
+        ResultAsync(task, seq, new TaskResult(task, TaskOutcome.Succeeded, [new RepositoryChange("app", $"agent/{task}", $"c{seq}")], "s-1"));
+
+    private async Task<string> LastContinuedAsync() => (await CommandsAsync(MessageTypes.ContinueTask))[^1].Envelope.PayloadAs<ContinueTask>().Message;
 
     [Fact]
     public async Task Issue_is_told_once_when_a_review_is_worked_in()

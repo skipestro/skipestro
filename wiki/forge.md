@@ -61,8 +61,15 @@ closed while a review is worked in or while the task is stopped:
 - all merged (and no pushed change still waiting for its pull request) → `Done`, and the issue is closed;
 - one closed unmerged → `Cancelled`, with what was merged in `tasks.error`;
 - new changes-requested reviews, for a task in review only → `ContinueTask` to the same worker's session, grouped
-  by repository, or back to the queue with the reviews in the prompt if the worker was removed. How far reviews were read is
-  kept by pull request (`task_changes.review_cursor`), as each forge numbers them on its own.
+  by repository, or back to the queue with the reviews in the prompt if the worker was removed.
+
+A review is new to a session that was not given it as it reads now: `session_reviews` has the id and a hash of the text of each one
+given, by session. An order of ids would not do, since a review may get its id when it is begun and be submitted after later ones. So
+
+- an edited review is given again, and said to be edited. Lines are left out of the hash, as a forge may count them anew after a push;
+- a session that starts afresh (a retry, a requeue) is given all reviews that still ask for changes, once its first run is in review;
+- a task in review without a worker goes by what its last session was given, or worked-in reviews would queue it at once. A new
+  review then takes all the others along into the next session's prompt.
 
 ## Deciding from the master
 

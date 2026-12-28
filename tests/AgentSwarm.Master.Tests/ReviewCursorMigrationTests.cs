@@ -24,7 +24,7 @@ public sealed class ReviewCursorMigrationTests
                 """);
         }
 
-        await SchemaMigrator.MigrateAsync(db.Database, [MessagingSchema.Migration, .. MasterSchema.Migrations], Ct);
+        await SchemaMigrator.MigrateAsync(db.Database, [MessagingSchema.Migration, .. MasterSchema.Migrations.Where(m => m.Version <= 41)], Ct);
 
         await using var migrated = await db.Database.OpenAsync(Ct);
         Assert.Equal([41, 41, 0], await migrated.QueryAsync<long>("SELECT review_cursor FROM task_changes ORDER BY task_id, repository"));

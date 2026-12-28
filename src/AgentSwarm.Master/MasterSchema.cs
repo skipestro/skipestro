@@ -495,5 +495,23 @@ internal static class MasterSchema
             ALTER TABLE tasks DROP COLUMN stop_pending;
             ALTER TABLE tasks DROP COLUMN turns;
             """),
+        new(
+            46,
+            "reviews given to sessions",
+            """
+            -- What each session was given of the reviews that asked for changes. The session may be the task's next, which has
+            -- no row in task_sessions yet.
+            CREATE TABLE session_reviews (
+                task_id      TEXT NOT NULL REFERENCES tasks (id),
+                session      INTEGER NOT NULL,
+                repository   TEXT NOT NULL,
+                review_id    INTEGER NOT NULL,
+                content_hash TEXT NOT NULL,
+                PRIMARY KEY (task_id, session, repository, review_id)
+            );
+
+            -- Not taken over: it says up to which id reviews were read, but neither which nor what they said.
+            ALTER TABLE task_changes DROP COLUMN review_cursor;
+            """),
     ];
 }

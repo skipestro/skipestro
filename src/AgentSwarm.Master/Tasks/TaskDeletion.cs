@@ -43,7 +43,7 @@ public sealed class TaskDeletion(SqliteDatabase database, Outbox outbox)
             return ControlOutcome.WrongState;
         }
 
-        foreach (var table in new[] { "task_events", "task_changes", "task_repositories", "session_runs", "task_sessions" })
+        foreach (var table in new[] { "task_events", "task_changes", "task_repositories", "session_runs", "session_reviews", "task_sessions" })
         {
             await connection.ExecuteAsync($"DELETE FROM {table} WHERE task_id = @id", new { id }, transaction);
         }

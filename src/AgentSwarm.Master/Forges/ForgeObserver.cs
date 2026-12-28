@@ -161,20 +161,25 @@ public sealed class ForgeObserver(
     /// </summary>
     private async Task CheckPullRequestAsync(ForgeRepository repository, ObservedPullRequest pull, CancellationToken cancellationToken)
     {
-        List<(string TaskId, long ReviewCursor)> tasks;
+        var tasks = new List<(string TaskId, bool NewReview)>();
         await using (var connection = await database.OpenAsync(cancellationToken))
         {
-            tasks = (await connection.QueryAsync<(string, long)>(
+            var ids = await connection.QueryAsync<string>(
                 """
-                SELECT c.task_id, c.review_cursor FROM task_changes c JOIN tasks t ON t.id = c.task_id
+                SELECT c.task_id FROM task_changes c JOIN tasks t ON t.id = c.task_id
                 WHERE c.repository = @Name AND c.pr_number = @Number AND t.status NOT IN @ended
                 """,
-                new { repository.Name, pull.Number, ended = Ended })).ToList();
+                new { repository.Name, pull.Number, ended = Ended });
+            foreach (var id in ids)
+            {
+                var given = await SessionReviews.OfLastSessionAsync(connection, id);
+                tasks.Add((id, pull.Status.ChangeRequests.Any(r => !IsGiven(given, repository.Name, r))));
+            }
         }
 
-        foreach (var (taskId, cursor) in tasks)
+        foreach (var (taskId, newReview) in tasks)
         {
-            if (pull.Status.State != PullRequestState.Open || pull.Status.ChangeRequests.Any(r => r.ReviewId > cursor))
+            if (pull.Status.State != PullRequestState.Open || newReview)
             {
                 await TryAsync($"the pull requests of task {taskId}", () => CheckPullRequestsAsync(taskId, cancellationToken), cancellationToken);
             }
@@ -184,21 +189,26 @@ public sealed class ForgeObserver(
     /// <summary>
     /// Asks for all pull requests of a task, which may be on several forges, and decides by them: all merged ends the task
     /// as done, one closed without merging cancels it, a running session stopped first
-    /// (<see cref="TaskControl.EndFromForgeAsync"/>). For a task in review, a new review asking for changes sends it back
-    /// to its worker's session, or to the queue if it has no worker any more. If one of the forges fails, nothing is decided.
+    /// (<see cref="TaskControl.EndFromForgeAsync"/>). For a task in review, a new or edited review asking for changes sends it back
+    /// to its worker's session, or to the queue if it has no worker any more: then with every such review, as the next session
+    /// knows none. If one of the forges fails, nothing is decided.
     /// </summary>
     private async Task CheckPullRequestsAsync(string taskId, CancellationToken cancellationToken)
     {
         string? taskStatus;
+        bool hasSession;
         List<PullRequestRow> pulls;
+        IReadOnlyDictionary<(string Repository, long ReviewId), string> given;
         await using (var connection = await database.OpenAsync(cancellationToken))
         {
             taskStatus = await connection.QuerySingleOrDefaultAsync<string>(
                 "SELECT status FROM tasks WHERE id = @taskId AND status NOT IN @ended",
                 new { taskId, ended = Ended });
             pulls = (await connection.QueryAsync<PullRequestRow>(
-                "SELECT repository AS Repository, pr_number AS Number, review_cursor AS ReviewCursor FROM task_changes WHERE task_id = @taskId ORDER BY repository",
+                "SELECT repository AS Repository, pr_number AS Number FROM task_changes WHERE task_id = @taskId ORDER BY repository",
                 new { taskId })).ToList();
+            hasSession = await connection.ExecuteScalarAsync<bool>("SELECT EXISTS (SELECT 1 FROM task_sessions WHERE task_id = @taskId AND ended_at IS NULL)", new { taskId });
+            given = await SessionReviews.OfLastSessionAsync(connection, taskId);
         }
 
         if (taskStatus is null)
@@ -230,13 +240,24 @@ public sealed class ForgeObserver(
         {
             await EndAsync(taskId, SwarmTaskStatus.Cancelled, CancelReason([.. statuses.Select(s => (s.Pull.Repository, s.Status))]), cancellationToken);
         }
-        else if (allOpened && taskStatus == SwarmTaskStatus.InReview && statuses
-            .SelectMany(s => s.Status.ChangeRequests.Where(r => r.ReviewId > s.Pull.ReviewCursor).Select(r => new RepositoryReview(s.Pull.Repository, r)))
-            .ToList() is { Count: > 0 } requests)
+        else if (allOpened && taskStatus == SwarmTaskStatus.InReview)
         {
-            await SendBackAsync(taskId, requests, statuses.Count > 1, cancellationToken);
+            var all = statuses.SelectMany(s => s.Status.ChangeRequests.Select(r => new RepositoryReview(s.Pull.Repository, r))).ToList();
+            var fresh = all.Where(r => !IsGiven(given, r.Repository, r.Review)).ToList();
+            if (fresh.Count > 0)
+            {
+                var requests = hasSession ? fresh.ConvertAll(r => r with { Edited = given.ContainsKey((r.Repository, r.Review.ReviewId)) }) : all;
+                await SendBackAsync(taskId, requests, statuses.Count > 1, cancellationToken);
+            }
         }
     }
+
+    /// <summary>Whether the session was given the review as it reads now.</summary>
+    private static bool IsGiven(IReadOnlyDictionary<(string Repository, long ReviewId), string> given, string repository, ChangesRequested review) =>
+        given.TryGetValue((repository, review.ReviewId), out var hash) && hash == GivenReview.Of(repository, review).ContentHash;
+
+    // Heads a review the session was given before, in other words.
+    internal const string EditedReview = "You were given the following review before, and its reviewer has edited it since. It now reads:";
 
     /// <summary>
     /// The message a session resumes with after reviews asked for changes; for a task with pull
@@ -255,16 +276,21 @@ public sealed class ForgeObserver(
                 text.Append("\n\nIn ").Append(group.Key).Append(':');
             }
 
-            AppendReviews(text, group.Select(r => r.Review));
+            AppendReviews(text, group);
         }
 
         return text.ToString();
     }
 
-    private static void AppendReviews(StringBuilder text, IEnumerable<ChangesRequested> requests)
+    private static void AppendReviews(StringBuilder text, IEnumerable<RepositoryReview> requests)
     {
-        foreach (var request in requests)
+        foreach (var (_, request, edited) in requests)
         {
+            if (edited)
+            {
+                text.Append("\n\n").Append(EditedReview);
+            }
+
             if (!string.IsNullOrWhiteSpace(request.Body))
             {
                 text.Append("\n\n").Append(request.Body.Trim());
@@ -450,9 +476,8 @@ public sealed class ForgeObserver(
 
     private async Task SendBackAsync(string taskId, IReadOnlyList<RepositoryReview> requests, bool namesRepositories, CancellationToken cancellationToken)
     {
-        // Each forge numbers its reviews on its own, so how far they were read is kept for each pull request.
-        var cursors = requests.GroupBy(r => r.Repository, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Max(r => r.Review.ReviewId), StringComparer.Ordinal);
-        if (await control.SendBackAsync(taskId, ReviewMessage(requests, namesRepositories), cursors, cancellationToken) == ControlOutcome.Done)
+        var given = requests.Select(r => GivenReview.Of(r.Repository, r.Review)).ToList();
+        if (await control.SendBackAsync(taskId, ReviewMessage(requests, namesRepositories), given, cancellationToken) == ControlOutcome.Done)
         {
             logger.LogInformation("Task {TaskId} goes back to work on a review.", taskId);
         }
@@ -464,11 +489,8 @@ public sealed class ForgeObserver(
     {
         public string Repository { get; init; } = "";
         public long? Number { get; init; }
-
-        /// <summary>The last review the session was told of.</summary>
-        public long ReviewCursor { get; init; }
     }
 }
 
-/// <summary>A review asking for changes, with the repository of its pull request.</summary>
-public sealed record RepositoryReview(string Repository, ChangesRequested Review);
+/// <summary>A review asking for changes, with the repository of its pull request, and whether the session was given it before it was edited.</summary>
+public sealed record RepositoryReview(string Repository, ChangesRequested Review, bool Edited = false);
