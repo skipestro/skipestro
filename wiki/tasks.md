@@ -16,7 +16,7 @@ apart from it, in `tasks.issue_repository` ([forge.md](forge.md)).
 
 ## Drafts
 
-A `Draft` is a task no worker gets: written by hand (`POST /tasks` with `draft`) or following a free issue
+A `Draft` is a task no worker gets: written by hand (`POST /tasks` with `draft`) or following an issue
 ([forge.md](forge.md)). `TaskDrafts.QueueAsync` (`POST /tasks/{id}/queue`, MCP `queue_draft`)
 turns the same task into a queued one, with the spec given then. `task_repositories` is filled only at that moment,
 so that a draft reserves no branch name and its branch is named after the final title.
@@ -115,7 +115,7 @@ to the next session's prompt as it stands (a review for a task whose worker is g
 
 ## Deletion
 
-`TaskDeletion` (`DELETE /tasks/{id}`, `delete` of the MCP `control_task`) removes a `Done`, `Failed` or `Cancelled`
+`TaskDeletion` (`DELETE /tasks/{id}`, `delete` of the MCP `control_task`) removes a draft or a `Done`, `Failed` or `Cancelled`
 task with its events, runs, changes and repositories in one transaction, and sends `ReleaseTask` if it had a
-worker; its `message_usage` rows stay (no foreign key to `tasks`), so what was spent is still known. A task from
-an issue that is still open and assigned to the master's user is imported again.
+worker; its `message_usage` rows stay (no foreign key to `tasks`), so what was spent is still known. The issue of a deleted
+task or draft is not taken again for its label ([forge.md](forge.md)).

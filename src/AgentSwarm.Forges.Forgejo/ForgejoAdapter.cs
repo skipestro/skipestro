@@ -13,7 +13,6 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
     private static readonly TimeSpan MergeRetryDelay = TimeSpan.FromMilliseconds(500);
 
     private readonly ForgeHttpClient _api;
-    private UserDto? _user;
 
     public ForgejoAdapter(Uri baseUrl, string token, HttpMessageHandler? handler = null)
     {
@@ -27,12 +26,11 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
 
     public async Task<IReadOnlyList<SourceIssue>> FetchOpenAsync(string project, CancellationToken cancellationToken)
     {
-        var login = await LoginAsync(cancellationToken);
         var issues = await _api.GetAllAsync<IssueDto>(page => $"repos/{project}/issues?state=open&type=issues&page={page}&limit={PageSize}", PageSize, cancellationToken);
-        return issues.ConvertAll(i => new SourceIssue(i.Number, i.Title, i.Body ?? "", i.HtmlUrl, AssigneeOf(i.Assignees, login), (i.Labels ?? []).Select(l => l.Name).ToList()));
+        return issues.ConvertAll(Issue);
     }
 
-    public async Task<IssueStatus?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken)
+    public async Task<SourceIssue?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken)
     {
         using var response = await _api.RequestAsync(HttpMethod.Get, $"repos/{project}/issues/{issue}", null, cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
@@ -41,20 +39,12 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
         }
 
         await _api.EnsureSuccessAsync(response, cancellationToken);
-        var dto = await _api.ReadAsync<IssueStatusDto>(response, cancellationToken);
-        var login = await LoginAsync(cancellationToken);
-        return new IssueStatus(dto.State == "open", AssigneeOf(dto.Assignees, login));
+        var dto = await _api.ReadAsync<IssueDto>(response, cancellationToken);
+        return dto.PullRequest is null ? Issue(dto) : null;
     }
 
-    private static IssueAssignee AssigneeOf(List<UserDto>? assignees, string login) => assignees switch
-    {
-        null or [] => IssueAssignee.Nobody,
-        _ when assignees.Any(a => string.Equals(a.Login, login, StringComparison.OrdinalIgnoreCase)) => IssueAssignee.Master,
-        _ => IssueAssignee.SomeoneElse,
-    };
-
-    public async Task AssignAsync(string project, long issue, CancellationToken cancellationToken) =>
-        await _api.SendAsync(HttpMethod.Patch, $"repos/{project}/issues/{issue}", new { assignees = new[] { await LoginAsync(cancellationToken) } }, cancellationToken);
+    private static SourceIssue Issue(IssueDto issue) =>
+        new(issue.Number, issue.Title, issue.Body ?? "", issue.HtmlUrl, (issue.Labels ?? []).Select(l => l.Name).ToList(), issue.State == "open");
 
     public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken) =>
         _api.SendAsync(HttpMethod.Post, $"repos/{project}/issues/{issue}/comments", new { body }, cancellationToken);
@@ -163,23 +153,17 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
             .ToList();
     }
 
-    /// <summary>The login of the user whose token the adapter holds, asked once.</summary>
-    private async Task<string> LoginAsync(CancellationToken cancellationToken) =>
-        (_user ??= await _api.GetAsync<UserDto>("user", cancellationToken)).Login;
-
     private sealed record RepositoryDto(string? DefaultMergeStyle, bool DefaultDeleteBranchAfterMerge);
 
     private sealed record ProjectDto(string FullName, string SshUrl, string? DefaultBranch, bool Archived, PermissionsDto? Permissions);
 
     private sealed record PermissionsDto(bool Push);
 
-    private sealed record UserDto(string Login);
-
     private sealed record LabelDto(long Id, string Name);
 
-    private sealed record IssueDto(long Number, string Title, string? Body, string HtmlUrl, List<LabelDto>? Labels, List<UserDto>? Assignees);
+    private sealed record IssueDto(long Number, string Title, string? Body, string HtmlUrl, string State, List<LabelDto>? Labels, PullLinkDto? PullRequest);
 
-    private sealed record IssueStatusDto(string State, List<UserDto>? Assignees);
+    private sealed record PullLinkDto(bool Merged);
 
     private sealed record BranchDto(string Ref);
 

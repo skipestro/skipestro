@@ -12,7 +12,6 @@ namespace AgentSwarm.Forges.Tests;
 public sealed class GitHubAdapterTests : IDisposable
 {
     private const string Repo = "/repos/team/app";
-    private const string Bot = """{"id":7,"login":"swarm-bot"}""";
 
     private readonly FakeGitHub _gitHub = new();
     private readonly ManualClock _clock = new();
@@ -20,7 +19,6 @@ public sealed class GitHubAdapterTests : IDisposable
 
     public GitHubAdapterTests()
     {
-        _gitHub.On("GET /user", Bot);
         _adapter = new GitHubAdapter(new Uri("https://github.com"), "token", _clock, _gitHub);
     }
 
@@ -53,13 +51,11 @@ public sealed class GitHubAdapterTests : IDisposable
     {
         var first = new JsonArray([.. Enumerable.Range(1, 100).Select(n => (JsonNode)Issue(n, pull: n > 1))]);
         _gitHub.On($"GET {Repo}/issues?state=open&per_page=100&page=1", first.ToJsonString());
-        _gitHub.On($"GET {Repo}/issues?state=open&per_page=100&page=2", new JsonArray(Issue(101, "Swarm-Bot"), Issue(102, "someone")).ToJsonString());
+        _gitHub.On($"GET {Repo}/issues?state=open&per_page=100&page=2", new JsonArray(Issue(101)).ToJsonString());
 
         var issues = await _adapter.FetchOpenAsync("team/app", Ct);
 
-        Assert.Equal(
-            [(1L, IssueAssignee.Nobody), (101L, IssueAssignee.Master), (102L, IssueAssignee.SomeoneElse)],
-            issues.Select(i => (i.Number, i.Assignee)));
+        Assert.Equal([1L, 101L], issues.Select(i => i.Number));
         Assert.Equal(("Issue 1", "", "https://github.com/team/app/issues/1"), (issues[0].Title, issues[0].Body, issues[0].Url));
         Assert.Equal(["bug"], issues[0].Labels);
     }
@@ -79,15 +75,13 @@ public sealed class GitHubAdapterTests : IDisposable
     }
 
     [Fact]
-    public async Task Assignment_that_GitHub_drops_is_a_failure()
+    public async Task Pull_request_is_no_issue_by_its_number_either()
     {
-        _gitHub.On($"PATCH {Repo}/issues/5", Issue(5, "swarm-bot").ToJsonString());
-        await _adapter.AssignAsync("team/app", 5, Ct);
-        Assert.Equal("""{"assignees":["swarm-bot"]}""", _gitHub.Requests[^1].Body);
+        _gitHub.On($"GET {Repo}/issues/5", Issue(5).ToJsonString());
+        _gitHub.On($"GET {Repo}/issues/6", Issue(6, pull: true).ToJsonString());
 
-        _gitHub.On($"PATCH {Repo}/issues/5", Issue(5).ToJsonString());
-        var failure = await Assert.ThrowsAsync<ForgeException>(() => _adapter.AssignAsync("team/app", 5, Ct));
-        Assert.Contains("write access", failure.Message, StringComparison.Ordinal);
+        Assert.Equal((5L, true), (await _adapter.GetIssueAsync("team/app", 5, Ct)) is { } issue ? (issue.Number, issue.Open) : default);
+        Assert.Null(await _adapter.GetIssueAsync("team/app", 6, Ct));
     }
 
     [Fact]
@@ -273,7 +267,7 @@ public sealed class GitHubAdapterTests : IDisposable
 
     private static string Message(string text) => new JsonObject { ["message"] = text }.ToJsonString();
 
-    private static JsonObject Issue(long number, string? assignee = null, bool pull = false)
+    private static JsonObject Issue(long number, bool pull = false)
     {
         var issue = new JsonObject
         {
@@ -283,7 +277,6 @@ public sealed class GitHubAdapterTests : IDisposable
             ["state"] = "open",
             ["html_url"] = $"https://github.com/team/app/issues/{number}",
             ["labels"] = new JsonArray(new JsonObject { ["name"] = "bug" }),
-            ["assignees"] = assignee is null ? new JsonArray() : new JsonArray(User(assignee)),
         };
         if (pull)
         {

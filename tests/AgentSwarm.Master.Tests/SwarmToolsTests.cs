@@ -55,7 +55,6 @@ public sealed class SwarmToolsTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        _drafts.Dispose();
         await _db.DisposeAsync();
     }
 

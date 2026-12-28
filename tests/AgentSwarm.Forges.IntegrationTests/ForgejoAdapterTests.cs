@@ -9,23 +9,18 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Open_issues_are_fetched_with_their_labels_and_whether_the_bot_has_them()
+    public async Task Open_issues_are_fetched_with_their_labels()
     {
         var project = await fixture.RepositoryAsync();
         var member = await fixture.Server.CreateLabelAsync(project, "repo:api");
-        var number = await fixture.Server.CreateIssueAsync(project, "Add a file", "Please.", "bot", member);
-        var free = await fixture.Server.CreateIssueAsync(project, "Not for agents yet", "", null);
-        await fixture.Server.CreateIssueAsync(project, "A person's", "", "root");
+        var number = await fixture.Server.CreateIssueAsync(project, "Add a file", "Please.", member);
+        await fixture.Server.CreateIssueAsync(project, "Another", "");
 
         var issues = await fixture.Adapter.FetchOpenAsync(project, Ct);
 
-        Assert.Equal([IssueAssignee.SomeoneElse, IssueAssignee.Nobody, IssueAssignee.Master], issues.OrderByDescending(i => i.Number).Select(i => i.Assignee));
-        await fixture.Adapter.AssignAsync(project, free, Ct);
-        Assert.Equal(new IssueStatus(true, IssueAssignee.Master), await fixture.Adapter.GetIssueAsync(project, free, Ct));
-        var issue = issues.Single(i => i.Assignee == IssueAssignee.Master);
-        Assert.Equal(number, issue.Number);
-        Assert.Equal("Add a file", issue.Title);
-        Assert.Equal("Please.", issue.Body);
+        Assert.Equal(2, issues.Count);
+        var issue = issues.Single(i => i.Number == number);
+        Assert.Equal(("Add a file", "Please.", true), (issue.Title, issue.Body, issue.Open));
         Assert.Equal(["repo:api"], issue.Labels);
         Assert.EndsWith($"/{project}/issues/{number}", issue.Url, StringComparison.Ordinal);
     }
@@ -48,7 +43,7 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
     public async Task Comment_is_added_and_issue_closed_once()
     {
         var project = await fixture.RepositoryAsync();
-        var number = await fixture.Server.CreateIssueAsync(project, "Fix", "", "bot");
+        var number = await fixture.Server.CreateIssueAsync(project, "Fix", "");
 
         await fixture.Adapter.CommentAsync(project, number, "Taken.", Ct);
         await fixture.Adapter.CloseIssueAsync(project, number, Ct);
@@ -59,17 +54,24 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
     }
 
     [Fact]
-    public async Task Issue_status_tells_whether_it_is_open_and_assigned_to_the_bot()
+    public async Task Issue_is_found_by_its_number_open_or_closed_but_a_pull_request_is_none()
     {
         var project = await fixture.RepositoryAsync();
-        var number = await fixture.Server.CreateIssueAsync(project, "Fix", "", "bot");
+        var number = await fixture.Server.CreateIssueAsync(project, "Fix", "It is broken.");
+        await fixture.Server.CommitOnNewBranchAsync(project, "agent/t7", "file.txt", "content");
+        var pull = await fixture.Adapter.FindOrCreatePullRequestAsync(project, "agent/t7", "main", "Add file", "", Ct);
 
-        Assert.Equal(new IssueStatus(true, IssueAssignee.Master), await fixture.Adapter.GetIssueAsync(project, number, Ct));
-        await fixture.Server.UnassignIssueAsync(project, number);
-        Assert.Equal(new IssueStatus(true, IssueAssignee.Nobody), await fixture.Adapter.GetIssueAsync(project, number, Ct));
+        Assert.Equal(("Fix", "It is broken.", true), await ReadAsync());
         await fixture.Adapter.CloseIssueAsync(project, number, Ct);
-        Assert.Equal(new IssueStatus(false, IssueAssignee.Nobody), await fixture.Adapter.GetIssueAsync(project, number, Ct));
+        Assert.Equal(("Fix", "It is broken.", false), await ReadAsync());
         Assert.Null(await fixture.Adapter.GetIssueAsync(project, number + 1000, Ct));
+        Assert.Null(await fixture.Adapter.GetIssueAsync(project, pull.Number, Ct));
+
+        async Task<(string Title, string Body, bool Open)> ReadAsync()
+        {
+            var issue = (await fixture.Adapter.GetIssueAsync(project, number, Ct))!;
+            return (issue.Title, issue.Body, issue.Open);
+        }
     }
 
     [Fact]

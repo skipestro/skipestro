@@ -94,6 +94,8 @@ public sealed class PollingForgeWatcherTests
 
     private sealed record WatchList(IReadOnlyList<string> Projects, IReadOnlyList<WatchedPullRequest> PullRequests) : IForgeWatchList
     {
+        public Task<IReadOnlyList<string>> GetIssueProjectsAsync(CancellationToken cancellationToken) => Task.FromResult(Projects);
+
         public Task<IReadOnlyList<WatchedPullRequest>> GetPullRequestsAsync(CancellationToken cancellationToken) => Task.FromResult(PullRequests);
     }
 
@@ -111,9 +113,7 @@ public sealed class PollingForgeWatcherTests
         public Task<PullRequestStatus> GetPullRequestAsync(string project, long number, CancellationToken cancellationToken) =>
             Task.FromResult(new PullRequestStatus(PullRequestState.Open, []));
 
-        public Task<IssueStatus?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task AssignAsync(string project, long issue, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<SourceIssue?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken) => throw new NotSupportedException();
 
@@ -131,6 +131,5 @@ public sealed class PollingForgeWatcherTests
         public Task UpdatePullRequestBodyAsync(string project, long number, string body, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<IReadOnlyList<ForgeProject>> GetProjectsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-
     }
 }

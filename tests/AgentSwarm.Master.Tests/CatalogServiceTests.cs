@@ -185,6 +185,7 @@ public sealed class CatalogServiceTests : IAsyncLifetime
         await using var connection = await _db.Database.OpenAsync(Ct);
         var issue = await _tasks.CreateDraftAsync(TaskTarget.Alone("app"), "From an issue", "", null, null, Ct);
         await connection.ExecuteAsync("UPDATE tasks SET issue_repository = 'app', issue_number = 7 WHERE id = @Id", new { issue.Id });
+        await connection.ExecuteAsync("INSERT INTO dismissed_issues (repository, number) VALUES ('app', 8)");
         var own = await _tasks.CreateDraftAsync(TaskTarget.Alone("app"), "By hand", "", null, null, Ct);
 
         Assert.Equal("Tasks that have not ended need it: 'By hand'.", (await catalog.RemoveRepositoryAsync("app", Ct)).InUse);
@@ -193,6 +194,7 @@ public sealed class CatalogServiceTests : IAsyncLifetime
         await connection.ExecuteAsync("DELETE FROM tasks WHERE id = @Id", new { own.Id });
         Assert.Equal(CatalogChange.Done, await catalog.RemoveRepositoryAsync("app", Ct));
         Assert.Null(await _tasks.GetAsync(issue.Id, Ct));
+        Assert.Equal(0, await connection.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM dismissed_issues"));
     }
 
     [Theory]

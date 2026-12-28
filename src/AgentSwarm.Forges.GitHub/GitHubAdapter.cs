@@ -15,7 +15,6 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
 
     private readonly ForgeHttpClient _api;
     private readonly string _graphQl;
-    private UserDto? _user;
 
     /// <param name="url">Where people open GitHub, e.g. <c>https://github.com</c>.</param>
     /// <param name="token">A personal access token of the user the master acts as.</param>
@@ -46,17 +45,13 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
 
     public async Task<IReadOnlyList<SourceIssue>> FetchOpenAsync(string project, CancellationToken cancellationToken)
     {
-        var login = await LoginAsync(cancellationToken);
         var issues = await _api.GetAllAsync<IssueDto>(page => $"repos/{project}/issues?state=open&per_page={PageSize}&page={page}", PageSize, cancellationToken);
 
         // To GitHub every pull request is an issue too.
-        return issues
-            .Where(i => i.PullRequest is null)
-            .Select(i => new SourceIssue(i.Number, i.Title, i.Body ?? "", i.HtmlUrl, AssigneeOf(i.Assignees, login), (i.Labels ?? []).Select(l => l.Name).ToList()))
-            .ToList();
+        return issues.Where(i => i.PullRequest is null).Select(Issue).ToList();
     }
 
-    public async Task<IssueStatus?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken)
+    public async Task<SourceIssue?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken)
     {
         using var response = await _api.RequestAsync(HttpMethod.Get, $"repos/{project}/issues/{issue}", null, cancellationToken);
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.MovedPermanently)
@@ -68,19 +63,11 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
 
         await _api.EnsureSuccessAsync(response, cancellationToken);
         var dto = await _api.ReadAsync<IssueDto>(response, cancellationToken);
-        return new IssueStatus(dto.State == "open", AssigneeOf(dto.Assignees, await LoginAsync(cancellationToken)));
+        return dto.PullRequest is null ? Issue(dto) : null;
     }
 
-    public async Task AssignAsync(string project, long issue, CancellationToken cancellationToken)
-    {
-        var login = await LoginAsync(cancellationToken);
-        var assigned = await _api.SendAsync<IssueDto>(HttpMethod.Patch, $"repos/{project}/issues/{issue}", new { assignees = new[] { login } }, cancellationToken);
-        if (AssigneeOf(assigned.Assignees, login) != IssueAssignee.Master)
-        {
-            // GitHub accepts such a request and drops the assignee.
-            throw new ForgeException($"GitHub did not assign issue {issue} of {project} to {login}, who needs write access to the repository.");
-        }
-    }
+    private static SourceIssue Issue(IssueDto issue) =>
+        new(issue.Number, issue.Title, issue.Body ?? "", issue.HtmlUrl, (issue.Labels ?? []).Select(l => l.Name).ToList(), issue.State == "open");
 
     public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken) =>
         _api.SendAsync(HttpMethod.Post, $"repos/{project}/issues/{issue}/comments", new { body }, cancellationToken);
@@ -270,24 +257,13 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
             .ToList();
     }
 
-    private static IssueAssignee AssigneeOf(List<UserDto>? assignees, string login) => assignees switch
-    {
-        null or [] => IssueAssignee.Nobody,
-        _ when assignees.Any(a => string.Equals(a.Login, login, StringComparison.OrdinalIgnoreCase)) => IssueAssignee.Master,
-        _ => IssueAssignee.SomeoneElse,
-    };
-
-    /// <summary>The login of the user whose token the adapter holds, asked once.</summary>
-    private async Task<string> LoginAsync(CancellationToken cancellationToken) =>
-        (_user ??= await _api.GetAsync<UserDto>("user", cancellationToken)).Login;
-
     private sealed record UserDto(long Id, string Login);
 
     private sealed record LabelDto(string Name);
 
     private sealed record PullLinkDto(string? Url);
 
-    private sealed record IssueDto(long Number, string Title, string? Body, string HtmlUrl, string State, List<LabelDto>? Labels, List<UserDto>? Assignees, PullLinkDto? PullRequest);
+    private sealed record IssueDto(long Number, string Title, string? Body, string HtmlUrl, string State, List<LabelDto>? Labels, PullLinkDto? PullRequest);
 
     private sealed record BranchDto(string Ref);
 

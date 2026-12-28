@@ -520,5 +520,16 @@ internal static class MasterSchema
             ALTER TABLE forges ADD COLUMN author_name TEXT;
             ALTER TABLE forges ADD COLUMN author_email TEXT;
             """),
+        new(
+            48,
+            "issues whose tasks were deleted",
+            """
+            -- Not taken again for their label, which they may still have.
+            CREATE TABLE dismissed_issues (
+                repository TEXT NOT NULL,
+                number     INTEGER NOT NULL,
+                PRIMARY KEY (repository, number)
+            );
+            """),
     ];
 }

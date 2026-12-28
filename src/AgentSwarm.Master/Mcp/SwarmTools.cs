@@ -216,8 +216,8 @@ public sealed class SwarmTools(
         string.Join(" ", errors.Select(e => $"{e.Key}: {string.Join(" ", e.Value)}"));
 
     [McpServerTool(Name = "queue_draft")]
-    [Description("Queues a draft for an agent, with the spec worked out for it: the same task goes on, no other is created. If it follows an " +
-        "issue, the issue is assigned to AgentSwarm's user.")]
+    [Description("Queues a draft for an agent, with the spec worked out for it: the same task goes on, no other is created. The issue it " +
+        "follows, if any, is told and closed as the task goes on.")]
     public async Task<TaskView> QueueDraftAsync(
         [Description("The draft's task id.")] string id,
         [Description("What the agent is to do, in place of the draft's text.")] string description,
@@ -247,7 +247,7 @@ public sealed class SwarmTools(
     [McpServerTool(Name = "control_task", Destructive = true)]
     [Description("Acts on a task as a person decided. stop: a queued, assigned or running task. continue, requeue, cancel: " +
         "a stopped task once its worker confirmed the stop. retry: a failed or cancelled task, with an optional note for the agent. " +
-        "delete: a done, failed or cancelled task, or a draft of no issue, for good. Returns the task as it is afterwards; null after delete.")]
+        "delete: a done, failed or cancelled task, or a draft, for good; its issue is left as it is. Returns the task as it is afterwards; null after delete.")]
     public async Task<TaskView?> ControlTaskAsync(
         [Description("The task id.")] string id,
         [Description("One of: stop, continue, requeue, cancel, retry, delete.")] string action,

@@ -54,6 +54,12 @@ public sealed class MasterOptions
     public Dictionary<string, ForgeOptions> Forges { get; set; } = [];
 
     /// <summary>
+    /// The label that has an open issue taken as a draft, once; case does not matter. Empty for none: issues are then
+    /// only taken one by one, on request.
+    /// </summary>
+    public string ImportLabel { get; set; } = "";
+
+    /// <summary>
     /// Prefix of the issue label that puts the task on another repository than the issue's: <c>repo:backend</c>.
     /// </summary>
     public string RepositoryLabelPrefix { get; set; } = "repo:";
@@ -103,7 +109,7 @@ public sealed class MasterOptions
     /// <summary>How often each forge is written to: opening pull requests, updating issues.</summary>
     public TimeSpan ForgeSyncInterval { get; set; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>How often issues assigned to the master's forge user are looked for.</summary>
+    /// <summary>How often the issues of tasks, and those with <see cref="ImportLabel"/>, are looked at.</summary>
     public TimeSpan IssuePollInterval { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>How often open pull requests are checked for merges and reviews.</summary>

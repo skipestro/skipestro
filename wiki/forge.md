@@ -16,7 +16,7 @@ is easily missed.
 - Pull requests are issues too and come in the same list, so they are taken out of it.
 - An issue moved to another repository redirects there. Redirects are not followed, or the issue would pass for one of this repository. A
   renamed repository answers all requests that way, and none of its issues are gone by that: the catalog has to be given the new name.
-- What the bot has no right to may be dropped without an error (assignees) or answered with 404.
+- What the bot has no right to is answered with 404.
 - A limit on requests holds for the bot as a whole, and asking on makes it last longer. So the adapter sends nothing until it is over; it is told from
   a want of rights, a 403 as well, by the headers and the text.
 - A repository with a merge queue takes no merge from the master: its pull requests are merged on GitHub.
@@ -37,30 +37,31 @@ the same, which is a fault to be mended.
 When the catalog changes something about a forge (its settings, its repositories), it is followed anew: the loops before end after what they are doing, as
 a comment written but not noted would be written twice, and the new ones start once they have.
 
-## Issues become tasks
+## Issues become drafts
 
-Open issues assigned to the master's forge user (the owner of its token) are imported as tasks, once per issue.
+An issue only ever becomes a draft ([tasks.md](tasks.md)); a person, or an agent on a person's word, queues it. By itself the master
+takes the open issues with the label `Master:ImportLabel`, which is empty by default, so none. Who an issue is assigned to plays no part: a
+GitHub App, unlike a user, may not be assignable, and nothing in the flow should need the bot to be a user.
+
+The label takes an issue once. Taken off, it ends nothing, and an issue whose task was deleted is not taken again for it
+(`dismissed_issues`), or a deleted draft would be back within a minute.
+
 The task is on the issue's repository, on the one a `repo:<name>` label names, or on the workspace of a `workspace:<name>` label; the issue
 stays where it is and is closed there. An issue concerns its own repository, so a workspace without that repository is a mistake.
 A `model:<name>` label picks the model, else `Master:WorkspaceModel` for a task on a workspace or `Master:DefaultModel`, carried by `AssignTask`.
 `requires:<component>` labels add to what the task's worker must have; one that names no possible component is not
 passed over, since the task would then run where it does not belong.
 
-Labels that pick no target (of an unknown name, of several, of a workspace the issue is not in) keep the task a draft rather than have it guess.
-The reason is the draft's `tasks.error`, and once the issue is the master's it is told there, once for every reason (`tasks.issue_reported`).
+Labels that pick no target (of an unknown name, of several, of a workspace the issue is not in) keep the draft from being queued as it stands
+rather than have it guess. The reason is the draft's `tasks.error`; the issue is not told, as nobody there asked for a task yet.
 
-An open issue nobody is assigned to is kept as a draft ([tasks.md](tasks.md)) and rewritten as the issue changes, without
-comments on the issue. The assignee says who works on it: the master's user makes the draft a queued task, a person
-makes it go, as closing the issue does. Queuing a draft from the master assigns the issue to the master's user; that and
-the import go through one gate in `TaskDrafts`, or the import could queue the draft as it stands before the spec is
-stored. Such a draft cannot be deleted, since the next round would bring it back.
-
-The same look at the issues ends the task of an issue that is no longer open and assigned to the master's user, unless the task is
-`Done` or `Cancelled`: closed, deleted or taken off the master's user, it is `Cancelled` with that reason (see below).
+A draft is rewritten as its issue changes, with or without the label, and goes when the issue is closed or deleted. So does the task of an issue,
+unless it is `Done` or `Cancelled`: it is `Cancelled` with that reason (see below).
 Each missing issue is asked for on its own (`IIssueTracker.GetIssueAsync`), so a list the forge got wrong cancels nothing, and the task's pull
 requests are checked first, since merging one with `Closes #N` closes the issue too and the task must end `Done`.
-A retried task whose issue is still closed or unassigned is cancelled again on the next round; the task of an
-issue assigned again is imported anew only once the old one is deleted.
+A retried task whose issue is still closed is cancelled again on the next round.
+
+Without an import label only the repositories with an issue of an unfinished task are asked for their issues.
 
 ## Pull requests
 

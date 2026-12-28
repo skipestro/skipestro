@@ -93,7 +93,7 @@ public sealed class ForgeSyncService(
 
     private async Task ObserveAsync(ConnectedForge forge, CancellationToken stop, CancellationToken stoppingToken)
     {
-        var watched = new ForgeWatchList(database, forge);
+        var watched = new ForgeWatchList(database, forge, options.Value.ImportLabel);
         while (true)
         {
             // A watcher deals with its forge's failures itself, so whatever ends the stream is a fault in it or in the master.

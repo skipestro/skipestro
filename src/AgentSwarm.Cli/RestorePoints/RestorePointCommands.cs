@@ -369,7 +369,7 @@ internal sealed class RestorePointCommands(
         List<string> issues = [.. now.Where(t => !before.ContainsKey(t.Id)).Select(t => t.IssueUrl).OfType<string>()];
         if (issues.Count > 0)
         {
-            terminal.Write("The forge does not go back. These issues are imported again, and worked on again, if they are open and assigned to the master's user; unassign them first to prevent that:");
+            terminal.Write("The forge does not go back. The tasks of these issues are lost; an issue that is still open and has the label the master takes issues by becomes a draft again:");
             foreach (var issue in issues)
             {
                 terminal.Write($"  {issue}");

@@ -72,7 +72,7 @@ public sealed class TaskBranchTests : IAsyncLifetime
     [Fact]
     public async Task Draft_is_queued_also_if_the_template_cannot_name_its_branch()
     {
-        using var drafts = new TaskDrafts(_db.Database, new FakeForges([]), new FakeCatalog(_options), Options.Create(_options), TimeProvider.System);
+        var drafts = new TaskDrafts(_db.Database, new FakeForges([]), new FakeCatalog(_options), Options.Create(_options), TimeProvider.System);
         var draft = await CreateAsync(new CreateTaskRequest("lib", "Retry the push", "", Draft: true));
 
         Assert.Equal(ControlOutcome.Done, (await drafts.QueueAsync(draft.Id, null, Ct)).Outcome);

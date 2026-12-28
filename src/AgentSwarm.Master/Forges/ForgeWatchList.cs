@@ -4,12 +4,25 @@ using Dapper;
 
 namespace AgentSwarm.Master.Forges;
 
-/// <summary>What the tasks want to know of one forge: the issues of its repositories and the tasks' pull requests there.</summary>
-public sealed class ForgeWatchList(SqliteDatabase database, ConnectedForge forge) : IForgeWatchList
+/// <summary>What the tasks want to know of one forge: the issues they came from or may come from, and the tasks' pull requests there.</summary>
+public sealed class ForgeWatchList(SqliteDatabase database, ConnectedForge forge, string importLabel) : IForgeWatchList
 {
     private readonly Dictionary<string, string> _projects = forge.Repositories.ToDictionary(r => r.Name, r => r.Project, StringComparer.Ordinal);
 
-    public IReadOnlyList<string> Projects { get; } = [.. forge.Repositories.Select(r => r.Project).Distinct(StringComparer.Ordinal)];
+    /// <summary>All where issues are taken by a label, else those with an issue whose task has not ended.</summary>
+    public async Task<IReadOnlyList<string>> GetIssueProjectsAsync(CancellationToken cancellationToken)
+    {
+        IEnumerable<string> repositories = _projects.Keys;
+        if (string.IsNullOrWhiteSpace(importLabel))
+        {
+            await using var connection = await database.OpenAsync(cancellationToken);
+            repositories = await connection.QueryAsync<string>(
+                "SELECT DISTINCT issue_repository FROM tasks WHERE issue_number IS NOT NULL AND issue_repository IN @repositories AND status NOT IN @ended ORDER BY issue_repository",
+                new { repositories = _projects.Keys, ended = ForgeObserver.Ended });
+        }
+
+        return [.. repositories.Select(r => _projects[r]).Distinct(StringComparer.Ordinal)];
+    }
 
     public async Task<IReadOnlyList<WatchedPullRequest>> GetPullRequestsAsync(CancellationToken cancellationToken)
     {

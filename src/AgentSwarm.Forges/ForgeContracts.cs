@@ -1,20 +1,7 @@
 namespace AgentSwarm.Forges;
 
-/// <summary>Whom an issue is assigned to; the master's user counts also among others.</summary>
-public enum IssueAssignee
-{
-    Nobody,
-
-    /// <summary>The forge user the master acts as.</summary>
-    Master,
-    SomeoneElse,
-}
-
-/// <summary>An open issue, with the names of all its labels.</summary>
-public sealed record SourceIssue(long Number, string Title, string Body, string Url, IssueAssignee Assignee, IReadOnlyList<string>? Labels = null);
-
-/// <summary>Whether an issue is open, and whom it is assigned to.</summary>
-public sealed record IssueStatus(bool Open, IssueAssignee Assignee);
+/// <summary>An issue as it reads now, with the names of all its labels.</summary>
+public sealed record SourceIssue(long Number, string Title, string Body, string Url, IReadOnlyList<string> Labels, bool Open = true);
 
 /// <summary>A pull request as the forge numbers and shows it.</summary>
 public sealed record PullRequest(long Number, string Url);
@@ -48,8 +35,7 @@ public sealed record ChangesRequested(long ReviewId, string Body, IReadOnlyList<
 public sealed record PullRequestStatus(PullRequestState State, IReadOnlyList<ChangesRequested> ChangeRequests);
 
 /// <summary>
-/// Where tasks come from: open issues, ready for an agent once assigned to the forge user the master acts as and
-/// drafts while nobody has them, kept informed through comments. A project is the repository's path on the forge, e.g. <c>team/app</c>.
+/// Where tasks may come from: issues, kept informed through comments. A project is the repository's path on the forge, e.g. <c>team/app</c>.
 /// </summary>
 /// <remarks>Every call fails with a <see cref="ForgeException"/> and nothing else, unless it was cancelled.</remarks>
 public interface IIssueTracker
@@ -57,11 +43,8 @@ public interface IIssueTracker
     /// <summary>Every open issue.</summary>
     Task<IReadOnlyList<SourceIssue>> FetchOpenAsync(string project, CancellationToken cancellationToken);
 
-    /// <summary>Where the issue stands, or null if the forge has it no more.</summary>
-    Task<IssueStatus?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken);
-
-    /// <summary>Assigns the issue to the user the master acts as.</summary>
-    Task AssignAsync(string project, long issue, CancellationToken cancellationToken);
+    /// <summary>The issue, open or closed, or null if the forge has none by that number, be it a pull request.</summary>
+    Task<SourceIssue?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken);
 
     Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken);
 

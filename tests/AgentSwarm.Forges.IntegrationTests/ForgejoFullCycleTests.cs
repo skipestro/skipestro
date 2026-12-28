@@ -20,7 +20,7 @@ namespace AgentSwarm.Forges.IntegrationTests;
 
 /// <summary>
 /// A master and a worker against real NATS and Forgejo servers, with a fake herdr-core in place of the
-/// agent: an issue assigned to the bot becomes a pull request, a review asking for changes is worked
+/// agent: an issue with the label becomes a draft and, once queued, a pull request, a review asking for changes is worked
 /// into it by the same session, and the merge ends the task.
 /// </summary>
 [Trait("Forge", "Forgejo")]
@@ -57,12 +57,12 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Assigned_issue_goes_through_review_to_a_merged_pull_request()
+    public async Task Labelled_issue_goes_through_review_to_a_merged_pull_request()
     {
         var token = await _forgejo.CreateUserWithTokenAsync("bot");
         var project = await _forgejo.CreateRepositoryAsync("app", "bot");
         var deployKey = await _forgejo.AddDeployKeyAsync(project, Path.Combine(_root, "keys"));
-        var issue = await _forgejo.CreateIssueAsync(project, "Add a file", "Write fake-agent.txt.", "bot");
+        var issue = await _forgejo.CreateIssueAsync(project, "Add a file", "Write fake-agent.txt.", await _forgejo.CreateLabelAsync(project, "agent"));
 
         await using var master = MasterApp.Build([], builder =>
         {
@@ -80,8 +80,9 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         try
         {
             using var client = master.GetApiClient();
+            await QueueDraftAsync(client);
 
-            // The issue becomes a task, the task a pushed branch, the branch a pull request.
+            // The queued draft becomes a pushed branch, the branch a pull request.
             var task = await WaitForAsync(client, t => t.Task.IssueUrl?.EndsWith($"/issues/{issue}", StringComparison.Ordinal) == true
                 && t.Task.Status == SwarmTaskStatus.InReview && t.Changes.All(c => c.PullRequestUrl is not null), "in review with a pull request");
             var pull = (await _forgejo.GetAsync($"repos/{project}/pulls?state=all")).AsArray().Single()!;
@@ -134,11 +135,12 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         }
 
         var whole = await _forgejo.CreateLabelAsync(projects["shop"], "workspace:shop");
-        var issue = await _forgejo.CreateIssueAsync(projects["shop"], "Show totals", "Write fake-agent.txt.", "bot", whole);
+        var issue = await _forgejo.CreateIssueAsync(projects["shop"], "Show totals", "Write fake-agent.txt.", whole, await _forgejo.CreateLabelAsync(projects["shop"], "agent"));
 
         var masterSettings = new Dictionary<string, string?>
         {
             ["Master:NatsUrl"] = _nats.Url,
+            ["Master:ImportLabel"] = "agent",
             ["Master:DatabasePath"] = Path.Combine(_root, "master.db"),
             ["Master:SchedulerInterval"] = "00:00:00.200",
             ["Master:ForgeSyncInterval"] = "00:00:00.200",
@@ -174,6 +176,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         try
         {
             using var client = master.GetApiClient();
+            await QueueDraftAsync(client);
 
             // The root and the member get pull requests that link the issue and each other; web is not in the workspace.
             var task = await WaitForAsync(client, t => t.Task.Status == SwarmTaskStatus.InReview
@@ -211,7 +214,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         var token = await _forgejo.CreateUserWithTokenAsync("bot");
         var project = await _forgejo.CreateRepositoryAsync("app", "bot");
         var deployKey = await _forgejo.AddDeployKeyAsync(project, Path.Combine(_root, "keys"));
-        var issue = await _forgejo.CreateIssueAsync(project, "Add a file", "Write fake-agent.txt.", "bot");
+        var issue = await _forgejo.CreateIssueAsync(project, "Add a file", "Write fake-agent.txt.", await _forgejo.CreateLabelAsync(project, "agent"));
 
         await using var master = MasterApp.Build([], builder =>
         {
@@ -230,6 +233,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         try
         {
             using var client = master.GetApiClient();
+            await QueueDraftAsync(client);
             static bool Failure(string comment) => comment.StartsWith("The agent could not finish this", StringComparison.Ordinal);
 
             var task = await WaitForAsync(client, t => t.Task.Status == SwarmTaskStatus.Failed, "failed");
@@ -240,7 +244,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
                 Assert.Equal(System.Net.HttpStatusCode.OK, retry.StatusCode);
             }
 
-            // The same issue stays assigned: only the master's retry runs the task again, and it fails again.
+            // The same issue stays open: only the master's retry runs the task again, and it fails again.
             await WaitUntilAsync(async () => (await _forgejo.CommentsAsync(project, issue)).Count(Failure) == 2, "issue told of the second failure");
             Assert.Single((await client.GetFromJsonAsync<List<TaskView>>("/tasks", Ct))!);
             using var missing = await client.PostAsync("/tasks/nope/retry", null, Ct);
@@ -253,9 +257,18 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         }
     }
 
+    /// <summary>Waits for the issue's draft and queues it as it stands.</summary>
+    private static async Task QueueDraftAsync(HttpClient client)
+    {
+        var draft = await WaitForAsync(client, t => t.Task.Status == SwarmTaskStatus.Draft, "a draft");
+        using var queued = await client.PostAsync($"/tasks/{draft.Task.Id}/queue", null, Ct);
+        Assert.True(queued.IsSuccessStatusCode, await queued.Content.ReadAsStringAsync(Ct));
+    }
+
     private Dictionary<string, string?> MasterSettings(string token, string project) => new()
     {
         ["Master:NatsUrl"] = _nats.Url,
+        ["Master:ImportLabel"] = "agent",
         // The fake session's response: 1000 input and 300 output tokens make $0.25.
         ["Master:Pricing:fake-model:Input"] = "100",
         ["Master:Pricing:fake-model:Output"] = "500",

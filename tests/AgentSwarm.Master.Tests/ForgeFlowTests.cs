@@ -42,6 +42,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     private TaskControl _control = null!;
     private TaskReview _review = null!;
     private TaskDrafts _drafts = null!;
+    private FakeForges _connected = null!;
 
     private InMemoryForge _forge => _forges["app"];
 
@@ -52,6 +53,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         _db = await TestDatabase.CreateAsync([.. MasterSchema.Migrations]);
         var options = Options.Create(new MasterOptions
         {
+            ImportLabel = "agent",
             Workspaces =
             {
                 ["shop"] = new CatalogWorkspace { Root = "shop", Members = { ["api"] = "api", ["web"] = "web" } },
@@ -69,112 +71,162 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         _registry = new WorkerRegistry(_db.Database, Options.Create(new MasterOptions()), TimeProvider.System);
         var forges = new FakeForges([.. _forges.Select(f => new ForgeRepository(f.Key, options.Value.Repositories[f.Key], f.Value.Project, f.Value, f.Value))]);
+        _connected = forges;
         _scheduler = new Scheduler(_db.Database, outbox, new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(outbox, new UsagePricing(options), TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
         _control = new TaskControl(_db.Database, outbox, TimeProvider.System);
         _review = new TaskReview(_db.Database, forges, _control, NullLogger<TaskReview>.Instance);
         _drafts = new TaskDrafts(_db.Database, forges, new FakeCatalog(options.Value), options, TimeProvider.System);
-        _observer = new ForgeObserver(_db.Database, forges, _control, _drafts, new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<ForgeObserver>.Instance);
+        _observer = new ForgeObserver(_db.Database, forges, _control, _drafts, new FakeCatalog(options.Value), options, NullLogger<ForgeObserver>.Instance);
         _publisher = new ForgePublisher(_db.Database, _publisherClock, NullLogger<ForgePublisher>.Instance);
         _sync = new Rounds(_db, forges, _observer, _publisher);
         await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        _drafts.Dispose();
-        await _db.DisposeAsync();
-    }
+    public ValueTask DisposeAsync() => _db.DisposeAsync();
 
     [Fact]
-    public async Task Assigned_issue_becomes_one_task_and_is_told_so_once()
+    public async Task Issue_with_the_label_becomes_one_draft_that_waits_for_a_person_and_is_told_nothing()
     {
         _forge.Issues.Add(new FakeIssue(7, "Add a file", "Please.", ["bug"]));
-        _forge.Issues.Add(new FakeIssue(8, "Not ours", "", [], IssueAssignee.SomeoneElse));
+        _forge.Issues.Add(new FakeIssue(8, "Not ours", "", [], imported: false));
 
-        await _sync.ImportIssuesAsync(Ct);
-        await _sync.SyncIssuesAsync(Ct);
-        await _sync.ImportIssuesAsync(Ct);
-        await _sync.SyncIssuesAsync(Ct);
-
-        var task = Assert.Single(await _tasks.ListAsync(Ct));
-        Assert.Equal("Add a file", task.Title);
-        Assert.Equal("Please.\n\nIssue: https://forge/team/app/issues/7", task.Description);
-        Assert.Equal($"Taken by AgentSwarm as task `{task.Id}`.", Assert.Single(_forge.Issues[0].Comments));
-        Assert.Empty(_forge.Issues[1].Comments);
-    }
-
-    [Fact]
-    public async Task Free_issue_is_a_draft_that_follows_it_and_is_queued_once_assigned()
-    {
-        _forge.Issues.Add(new FakeIssue(7, "Add a file", "Please.", ["model:haiku"], IssueAssignee.Nobody));
-        await _sync.ImportIssuesAsync(Ct);
-        _forge.Issues[0].Title = "Add two files";
-        await _sync.ImportIssuesAsync(Ct);
+        await _sync.FollowIssuesAsync(Ct);
+        await _sync.FollowIssuesAsync(Ct);
         await _sync.SyncIssuesAsync(Ct);
         await _scheduler.AssignQueuedAsync(Ct);
 
         var draft = Assert.Single(await _tasks.ListAsync(Ct));
-        Assert.Equal((SwarmTaskStatus.Draft, "Add two files", "haiku"), (draft.Status, draft.Title, draft.Model));
+        Assert.Equal((SwarmTaskStatus.Draft, "Add a file", "Please.\n\nIssue: https://forge/team/app/issues/7"), (draft.Status, draft.Title, draft.Description));
         Assert.Empty(_forge.Issues[0].Comments);
 
-        _forge.Issues[0].Assignee = IssueAssignee.Master;
-        await _sync.ImportIssuesAsync(Ct);
-        await _sync.ImportIssuesAsync(Ct);
+        await _drafts.QueueAsync(draft.Id, null, Ct);
+        await _sync.FollowIssuesAsync(Ct);
+        await _sync.SyncIssuesAsync(Ct);
         await _sync.SyncIssuesAsync(Ct);
 
         var task = Assert.Single(await _tasks.ListAsync(Ct));
-        Assert.Equal((draft.Id, SwarmTaskStatus.Queued, "Please.\n\nIssue: https://forge/team/app/issues/7"), (task.Id, task.Status, task.Description));
+        Assert.Equal((draft.Id, SwarmTaskStatus.Queued), (task.Id, task.Status));
         Assert.Equal($"Taken by AgentSwarm as task `{task.Id}`.", Assert.Single(_forge.Issues[0].Comments));
     }
 
-    [Fact]
-    public async Task Queuing_the_draft_of_an_issue_takes_the_issue_and_keeps_the_spec()
+    [Theory]
+    [InlineData("", 0)]
+    [InlineData(" ", 0)]
+    [InlineData("Agent", 1)]
+    public async Task Without_a_label_in_the_settings_no_issue_is_taken_and_its_case_does_not_matter(string label, int taken)
     {
-        _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "Totals.", ["workspace:shop"], IssueAssignee.Nobody));
-        await _sync.ImportIssuesAsync(Ct);
+        _options.ImportLabel = label;
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "", []));
+
+        await _sync.FollowIssuesAsync(Ct);
+
+        Assert.Equal(taken, (await _tasks.ListAsync(Ct)).Count);
+    }
+
+    [Fact]
+    public async Task Draft_follows_its_issue_also_without_the_label_until_it_is_queued()
+    {
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "", ["model:haiku"]));
+        await _sync.FollowIssuesAsync(Ct);
+        _forge.Issues[0].Imported = false;
+        _forge.Issues[0].Title = "Add two files";
+        await _sync.FollowIssuesAsync(Ct);
+
+        var draft = Assert.Single(await _tasks.ListAsync(Ct));
+        Assert.Equal((SwarmTaskStatus.Draft, "Add two files", "haiku"), (draft.Status, draft.Title, draft.Model));
+
+        await _drafts.QueueAsync(draft.Id, null, Ct);
+        _forge.Issues[0].Title = "Add three files";
+        await _sync.FollowIssuesAsync(Ct);
+        Assert.Equal((SwarmTaskStatus.Queued, "Add two files"), Assert.Single((await _tasks.ListAsync(Ct)).Select(t => (t.Status, t.Title))));
+    }
+
+    [Fact]
+    public async Task Issue_whose_draft_or_task_was_deleted_is_not_taken_again()
+    {
+        _forge.Issues.Add(new FakeIssue(7, "One", "", []));
+        _forge.Issues.Add(new FakeIssue(8, "Two", "", []));
+        await _sync.FollowIssuesAsync(Ct);
+        var tasks = (await _tasks.ListAsync(Ct)).ToDictionary(t => t.Title, t => t.Id);
+        await ExecuteAsync("UPDATE tasks SET status = 'Failed' WHERE id = @id", new { id = tasks["Two"] });
+
+        var deletion = new TaskDeletion(_db.Database, new Outbox("master", TimeProvider.System));
+        Assert.Equal(ControlOutcome.Done, await deletion.DeleteAsync(tasks["One"], Ct));
+        Assert.Equal(ControlOutcome.Done, await deletion.DeleteAsync(tasks["Two"], Ct));
+        await _sync.FollowIssuesAsync(Ct);
+
+        Assert.Empty(await _tasks.ListAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Only_repositories_with_issues_of_unfinished_tasks_are_looked_at_where_none_are_taken_by_a_label()
+    {
+        _forge.Issues.Add(new FakeIssue(7, "One", "", []));
+        _forges["shop"].Issues.Add(new FakeIssue(8, "Two", "", []));
+        await _sync.FollowIssuesAsync(Ct);
+        await ExecuteAsync("UPDATE tasks SET status = 'Done' WHERE title = @title", new { title = "Two" });
+        var forge = _connected.Forges.Single(f => f.Name == "forge");
+
+        Assert.Equal(["team/app", "team/shop", "team/web"], (await new ForgeWatchList(_db.Database, forge, "agent").GetIssueProjectsAsync(Ct)).Order());
+        Assert.Equal(["team/app"], await new ForgeWatchList(_db.Database, forge, "").GetIssueProjectsAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Queuing_the_draft_of_an_issue_keeps_the_spec()
+    {
+        _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "Totals.", ["workspace:shop"]));
+        await _sync.FollowIssuesAsync(Ct);
         var draft = Assert.Single(await _tasks.ListAsync(Ct));
 
         var result = await _drafts.QueueAsync(draft.Id, new QueueDraftRequest(Description: "The spec."), Ct);
-        await _sync.ImportIssuesAsync(Ct);
+        await _sync.FollowIssuesAsync(Ct);
 
         Assert.Equal(ControlOutcome.Done, result.Outcome);
-        Assert.Equal(IssueAssignee.Master, _forges["shop"].Issues[0].Assignee);
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.Equal((SwarmTaskStatus.Queued, "shop", "The spec.\n\nIssue: https://forge/team/shop/issues/3"), (task.Status, task.Workspace, task.Description));
         Assert.Equal(["shop", "api", "web"], (await _tasks.GetRepositoriesAsync(task.Id, Ct)).Select(r => r.Repository));
     }
 
     [Fact]
-    public async Task Draft_goes_when_its_issue_is_closed_or_taken_by_a_person_but_not_when_the_list_is_wrong()
+    public async Task Draft_goes_when_its_issue_is_closed_but_not_when_the_list_is_wrong()
     {
-        _forge.Issues.Add(new FakeIssue(7, "One", "", [], IssueAssignee.Nobody));
-        _forge.Issues.Add(new FakeIssue(8, "Two", "", [], IssueAssignee.Nobody));
-        await _sync.ImportIssuesAsync(Ct);
+        _forge.Issues.Add(new FakeIssue(7, "One", "", []));
+        await _sync.FollowIssuesAsync(Ct);
         _forge.ListsNothing = true;
-        await _sync.ImportIssuesAsync(Ct);
-        var drafts = await _tasks.ListAsync(Ct);
-        Assert.Equal(2, drafts.Count);
+        await _sync.FollowIssuesAsync(Ct);
+        var draft = Assert.Single(await _tasks.ListAsync(Ct));
 
         _forge.ListsNothing = false;
         _forge.Issues[0].Closed = true;
-        _forge.Issues[1].Assignee = IssueAssignee.SomeoneElse;
-        var taken = await _drafts.QueueAsync(drafts.Single(d => d.Title == "Two").Id, null, Ct);
-        await _sync.ImportIssuesAsync(Ct);
+        var refused = await _drafts.QueueAsync(draft.Id, null, Ct);
+        await _sync.FollowIssuesAsync(Ct);
 
-        Assert.Equal("Its issue is assigned to someone else.", Assert.Single(taken.Errors["issue"]));
+        Assert.Equal("Its issue was closed.", Assert.Single(refused.Errors["issue"]));
         Assert.Empty(await _tasks.ListAsync(Ct));
     }
 
     [Fact]
-    public async Task Draft_refused_for_a_given_branch_name_leaves_its_issue_free()
+    public async Task Draft_is_not_queued_while_the_forge_cannot_say_whether_its_issue_is_open()
     {
-        _options.BranchTemplate = "agent/{issue}-{slug}";
-        _forge.Issues.Add(new FakeIssue(8, "Добавить файл", "", []) { Assignee = IssueAssignee.Nobody });
-        await _sync.ImportIssuesAsync(Ct);
+        _forge.Issues.Add(new FakeIssue(7, "One", "", []));
+        await _sync.FollowIssuesAsync(Ct);
         var draft = Assert.Single(await _tasks.ListAsync(Ct));
+        _forge.Unreachable = true;
 
+        var refused = await _drafts.QueueAsync(draft.Id, null, Ct);
+
+        Assert.Contains("no connection", Assert.Single(refused.Errors["issue"]), StringComparison.Ordinal);
+        Assert.Equal(SwarmTaskStatus.Draft, (await _tasks.GetAsync(draft.Id, Ct))!.Status);
+    }
+
+    [Fact]
+    public async Task Draft_refused_for_a_given_branch_name_stays_one()
+    {
+        _forge.Issues.Add(new FakeIssue(8, "Add a file", "", []));
+        await _sync.FollowIssuesAsync(Ct);
+        var draft = Assert.Single(await _tasks.ListAsync(Ct));
         await _tasks.CreateAsync("app", "Another", "", Ct, TaskTargets.Resolve(CatalogContent.Of(_options), "app", null, null, new Dictionary<string, string> { ["app"] = "fix/file" }).Target);
 
         var refused = await _drafts.QueueAsync(
@@ -182,10 +234,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
             new QueueDraftRequest(Description: "The spec.", Branches: new Dictionary<string, string> { ["app"] = "fix/file" }),
             Ct);
 
-        // An issue taken here would have its draft queued by the next import, without the spec.
         Assert.Equal(["branches"], refused.Errors.Keys);
-        Assert.Equal(IssueAssignee.Nobody, _forge.Issues[0].Assignee);
-        await _sync.ImportIssuesAsync(Ct);
         Assert.Equal(SwarmTaskStatus.Draft, (await _tasks.GetAsync(draft.Id, Ct))!.Status);
     }
 
@@ -196,7 +245,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         _forge.Issues.Add(new FakeIssue(7, "Add a file", "Please.", []));
         _forge.Issues.Add(new FakeIssue(8, "Добавить файл", "", []));
 
-        await _sync.ImportIssuesAsync(Ct);
+        await QueueIssuesAsync();
 
         var tasks = (await _tasks.ListAsync(Ct)).ToDictionary(t => t.Title);
         Assert.Equal("agent/7-add-a-file", Assert.Single(await _tasks.GetRepositoriesAsync(tasks["Add a file"].Id, Ct)).Branch);
@@ -416,7 +465,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         await _sync.CheckPullRequestsAsync(Ct);
         await _sync.SyncIssuesAsync(Ct);
-        await _sync.ImportIssuesAsync(Ct);
+        await _sync.FollowIssuesAsync(Ct);
 
         Assert.Equal(SwarmTaskStatus.Done, (await _tasks.GetAsync(task.Id, Ct))!.Status);
         Assert.Equal(task.Id, Assert.Single(await CommandsAsync(MessageTypes.ReleaseTask)).Envelope.PayloadAs<ReleaseTask>().TaskId);
@@ -504,14 +553,14 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     public async Task Closing_the_issue_of_a_queued_task_cancels_it_and_the_task_is_not_imported_again()
     {
         _forge.Issues.Add(new FakeIssue(7, "Add a file", "", []));
-        await _sync.ImportIssuesAsync(Ct);
+        await QueueIssuesAsync();
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         _forge.Issues[0].Closed = true;
 
-        await _sync.ImportIssuesAsync(Ct);
+        await _sync.FollowIssuesAsync(Ct);
         await _sync.SyncIssuesAsync(Ct);
         _forge.Issues[0].Closed = false;
-        await _sync.ImportIssuesAsync(Ct);
+        await _sync.FollowIssuesAsync(Ct);
 
         var view = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.Equal((task.Id, SwarmTaskStatus.Cancelled, "The issue was closed."), (view.Id, view.Status, view.Error));
@@ -520,21 +569,21 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Taking_the_issue_of_a_running_task_off_the_bot_stops_the_session_then_cancels_the_task()
+    public async Task Closing_the_issue_of_a_running_task_stops_the_session_then_cancels_the_task()
     {
         var task = await AssignedFromIssueAsync();
         await ExecuteAsync("UPDATE tasks SET status = 'Running' WHERE id = @id", new { id = task.Id });
-        _forge.Issues[0].Assignee = IssueAssignee.Nobody;
+        _forge.Issues[0].Closed = true;
 
-        await _sync.ImportIssuesAsync(Ct);
-        await _sync.ImportIssuesAsync(Ct);
+        await _sync.FollowIssuesAsync(Ct);
+        await _sync.FollowIssuesAsync(Ct);
         Assert.Equal(SwarmTaskStatus.Stopped, (await _tasks.GetAsync(task.Id, Ct))!.Status);
         Assert.Single(await CommandsAsync(MessageTypes.CancelTask));
 
         await ResultAsync(task.Id, 1, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1"));
 
         var view = (await _tasks.GetAsync(task.Id, Ct))!;
-        Assert.Equal((SwarmTaskStatus.Cancelled, "The issue is no longer assigned to AgentSwarm."), (view.Status, view.Error));
+        Assert.Equal((SwarmTaskStatus.Cancelled, "The issue was closed."), (view.Status, view.Error));
         Assert.Single(await CommandsAsync(MessageTypes.ReleaseTask));
     }
 
@@ -545,7 +594,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         _forge.Pulls[0].State = PullRequestState.Merged;
         _forge.Issues[0].Closed = true;
 
-        await _sync.ImportIssuesAsync(Ct);
+        await _sync.FollowIssuesAsync(Ct);
 
         Assert.Equal(SwarmTaskStatus.Done, (await _tasks.GetAsync(task.Id, Ct))!.Status);
         Assert.Equal(TaskEvents.Done, (await _tasks.GetEventsAsync(task.Id, Ct))[^1].Kind);
@@ -558,19 +607,19 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         await ResultAsync(task.Id, 1, new TaskResult(task.Id, TaskOutcome.Failed, [], Error: "boom"));
         _forge.Issues.Clear();
 
-        await _sync.ImportIssuesAsync(Ct);
+        await _sync.FollowIssuesAsync(Ct);
 
         var view = (await _tasks.GetAsync(task.Id, Ct))!;
         Assert.Equal((SwarmTaskStatus.Cancelled, "The issue was deleted."), (view.Status, view.Error));
     }
 
     [Fact]
-    public async Task Issue_missing_from_the_list_but_still_open_and_assigned_leaves_the_task_alone()
+    public async Task Issue_missing_from_the_list_but_still_open_leaves_the_task_alone()
     {
         var task = await AssignedFromIssueAsync();
         _forge.ListsNothing = true;
 
-        await _sync.ImportIssuesAsync(Ct);
+        await _sync.FollowIssuesAsync(Ct);
 
         Assert.Equal(SwarmTaskStatus.Assigned, (await _tasks.GetAsync(task.Id, Ct))!.Status);
         Assert.Empty(await CommandsAsync(MessageTypes.CancelTask));
@@ -584,7 +633,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         await _sync.SyncIssuesAsync(Ct);
         Assert.Contains("boom", _forge.Issues[0].Comments[^1], StringComparison.Ordinal);
 
-        await _sync.ImportIssuesAsync(Ct);
+        await _sync.FollowIssuesAsync(Ct);
         Assert.Equal(SwarmTaskStatus.Failed, (await _tasks.GetAsync(task.Id, Ct))!.Status);
 
         Assert.Equal(RetryOutcome.Queued, await _tasks.RetryAsync(task.Id, Ct));
@@ -627,8 +676,8 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         _forges["shop"].Issues.Add(new FakeIssue(1, "Another", "", ["repo:api"]));
         _forges["api"].Issues.Add(new FakeIssue(2, "Whole", "", ["workspace:shop"]));
 
-        await _sync.ImportIssuesAsync(Ct);
-        await _sync.ImportIssuesAsync(Ct);
+        await QueueIssuesAsync();
+        await _sync.FollowIssuesAsync(Ct);
 
         var tasks = (await _tasks.ListAsync(Ct)).ToDictionary(t => t.Title);
         Assert.Equal(3, tasks.Count);
@@ -642,7 +691,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     public async Task Issue_of_a_task_on_another_repository_is_told_and_closed_where_it_is()
     {
         _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "", ["repo:api"]));
-        await _sync.ImportIssuesAsync(Ct);
+        await QueueIssuesAsync();
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         await _sync.SyncIssuesAsync(Ct);
         await ExecuteAsync("UPDATE tasks SET status = 'InReview' WHERE id = @id", new { id = task.Id });
@@ -665,42 +714,31 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     [InlineData("app", "Repository 'nope' is not in the catalog.", "repo:nope")]
     [InlineData("app", "The issue's repository 'app' is not in the workspace 'shop'.", "workspace:shop")]
     [InlineData("shop", "more than one repository or workspace, of which a task has one: repo:api, workspace:shop.", "workspace:shop", "repo:api")]
-    public async Task Issue_whose_labels_pick_no_target_stays_a_draft_and_is_told_why_once(string repository, string reason, params string[] labels)
+    public async Task Draft_of_an_issue_whose_labels_pick_no_target_says_why_until_they_do(string repository, string reason, params string[] labels)
     {
         var forge = _forges[repository];
-        forge.Issues.Add(new FakeIssue(3, "Show totals", "", [.. labels], IssueAssignee.Nobody));
-        await _sync.ImportIssuesAsync(Ct);
+        forge.Issues.Add(new FakeIssue(3, "Show totals", "", [.. labels]));
+        await _sync.FollowIssuesAsync(Ct);
         await _sync.SyncIssuesAsync(Ct);
         Assert.Empty(forge.Issues[0].Comments);
         var draft = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.EndsWith(reason, draft.Error, StringComparison.Ordinal);
         Assert.EndsWith(reason, Assert.Single((await _drafts.QueueAsync(draft.Id, null, Ct)).Errors["issue"]), StringComparison.Ordinal);
-        Assert.Equal(IssueAssignee.Nobody, forge.Issues[0].Assignee);
 
-        forge.Issues[0].Assignee = IssueAssignee.Master;
-        await _sync.ImportIssuesAsync(Ct);
-        await _sync.SyncIssuesAsync(Ct);
-        await _sync.ImportIssuesAsync(Ct);
-
-        Assert.Equal((draft.Id, SwarmTaskStatus.Draft), Assert.Single((await _tasks.ListAsync(Ct)).Select(t => (t.Id, t.Status))));
-        Assert.EndsWith(reason, Assert.Single(forge.Issues[0].Comments), StringComparison.Ordinal);
-
-        // Once the labels are right the same draft goes on.
         forge.Issues[0].Labels = [];
-        await _sync.ImportIssuesAsync(Ct);
-        await _sync.SyncIssuesAsync(Ct);
+        await _sync.FollowIssuesAsync(Ct);
+        Assert.Equal(ControlOutcome.Done, (await _drafts.QueueAsync(draft.Id, null, Ct)).Outcome);
 
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.Equal((draft.Id, SwarmTaskStatus.Queued, repository, null), (task.Id, task.Status, task.Repository, task.Error));
-        Assert.StartsWith("Taken by AgentSwarm", forge.Issues[0].Comments[^1], StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task Draft_of_an_issue_can_be_queued_on_another_target_but_not_on_a_workspace_without_its_repository()
     {
-        _forges["api"].Issues.Add(new FakeIssue(3, "Show totals", "", ["repo:nope"], IssueAssignee.Nobody));
-        _forge.Issues.Add(new FakeIssue(4, "Elsewhere", "", [], IssueAssignee.Nobody));
-        await _sync.ImportIssuesAsync(Ct);
+        _forges["api"].Issues.Add(new FakeIssue(3, "Show totals", "", ["repo:nope"]));
+        _forge.Issues.Add(new FakeIssue(4, "Elsewhere", "", []));
+        await _sync.FollowIssuesAsync(Ct);
         var drafts = (await _tasks.ListAsync(Ct)).ToDictionary(t => t.Title, t => t.Id);
 
         var refused = await _drafts.QueueAsync(drafts["Elsewhere"], new QueueDraftRequest(Workspace: "shop"), Ct);
@@ -708,7 +746,6 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         Assert.Equal(["workspace"], refused.Errors.Keys);
         Assert.Equal(ControlOutcome.Done, queued.Outcome);
-        Assert.Equal(IssueAssignee.Master, _forges["api"].Issues[0].Assignee);
         var task = (await _tasks.GetAsync(drafts["Show totals"], Ct))!;
         Assert.Equal((SwarmTaskStatus.Queued, "shop", "shop", null), (task.Status, task.Repository, task.Workspace, task.Error));
     }
@@ -776,11 +813,11 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         _forges["api"].Unreachable = true;
 
         await _sync.CheckPullRequestsAsync(Ct, "forge");
-        await _sync.ImportIssuesAsync(Ct, "forge");
+        await _sync.FollowIssuesAsync(Ct, "forge");
         Assert.Equal(SwarmTaskStatus.InReview, (await _tasks.GetAsync(task.Id, Ct))!.Status);
 
         _forges["api"].Unreachable = false;
-        await _sync.ImportIssuesAsync(Ct, "forge");
+        await _sync.FollowIssuesAsync(Ct, "forge");
         Assert.Equal(SwarmTaskStatus.Done, (await _tasks.GetAsync(task.Id, Ct))!.Status);
     }
 
@@ -789,7 +826,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     {
         _forge.Issues.Add(new FakeIssue(7, "One", "", []) { Locked = true });
         _forge.Issues.Add(new FakeIssue(8, "Two", "", []));
-        await _sync.ImportIssuesAsync(Ct);
+        await QueueIssuesAsync();
 
         await _sync.SyncIssuesAsync(Ct);
         Assert.Empty(_forge.Issues[0].Comments);
@@ -807,7 +844,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     {
         var issue = new FakeIssue(7, "One", "", []) { Locked = true };
         _forge.Issues.Add(issue);
-        await _sync.ImportIssuesAsync(Ct);
+        await QueueIssuesAsync();
 
         var asked = new List<int>();
         for (var minute = 0; minute <= 100; minute++)
@@ -846,7 +883,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
             f.Value)).ToList();
         var watchers = new Dictionary<string, IForgeWatcher>
         {
-            ["app"] = new StubWatcher(new OpenIssues("team/app", [new SourceIssue(7, "Add a file", "", "https://forge/7", IssueAssignee.Master)])),
+            ["app"] = new StubWatcher(new OpenIssues("team/app", [new SourceIssue(7, "Add a file", "", "https://forge/7", ["agent"])])),
             ["shop"] = new StubWatcher(null),
             ["api"] = new StubWatcher(null) { Hangs = true },
             ["web"] = new StubWatcher(null) { Hangs = true },
@@ -856,12 +893,9 @@ public sealed class ForgeFlowTests : IAsyncLifetime
             _db.Database, new FakeForges(repositories, watchers), new FakeCatalog(options.Value), _observer, _publisher, options, TimeProvider.System, NullLogger<ForgeSyncService>.Instance);
 
         await service.StartAsync(Ct);
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (_forge.Issues[0].Comments.Count == 0 && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(20, Ct);
-        }
-
+        await UntilAsync(async () => (await _tasks.ListAsync(Ct)).Count == 1);
+        await _drafts.QueueAsync((await _tasks.ListAsync(Ct))[0].Id, null, Ct);
+        await UntilAsync(() => Task.FromResult(_forge.Issues[0].Comments.Count > 0));
         await service.StopAsync(Ct);
         Assert.StartsWith("Taken by AgentSwarm", Assert.Single(_forge.Issues[0].Comments), StringComparison.Ordinal);
     }
@@ -872,7 +906,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         var options = Options.Create(new MasterOptions { ForgeSyncInterval = TimeSpan.FromMilliseconds(20) });
         ForgeRepository Repository(string name) => new(name, new CatalogRepository { Forge = name }, _forges[name].Project, _forges[name], _forges[name]);
         var first = new StubWatcher(new OpenIssues("team/app", [])) { Hangs = true };
-        var watchers = new Dictionary<string, IForgeWatcher> { ["app"] = first, ["shop"] = new StubWatcher(new OpenIssues("team/shop", [new SourceIssue(7, "Add a file", "", "https://forge/7", IssueAssignee.Nobody)])) };
+        var watchers = new Dictionary<string, IForgeWatcher> { ["app"] = first, ["shop"] = new StubWatcher(new OpenIssues("team/shop", [new SourceIssue(7, "Add a file", "", "https://forge/7", ["agent"])])) };
         var forges = new FakeForges([Repository("app")], watchers);
         var catalog = new FakeCatalog(options.Value);
         using var service = new ForgeSyncService(_db.Database, forges, catalog, _observer, _publisher, options, TimeProvider.System, NullLogger<ForgeSyncService>.Instance);
@@ -920,7 +954,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     {
         _forge.Issues.Add(new FakeIssue(7, "Add a file", "", ["model:haiku", "bug"]));
 
-        await _sync.ImportIssuesAsync(Ct);
+        await QueueIssuesAsync();
         await _scheduler.AssignQueuedAsync(Ct);
 
         Assert.Equal("haiku", Assert.Single(await _tasks.ListAsync(Ct)).Model);
@@ -930,15 +964,14 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     [Fact]
     public async Task Requirement_labels_follow_a_draft_and_stay_with_the_queued_task()
     {
-        _forge.Issues.Add(new FakeIssue(7, "Add a file", "", ["requires:gpu", "bug"], IssueAssignee.Nobody));
-        await _sync.ImportIssuesAsync(Ct);
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "", ["requires:gpu", "bug"]));
+        await _sync.FollowIssuesAsync(Ct);
         Assert.Equal(["gpu"], Assert.Single(await _tasks.ListAsync(Ct)).Requires);
 
         // A label no component can be called holds the task up rather than being passed over.
         _forge.Issues[0].Labels = ["requires:gpu", "requires:my tool"];
-        await _sync.ImportIssuesAsync(Ct);
-        _forge.Issues[0].Assignee = IssueAssignee.Master;
-        await _sync.ImportIssuesAsync(Ct);
+        await _sync.FollowIssuesAsync(Ct);
+        await QueueIssuesAsync();
 
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.Equal(SwarmTaskStatus.Queued, task.Status);
@@ -946,7 +979,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         Assert.Equal(0, await _scheduler.AssignQueuedAsync(Ct));
 
         _forge.Issues.Add(new FakeIssue(8, "Add another", "", ["requires:docker"]));
-        await _sync.ImportIssuesAsync(Ct);
+        await _sync.FollowIssuesAsync(Ct);
         Assert.Equal(["docker"], (await _tasks.ListAsync(Ct)).Single(t => t.Title == "Add another").Requires);
     }
 
@@ -1129,7 +1162,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     private async Task<TaskView> WorkspaceTaskInReviewAsync()
     {
         _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "", ["workspace:shop"]));
-        await _sync.ImportIssuesAsync(Ct);
+        await QueueIssuesAsync();
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         await ExecuteAsync("UPDATE task_repositories SET base_branch = 'release/2' WHERE task_id = @id AND repository = 'api'", new { id = task.Id });
         await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, [], [WorkerComponent.Agent("claude")], Workspaces: ["shop"]), Ct);
@@ -1143,10 +1176,20 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         return task;
     }
 
+    /// <summary>Takes the issues with the label and queues their drafts as they stand, as a person would.</summary>
+    private async Task QueueIssuesAsync()
+    {
+        await _sync.FollowIssuesAsync(Ct);
+        foreach (var draft in (await _tasks.ListAsync(Ct)).Where(t => t.Status == SwarmTaskStatus.Draft))
+        {
+            Assert.Equal(ControlOutcome.Done, (await _drafts.QueueAsync(draft.Id, null, Ct)).Outcome);
+        }
+    }
+
     private async Task<TaskView> AssignedFromIssueAsync()
     {
         _forge.Issues.Add(new FakeIssue(7, "Add a file", "", []));
-        await _sync.ImportIssuesAsync(Ct);
+        await QueueIssuesAsync();
         await _scheduler.AssignQueuedAsync(Ct);
         return Assert.Single(await _tasks.ListAsync(Ct));
     }
@@ -1189,7 +1232,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     /// <summary>What the service does with every forge, or the one named, a step at a time.</summary>
     private sealed class Rounds(TestDatabase db, FakeForges forges, ForgeObserver observer, ForgePublisher publisher)
     {
-        public async Task ImportIssuesAsync(CancellationToken cancellationToken, string? only = null)
+        public async Task FollowIssuesAsync(CancellationToken cancellationToken, string? only = null)
         {
             foreach (var forge in Of(only))
             {
@@ -1205,7 +1248,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         {
             foreach (var forge in Of(only))
             {
-                foreach (var (project, number) in await new ForgeWatchList(db.Database, forge).GetPullRequestsAsync(cancellationToken))
+                foreach (var (project, number) in await new ForgeWatchList(db.Database, forge, "agent").GetPullRequestsAsync(cancellationToken))
                 {
                     var status = await forge.Repositories.First(r => r.Project == project).Forge.GetPullRequestAsync(project, number, cancellationToken);
                     await observer.HandleAsync(forge, new ObservedPullRequest(project, number, status), cancellationToken);
@@ -1261,13 +1304,15 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         }
     }
 
-    private sealed class FakeIssue(long number, string title, string body, List<string> labels, IssueAssignee assignee = IssueAssignee.Master)
+    private sealed class FakeIssue(long number, string title, string body, List<string> labels, bool imported = true)
     {
         public long Number { get; } = number;
         public string Title { get; set; } = title;
         public string Body { get; } = body;
         public List<string> Labels { get; set; } = labels;
-        public IssueAssignee Assignee { get; set; } = assignee;
+
+        /// <summary>Whether it has the label that has it taken, besides the others.</summary>
+        public bool Imported { get; set; } = imported;
         public List<string> Comments { get; } = [];
         public bool Closed { get; set; }
 
@@ -1294,7 +1339,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         public string? MergedCommit { get; set; }
     }
 
-    /// <summary>One project of a forge in memory: issues with assignment, labels and comments, pull requests with states and reviews.</summary>
+    /// <summary>One project of a forge in memory: issues with labels and comments, pull requests with states and reviews.</summary>
     private sealed class InMemoryForge(string project) : IIssueTracker, IForge
     {
         public string Project { get; } = project;
@@ -1303,20 +1348,17 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         public Task<IReadOnlyList<SourceIssue>> FetchOpenAsync(string project, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<SourceIssue>>(Issues
                 .Where(i => !i.Closed && !ListsNothing)
-                .Select(i => new SourceIssue(i.Number, i.Title, i.Body, $"https://forge/{project}/issues/{i.Number}", i.Assignee, [.. i.Labels]))
+                .Select(Read)
                 .ToList());
 
         /// <summary>Set to make the list of open issues come back empty, as a forge might by mistake.</summary>
         public bool ListsNothing { get; set; }
 
-        public Task<IssueStatus?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken) =>
-            Task.FromResult(Issues.FirstOrDefault(i => i.Number == issue) is { } found ? new IssueStatus(!found.Closed, found.Assignee) : null);
+        public Task<SourceIssue?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken) =>
+            Unreachable ? throw new ForgeException("no connection") : Task.FromResult(Issues.FirstOrDefault(i => i.Number == issue) is { } found ? Read(found) : null);
 
-        public Task AssignAsync(string project, long issue, CancellationToken cancellationToken)
-        {
-            Issues.Single(i => i.Number == issue).Assignee = IssueAssignee.Master;
-            return Task.CompletedTask;
-        }
+        private SourceIssue Read(FakeIssue issue) =>
+            new(issue.Number, issue.Title, issue.Body, $"https://forge/{Project}/issues/{issue.Number}", issue.Imported ? [.. issue.Labels, "agent"] : [.. issue.Labels], !issue.Closed);
 
         public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken)
         {
@@ -1360,7 +1402,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
             return Task.FromResult(new PullRequestStatus(pull.State, [.. pull.ChangeRequests]));
         }
 
-        /// <summary>Set to make merges and asking for a pull request fail as an unreachable forge does.</summary>
+        /// <summary>Set to make merges and asking for an issue or a pull request fail as an unreachable forge does.</summary>
         public bool Unreachable { get; set; }
 
         public Task<string?> MergePullRequestAsync(string project, long number, string headCommit, CancellationToken cancellationToken)

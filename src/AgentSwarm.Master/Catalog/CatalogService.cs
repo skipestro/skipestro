@@ -172,7 +172,7 @@ public sealed class CatalogService(
                         return (null, CatalogChange.Blocked($"It cannot move to another project of a forge: {tasks}"));
                     }
 
-                    await DropIssueDraftsAsync(connection, transaction, name);
+                    await ForgetIssuesAsync(connection, transaction, name);
                 }
 
                 await WriteRepositoryAsync(connection, transaction, name, repository);
@@ -199,7 +199,7 @@ public sealed class CatalogService(
                     return (null, CatalogChange.Blocked(tasks));
                 }
 
-                await DropIssueDraftsAsync(connection, transaction, name);
+                await ForgetIssuesAsync(connection, transaction, name);
                 await connection.ExecuteAsync("DELETE FROM repositories WHERE name = @name", new { name }, transaction);
                 return (Current with { Repositories = Without(Current.Repositories, name) }, CatalogChange.Done);
             },
@@ -366,9 +366,13 @@ public sealed class CatalogService(
         return titles.Count == 0 ? null : $"Tasks that have not ended need it: {Listed(titles)}.";
     }
 
-    private static Task<int> DropIssueDraftsAsync(IDbConnection connection, IDbTransaction transaction, string repository) =>
+    /// <summary>Drops the drafts of the repository's issues, and which of those are not to be taken again.</summary>
+    private static Task<int> ForgetIssuesAsync(IDbConnection connection, IDbTransaction transaction, string repository) =>
         connection.ExecuteAsync(
-            "DELETE FROM tasks WHERE issue_repository = @repository AND issue_number IS NOT NULL AND status = @draft",
+            """
+            DELETE FROM tasks WHERE issue_repository = @repository AND issue_number IS NOT NULL AND status = @draft;
+            DELETE FROM dismissed_issues WHERE repository = @repository;
+            """,
             new { repository, draft = SwarmTaskStatus.Draft },
             transaction);
 

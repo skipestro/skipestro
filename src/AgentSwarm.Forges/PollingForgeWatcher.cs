@@ -29,7 +29,7 @@ public sealed class PollingForgeWatcher(
             if (now >= nextIssues)
             {
                 nextIssues = now + settings.IssuePollInterval;
-                foreach (var project in watched.Projects)
+                foreach (var project in await watched.GetIssueProjectsAsync(cancellationToken))
                 {
                     if (await ReadAsync(project, "the open issues", () => issues.FetchOpenAsync(project, cancellationToken), pause) is { } open)
                     {

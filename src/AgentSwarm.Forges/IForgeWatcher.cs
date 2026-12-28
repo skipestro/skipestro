@@ -19,7 +19,7 @@ public sealed record WatchedPullRequest(string Project, long Number);
 public interface IForgeWatchList
 {
     /// <summary>The projects whose open issues are wanted.</summary>
-    IReadOnlyList<string> Projects { get; }
+    Task<IReadOnlyList<string>> GetIssueProjectsAsync(CancellationToken cancellationToken);
 
     /// <summary>The pull requests of tasks that have not ended.</summary>
     Task<IReadOnlyList<WatchedPullRequest>> GetPullRequestsAsync(CancellationToken cancellationToken);

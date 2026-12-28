@@ -112,7 +112,7 @@ create one, give it write access to the repositories, create an API token for it
 write access: as the key of a machine user with write access, or as a deploy key per repository
 (GitHub takes a key for one repository only, so with several there it has to be the bot's own).
 
-The token needs, on Forgejo, the scopes `read:user` (the master learns from it whose issues to take), `write:issue` and `write:repository`; on
+The token needs, on Forgejo, the scopes `read:user` (for the list of repositories it can write to), `write:issue` and `write:repository`; on
 GitHub it is a classic personal access token with the scope `repo`. A fine-grained one does not do for a repository the bot is only a
 collaborator of. The bot has to accept GitHub's invitation to the repository first.
 
@@ -136,16 +136,16 @@ commits are by `agentswarm@localhost` until then; `agentswarm forge list` shows 
 The token is kept encrypted for the account the master runs as, and never shown again. A master on Linux cannot keep it: there the forge goes into the
 settings (`Master:Forges:forgejo:Url`, `:Token`, `:AuthorName` and `:AuthorEmail`), where the address and the token stay.
 
-An open issue nobody is assigned to is listed as a draft (see *Drafts* below) and left alone until it is ready for an
-agent. An open issue assigned to the bot becomes a task, once: the task's state lives in the master and is shown in the
-overview in Herdr, and the master tells the issue by comments when it takes it, when the pull request waits for review, when
+The master takes no issue by itself unless `Master:ImportLabel` names a label, `agent` for example. Each open issue with that label then becomes a
+draft (see *Drafts* below), once, and waits there until somebody queues it; whom it is assigned to does not matter. The task's state lives in the
+master and is shown in the overview in Herdr, and the master tells the issue by comments when the task is queued, when the pull request waits for review, when
 a review is worked in, and why the task failed or was cancelled. The pull request says `Closes #<issue>`, so
 merging it closes the issue and ends the task. A review that requests changes, by someone with write access, sends its comments to the same agent session, which pushes to the
 same pull request; closing the pull request without merging cancels the task. A failed or cancelled task is
 started again from the master, with the button in the overview or `curl -H "$AUTH" -X POST http://localhost:5080/tasks/<id>/retry`,
 as a new session that starts from what earlier attempts pushed; a note typed there (or
-`-H 'Content-Type: application/json' -d '{"message":"..."}'`) is added to that session's prompt. The issue stays
-assigned throughout. Issues are polled every minute and pull requests every two
+`-H 'Content-Type: application/json' -d '{"message":"..."}'`) is added to that session's prompt. Closing the issue
+cancels the task. Issues are polled every minute and pull requests every two
 minutes (`Master:IssuePollInterval`, `Master:PullRequestPollInterval`).
 
 The master sends the author of commits with each task and the worker writes it into the repository's cached clone, with its id added to the name, as in
@@ -156,8 +156,8 @@ branches go away once their pull requests are merged, turn on *Delete pull reque
 
 The task works on the issue's repository. A label puts it elsewhere: `repo:backend` on that repository
 (`Master:RepositoryLabelPrefix`), `workspace:shop` on a whole workspace with the issue's repository in it
-(`Master:WorkspaceLabelPrefix`, see *Workspaces* below). With a label that names nothing there is, or with several, the task stays a draft
-and a comment on the issue says why; it starts once the labels are right. Each changed repository gets its own
+(`Master:WorkspaceLabelPrefix`, see *Workspaces* below). With a label that names nothing there is, or with several, the draft
+says why and cannot be queued as it stands until the labels are right. Each changed repository gets its own
 pull request; every one links the issue and the task's other pull requests. The task is done once all of them are
 merged, and the master then closes the issue itself. Reviews on any of them go back to the same session, grouped by
 repository; one closed without merging cancels the task, and the issue's comment says which were merged already.
@@ -235,15 +235,15 @@ tokens, cost and the recorded events. `model` is optional, as for issues.
 ### Drafts
 
 A draft is a task not ready for an agent yet: no worker gets it. Add `"draft": true` when creating a task, which then
-needs no description, or leave an issue on the forge without an assignee. Work out its spec with "Write spec" in the overview, or queue it with
+needs no description, or have it made of an issue with the label `Master:ImportLabel` names. Work out its spec with "Write spec" in the overview, or queue it with
 
 ```shell
 curl -H "$AUTH" -X POST http://localhost:5080/tasks/<id>/queue -H "Content-Type: application/json" -d "{\"description\":\"The spec.\"}"
 ```
 
 whose body is optional and may also give `title`, `repository` or `workspace`, `baseBranches`, `branches` and `model`; what is left out
-stays as the draft has it. The issue of a draft is assigned to the bot by this. Assigning it to the bot on the forge
-queues the draft as it stands; assigning it to a person or closing it removes the draft.
+stays as the draft has it. The draft of an issue follows what is changed there and goes when the issue is closed. One that is deleted does not
+come back, though its issue still has the label.
 
 ### Reviewing a task
 
@@ -540,7 +540,7 @@ that is cut short goes on when it is run again. The databases it replaces are ke
 
 Everything since the restore point is lost: tasks, their logs and changes of the catalog. `rollback` lists the tasks before it asks. What does not go back:
 
-- The forge. Pull requests and comments stay, and an open issue that is assigned to the master's user is imported again if its task is lost, which costs tokens. Unassign it before.
+- The forge. Pull requests and comments stay, and an open issue whose task is lost becomes a draft again if it has the label of `Master:ImportLabel`.
 - Components and settings of workers, and components that were published.
 - Working copies of lost tasks, which may stay on the workers.
 - A worker added since is closed, and has to be added again.

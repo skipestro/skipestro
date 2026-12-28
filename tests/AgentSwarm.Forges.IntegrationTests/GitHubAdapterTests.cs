@@ -71,21 +71,20 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Issue_is_found_assigned_told_and_closed()
+    public async Task Issue_is_found_told_and_closed()
     {
         var number = (long)(await PostAsync("issues", new { title = "AgentSwarm test", body = "Closed by the test." }))["number"]!;
         _issues.Add(number);
 
         var found = await ListedAsync(number);
-        Assert.Equal(("AgentSwarm test", "Closed by the test.", IssueAssignee.Nobody), (found.Title, found.Body, found.Assignee));
+        Assert.Equal(("AgentSwarm test", "Closed by the test."), (found.Title, found.Body));
 
-        await Adapter.AssignAsync(Project, number, Ct);
         await Adapter.CommentAsync(Project, number, "Taken.", Ct);
-        Assert.Equal(new IssueStatus(true, IssueAssignee.Master), await Adapter.GetIssueAsync(Project, number, Ct));
+        Assert.True((await Adapter.GetIssueAsync(Project, number, Ct))!.Open);
 
         await Adapter.CloseIssueAsync(Project, number, Ct);
         await Adapter.CloseIssueAsync(Project, number, Ct);
-        Assert.Equal(new IssueStatus(false, IssueAssignee.Master), await Adapter.GetIssueAsync(Project, number, Ct));
+        Assert.False((await Adapter.GetIssueAsync(Project, number, Ct))!.Open);
         Assert.Null(await Adapter.GetIssueAsync(Project, 1_000_000_000, Ct));
     }
 
@@ -97,6 +96,7 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
         var pull = await OpenAsync(branch, target);
         Assert.Equal(pull, await Adapter.FindOrCreatePullRequestAsync(Project, branch, target, "Again", "", Ct));
         Assert.DoesNotContain(await Adapter.FetchOpenAsync(Project, Ct), i => i.Number == pull.Number);
+        Assert.Null(await Adapter.GetIssueAsync(Project, pull.Number, Ct));
 
         var status = await Adapter.GetPullRequestAsync(Project, pull.Number, Ct);
         Assert.Equal((PullRequestState.Open, 0), (status.State, status.ChangeRequests.Count));
