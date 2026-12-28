@@ -117,6 +117,11 @@ is installed follows the version of the command. So an upgrade that was cut shor
 - An older version is refused: `SchemaMigrator` would run it on a newer database without complaint. For the master `node_starts` tells it too, as a database may outlast its program.
 - The command lies where the person's other programs can change it, before it is run as an administrator. Accepted: whoever is that person can wait for their consent anyway.
 
+**What it prints** is the result in one short line, what the person has to do for it to work, an error with its remedy, and what a long wait
+is for. No hints at what could be run next, no explanations of how it works, nothing about what was already in place: that is for `--help` and the
+README. Warnings of lost data or of a security risk stay, however long. The install scripts keep to this too, as their output appears within the
+command's.
+
 ## Published components
 
 What workers can be equipped with is not part of Skipestro: whoever provides components puts them into the bucket

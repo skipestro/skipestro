@@ -56,7 +56,7 @@ public sealed class CatalogCommandsTests : IDisposable
 
         await _commands.EditForgeAsync("main", null, "wrong", null, null, null, Ct);
 
-        Assert.Equal("The master cannot use it yet: Forgejo answered 401", _terminal.Lines[^1]);
+        Assert.Equal("Saved the forge 'main', but the master cannot use it yet: Forgejo answered 401", _terminal.Lines[^1]);
     }
 
     [Fact]
@@ -253,16 +253,16 @@ public sealed class CatalogCommandsTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, null, "The master gets a token for the workers to clone and push it with.")]
+    [InlineData(true, null)]
     [InlineData(false, "The app is suspended.", "The master gets no token for the workers: The app is suspended.")]
-    public async Task Check_of_a_repository_by_HTTPS_tells_whether_the_forge_gives_the_master_a_token(bool given, string? error, string told)
+    public async Task Check_of_a_repository_by_HTTPS_tells_when_the_forge_gives_the_master_no_token(bool given, string? error, params string[] told)
     {
         _master.Repositories["app"] = new RepositoryInfo("https://forge.example/team/app.git", "main", Forge: "main", Project: "team/app");
         _master.Token = new GitTokenInfo(given, error);
 
         await _commands.CheckRepositoryAsync("app", Ct);
 
-        Assert.Equal([told, "Trying it from the workers' machines...", "  there are none yet"], _terminal.Lines);
+        Assert.Equal([.. told, "Checking access from the workers...", "  no workers yet"], _terminal.Lines);
     }
 
     [Fact]

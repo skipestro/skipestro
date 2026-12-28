@@ -232,7 +232,7 @@ as the key of the API. The server of `compose.yaml` asks for no keys.
 An installation whose NATS lets everybody in yet, or whose workers have no keys, is brought there in this order, so that no worker is locked out:
 
 1. Run `skipestro upgrade`, and wait until the workers are at its version, with which they make their keys.
-2. Run `skipestro worker add user@host` for every worker, which may go on running. It says that NATS lets the worker in with its own key.
+2. Run `skipestro worker add user@host` for every worker, which may go on running.
 3. Run `skipestro master install`. From then on NATS asks for keys.
 
 A worker that was off meanwhile comes too late to update itself: `skipestro worker stop <id>`, then `skipestro worker add user@host --autostart`, which installs the
@@ -578,6 +578,19 @@ The master node installs as two Windows services, NATS and the master, from a [s
 ```powershell
 skipestro master install   # fetches the release, installs the NATS server through winget, registers and starts both services
 ```
+
+After the first installation, in a new terminal and without administrator rights:
+
+```powershell
+skipestro dashboard install                 # the panel in Herdr, see Projects panel in Herdr
+skipestro forge add forgejo                 # where issues and pull requests are, if anywhere
+skipestro repository add                    # what there is to work on
+skipestro components publish <folder>       # the agents and tools for workers, see Components
+skipestro worker add user@host              # a worker, see Installing a worker on Windows
+skipestro worker start <id>                 # once its SSH key is on the forge
+```
+
+A repository or workspace added later is given to a worker with `skipestro worker edit <id>`.
 
 A build that is not signed is installed by the script behind it, `pwsh deploy/install-master.ps1`, as administrator after `deploy/publish.ps1`. It puts no last version back.
 

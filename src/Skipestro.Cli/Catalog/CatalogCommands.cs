@@ -158,16 +158,11 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
             }
 
             await master.SaveRepositoryAsync(free, repository, cancellationToken);
-            terminal.Write($"Added the repository '{free}', {repository.Url} from {repository.BaseBranch}.");
+            terminal.Write($"Added the repository '{free}'.");
             if (check)
             {
                 await CheckAsync(free, repository, cancellationToken);
             }
-        }
-
-        if (added.Count > 0)
-        {
-            terminal.Write("A worker takes tasks on it once it is among the worker's: skipestro worker edit <id>.");
         }
     }
 
@@ -232,7 +227,7 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
             ? ChooseWorkspace(catalog, null, options, "Name the root repository with --root.")
             : new WorkspaceInfo(options.Root, Members(options.Members), Required(options.Requires, null));
         await master.SaveWorkspaceAsync(name, workspace, cancellationToken);
-        terminal.Write($"Added the workspace '{name}'. A worker takes tasks on it once it is among the worker's: skipestro worker edit <id>.");
+        terminal.Write($"Added the workspace '{name}'.");
     }
 
     public async Task EditWorkspaceAsync(string name, WorkspaceOptions options, CancellationToken cancellationToken)
@@ -243,7 +238,7 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
             ? new WorkspaceInfo(options.Root ?? before.Root, options.Members is { Count: > 0 } ? Members(options.Members) : before.Members, Required(options.Requires, before.Requires))
             : ChooseWorkspace(catalog, before, options, "Give what to change with --root, --member or --require.");
         await master.SaveWorkspaceAsync(name, after, cancellationToken);
-        terminal.Write($"Changed the workspace '{name}'. Tasks that are there keep the repositories they were made with.");
+        terminal.Write($"Changed the workspace '{name}'.");
     }
 
     public Task RemoveWorkspaceAsync(string name, bool yes, CancellationToken cancellationToken) =>
@@ -299,15 +294,14 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
 
     private async Task TellForgeAsync(string name, CancellationToken cancellationToken)
     {
-        terminal.Write($"The forge '{name}' is saved.");
         try
         {
             var projects = await master.GetProjectsAsync(name, cancellationToken);
-            terminal.Write($"The master can write to {projects.Count} repositories there; 'skipestro repository add' puts them into the catalog.");
+            terminal.Write($"Saved the forge '{name}'; the master can write to {projects.Count} repositories there.");
         }
         catch (CliException ex)
         {
-            terminal.Write($"The master cannot use it yet: {ex.Message}");
+            terminal.Write($"Saved the forge '{name}', but the master cannot use it yet: {ex.Message}");
         }
     }
 
@@ -317,18 +311,14 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
         var token = repository.Forge is not null && repository.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
             ? await master.TryGitTokenAsync(name, cancellationToken)
             : new GitTokenInfo(false);
-        if (token.Given)
-        {
-            terminal.Write("The master gets a token for the workers to clone and push it with.");
-        }
-        else if (token.Error is { } error)
+        if (token.Error is { } error)
         {
             terminal.Write($"The master gets no token for the workers: {error}");
         }
 
-        terminal.Write("Trying it from the workers' machines...");
+        terminal.Write("Checking access from the workers...");
         var lines = await reach.CheckAsync(name, repository, token.Given || token.Error is not null, cancellationToken);
-        foreach (var line in lines.DefaultIfEmpty("there are none yet"))
+        foreach (var line in lines.DefaultIfEmpty("no workers yet"))
         {
             terminal.Write($"  {line}");
         }
@@ -342,7 +332,7 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
         }
 
         await remove();
-        terminal.Write($"Removed {what}.");
+        terminal.Write("Removed.");
     }
 
     private static RepositoryInfo Made(RepositoryOptions options, string url, string branch, string? forge, string? project) => new(

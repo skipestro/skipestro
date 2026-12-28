@@ -44,7 +44,7 @@ public sealed class WorkerCommandsTests : IDisposable
                 "start laptop-7",
             ],
             _machine.Steps);
-        Assert.Equal("The worker 'laptop-7' is online.", _terminal.Lines[^1]);
+        Assert.Equal("laptop-7 is online.", _terminal.Lines[^1]);
         var description = _descriptions.Read("laptop-7");
         Assert.Equal(("agent@laptop", "app"), (description.Target, Assert.Single(description.Repositories)));
     }
@@ -188,7 +188,7 @@ public sealed class WorkerCommandsTests : IDisposable
 
         await _commands.StartAsync("laptop-7", Ct);
         Assert.Equal(["stop laptop-7", "start laptop-7"], _machine.Steps);
-        Assert.Equal("The worker 'laptop-7' is online.", _terminal.Lines[^1]);
+        Assert.Equal("laptop-7 is online.", _terminal.Lines[^1]);
     }
 
     [Fact]
@@ -198,7 +198,9 @@ public sealed class WorkerCommandsTests : IDisposable
 
         await _commands.AddAsync(new AddWorker("agent@laptop", Yes: true), Ct);
         Assert.DoesNotContain("start laptop-7", _machine.Steps);
-        Assert.Equal("Added laptop-7, not started.", _terminal.Lines[^1]);
+        Assert.Equal(
+            ["SSH key for the forge account it pushes as:", "  ssh-ed25519 AAAAworker", "laptop-7 has no components, so no agent to do tasks with.", "Added laptop-7, not started."],
+            _terminal.Lines.Where(l => !l.StartsWith("No components", StringComparison.Ordinal)));
 
         await _commands.AddAsync(new AddWorker("agent@laptop", Autostart: true), Ct);
         Assert.Contains("start laptop-7", _machine.Steps);

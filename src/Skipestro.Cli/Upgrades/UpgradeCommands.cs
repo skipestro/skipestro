@@ -104,7 +104,6 @@ internal sealed class UpgradeCommands(
             try
             {
                 await ReplaceAsync(feed, manifest, cancellationToken);
-                terminal.Write($"The command is at version {next}.");
                 return await programs.RunHereAsync(command.Program, ["upgrade", next, "--source", from.Location, .. further], cancellationToken);
             }
             finally
@@ -119,7 +118,7 @@ internal sealed class UpgradeCommands(
             throw new CliException($"This command is at version {next} already, so there is nothing to make a restore point for.");
         }
 
-        terminal.Write($"The command is at version {next} already.");
+        terminal.Write($"The command is at version {next}.");
         await master.UpgradeAsync(from, trust, cancellationToken);
 
         // Last, as it shows what the master answers.
@@ -139,7 +138,7 @@ internal sealed class UpgradeCommands(
             var download = Directory.CreateTempSubdirectory("skipestro-").FullName;
             try
             {
-                terminal.Write($"Fetching version {manifest.Version.Split('+')[0]} of the command.");
+                terminal.Write($"Fetching version {manifest.Version.Split('+')[0]}...");
                 var archive = await GuardAsync(() => feed.DownloadAsync(manifest, ReleaseManifest.Cli, download, cancellationToken));
                 Clear(folder.Next);
                 await ZipFile.ExtractToDirectoryAsync(archive, folder.Next, cancellationToken);

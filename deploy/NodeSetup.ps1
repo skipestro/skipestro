@@ -12,7 +12,6 @@ function Remove-NodeService([string]$Name) {
     }
 
     sc.exe delete $Name | Out-Null
-    Write-Host "Removed the service $Name."
 }
 
 function Stop-NodeService([string]$Name) {
@@ -27,7 +26,6 @@ function Stop-NodeService([string]$Name) {
 function Set-NodeService([string]$Name, [string]$DisplayName, [string]$Command, [string]$Description, [string[]]$DependsOn = @()) {
     if ($null -eq (Get-Service -Name $Name -ErrorAction SilentlyContinue)) {
         New-Service -Name $Name -DisplayName $DisplayName -BinaryPathName $Command -StartupType Automatic -DependsOn $DependsOn | Out-Null
-        Write-Host "Registered the service $Name."
     }
     else {
         $depend = if ($DependsOn.Count -gt 0) { $DependsOn -join '/' } else { '/' }

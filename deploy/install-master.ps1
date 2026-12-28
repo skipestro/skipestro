@@ -155,7 +155,6 @@ if (-not (Test-Path $settings)) {
             Releases = @{ Source = $Releases }
         }
     } | ConvertTo-Json -Depth 5 | Set-Content -Path $settings -Encoding utf8NoBOM
-    Write-Host "Wrote the settings: $settings"
 }
 
 Set-NodeService $masterService 'Skipestro Master' "`"$(Join-Path $masterProgram 'Skipestro.Master.exe')`"" 'Schedules Skipestro tasks onto workers and serves the API.' @($natsService)
@@ -197,12 +196,6 @@ Wait-Until { (Invoke-WebRequest -Uri "$Url/health" -UseBasicParsing -TimeoutSec 
 
 foreach ($dependent in $dependents) {
     Start-Service $dependent
-    Write-Host "Started $dependent again, which stopping NATS had stopped."
 }
 
-Write-Host "The master $(Get-ProgramVersion (Join-Path $masterProgram 'Skipestro.Master.exe')) is running: $Url/ (settings: $settings)."
-Write-Host "$User may use it, with the key in $access."
-Write-Host 'NATS lets in only workers whose key the master has; for one that does not come online: skipestro worker add user@host.'
-Write-Host 'The panel in Herdr has to know the key too: skipestro dashboard install, in a new terminal, without administrator rights.'
-Write-Host 'What it works on, in a new terminal: skipestro forge add <name>, then skipestro repository add.'
-Write-Host 'Workers on other machines: skipestro worker add user@host, in a new terminal, without administrator rights.'
+Write-Host "The master $(Get-ProgramVersion (Join-Path $masterProgram 'Skipestro.Master.exe')) is running: $Url/"

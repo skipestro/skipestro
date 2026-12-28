@@ -21,7 +21,7 @@ internal sealed class RepositoryReach(IPrograms programs, IMaster master)
         var result = await new Ssh(programs).TryRunAsync(target, byToken ? TokenScript(repository) : Script(name, repository), cancellationToken);
         if (result.ExitCode != 0)
         {
-            return $"not asked, as its machine did not answer: {Ssh.Told(result)}";
+            return $"its machine does not answer: {Ssh.Told(result)}";
         }
 
         Answer answer;
@@ -37,10 +37,10 @@ internal sealed class RepositoryReach(IPrograms programs, IMaster master)
         return answer switch
         {
             { ExitCode: 0 or 2, Refusal: { } refusal } =>
-                $"reads it, but may not push to it: {refusal}{(answer.Key is { Length: > 0 } reader ? $"\n    Its key, which the forge has to let write there: {reader}" : "")}",
+                $"reads it, but may not push to it: {refusal}{(answer.Key is { Length: > 0 } reader ? $"\n    Give this key write access on the forge: {reader}" : "")}",
             { ExitCode: 0 } => "reaches it",
             { ExitCode: 2 } => $"reaches it, but there is no branch '{repository.BaseBranch}'",
-            { Key: { Length: > 0 } key } => $"does not reach it: {answer.Error}\n    Its key, which the forge has to let write there: {key}",
+            { Key: { Length: > 0 } key } => $"does not reach it: {answer.Error}\n    Give this key write access on the forge: {key}",
             _ => $"does not reach it: {answer.Error}",
         };
     }

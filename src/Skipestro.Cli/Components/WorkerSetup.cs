@@ -19,7 +19,7 @@ internal sealed class WorkerSetup(
         var description = descriptions.Read(id);
         var index = await IndexAsync(cancellationToken);
         var missing = WorkerPlan.Missing(description, index);
-        Show(id, WorkerPlan.Make(description, index, await InspectAsync(id, description, index, cancellationToken), []), index);
+        Show(id, WorkerPlan.Make(description, index, await InspectAsync(id, description, index, cancellationToken), []));
         foreach (var (component, name, parameter) in missing)
         {
             terminal.Write($"  ? {component} needs {name}: {parameter.Description}");
@@ -33,14 +33,14 @@ internal sealed class WorkerSetup(
         var description = AskMissing(id, descriptions.Read(id), index);
         var worker = await InspectAsync(id, description, index, cancellationToken);
         var plan = WorkerPlan.Make(description, index, worker, options.Renew ?? []);
-        if (!Show(id, plan, index))
+        if (!Show(id, plan))
         {
             return;
         }
 
         if (!options.Yes && !terminal.Confirm(worker.Running ? "Do this, closing the worker meanwhile?" : "Do this?"))
         {
-            throw new CliException("Nothing was changed; --yes answers for you.");
+            throw new CliException("The worker was not changed; --yes answers for you.");
         }
 
         var install = new List<ComponentToInstall>();
@@ -59,7 +59,7 @@ internal sealed class WorkerSetup(
         if (!worker.Running)
         {
             await ChangeAsync(id, description, plan, install, options, cancellationToken);
-            terminal.Write($"The worker '{id}' is as described.");
+            terminal.Write($"{id} is as described.");
             return;
         }
 
@@ -77,7 +77,7 @@ internal sealed class WorkerSetup(
         finally
         {
             // Also after a failure or Ctrl+C: it ran before.
-            terminal.Write("Starting the worker...");
+            terminal.Write($"Starting {id}...");
             await master.ControlWorkerAsync(id, run: true, CancellationToken.None);
         }
 
@@ -105,7 +105,6 @@ internal sealed class WorkerSetup(
             Workspaces = workspaces,
             Components = components.ToDictionary(c => c, c => description.Components.GetValueOrDefault(c) ?? new Dictionary<string, string>()),
         });
-        terminal.Write($"Saved in {descriptions.PathOf(id)}; 'skipestro worker apply {id}' brings the worker to it later if you do not go on now.");
         await ApplyAsync(id, options, cancellationToken);
     }
 
@@ -133,7 +132,7 @@ internal sealed class WorkerSetup(
             return ChooseComponents(index, []);
         }
 
-        terminal.Write("No components are published, so the worker gets none and no agent among them: see 'skipestro components publish'.");
+        terminal.Write("No components are published.");
         return [];
     }
 
@@ -159,6 +158,7 @@ internal sealed class WorkerSetup(
         var tunnel = (await master.GetTunnelsAsync(cancellationToken)).FirstOrDefault(t => t.Name == id)
             ?? throw new CliException($"The master does not know the machine of '{id}': add it with 'skipestro worker add <user@host>'.");
         await DescribeAsync(id, tunnel.Target, await library.ReadAsync(cancellationToken) ?? Nothing, cancellationToken);
+        terminal.Write($"Wrote {descriptions.PathOf(id)}.");
     }
 
     /// <summary>Sees to it that a worker that was just added has a description, with the address it was added by and these components in it.</summary>
@@ -182,7 +182,7 @@ internal sealed class WorkerSetup(
         var description = descriptions.Read(id);
         if (description.Target != target)
         {
-            terminal.Write($"Its description now has the address {target} in place of {description.Target}.");
+            terminal.Write($"The address of {id} is now {target}, not {description.Target}.");
             description = description with { Target = target };
             descriptions.Save(id, description);
         }
@@ -191,6 +191,11 @@ internal sealed class WorkerSetup(
         {
             description = description.With(component, new Dictionary<string, string>());
             descriptions.Save(id, description);
+        }
+
+        if (description.Components.Count == 0)
+        {
+            terminal.Write($"{id} has no components, so no agent to do tasks with.");
         }
     }
 
@@ -214,7 +219,6 @@ internal sealed class WorkerSetup(
         }
 
         descriptions.Save(id, description);
-        terminal.Write($"Described the worker in {descriptions.PathOf(id)}; 'skipestro worker apply {id}' brings it to what stands there.");
     }
 
     /// <summary>The parameters of a component that differ from its defaults.</summary>
@@ -301,7 +305,6 @@ internal sealed class WorkerSetup(
     /// <param name="seen">When the worker was last seen before it was closed; it shows online for a while after that.</param>
     private async Task ReportAsync(string id, WorkerDescription description, DateTimeOffset? seen, CancellationToken cancellationToken)
     {
-        terminal.Write("Waiting for the worker to register...");
         var deadline = DateTime.UtcNow + _patience;
         WorkerInfo? worker;
         while ((worker = await FindAsync(id, cancellationToken)) is not { Online: true } || worker.LastSeenAt == seen)
@@ -314,26 +317,26 @@ internal sealed class WorkerSetup(
             await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
         }
 
+        terminal.Write($"{id} is online.");
         foreach (var name in description.Components.Keys)
         {
-            terminal.Write(worker.Components?.FirstOrDefault(c => c.Name == name) switch
+            var component = worker.Components?.FirstOrDefault(c => c.Name == name);
+            if (component is null || component.Problem is not null)
             {
-                null => $"  {name}: the worker does not tell of it",
-                { Problem: { } problem } => $"  {name}: not ready, {problem}",
-                var ready => $"  {name}: ready {ready.Version}".TrimEnd(),
-            });
+                terminal.Write($"  {name} is not ready: {component?.Problem ?? "the worker does not tell of it"}");
+            }
         }
     }
 
-    private bool Show(string id, WorkerPlan plan, ComponentIndex index)
+    private bool Show(string id, WorkerPlan plan)
     {
         if (plan.IsEmpty)
         {
-            terminal.Write($"The worker '{id}' is as described.");
+            terminal.Write($"{id} is as described.");
             return false;
         }
 
-        terminal.Write($"To do on '{id}', with the components published {index.PublishedAt.ToLocalTime():yyyy-MM-dd HH:mm}:");
+        terminal.Write($"To do on {id}:");
         foreach (var line in plan.Lines())
         {
             terminal.Write(line);

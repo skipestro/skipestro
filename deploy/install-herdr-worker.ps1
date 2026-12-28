@@ -100,7 +100,7 @@ if ($Target) {
             if ($Workspaces) { $arguments += " -Workspaces $(($Workspaces | ForEach-Object { & $quote $_ }) -join ',')" }
         }
 
-        Write-Host "Copying to $Target..."
+        Write-Host "Installing the worker on $Target..."
         # By its bare name: the scp of Git for Windows takes no Windows path.
         Push-Location (Split-Path $package)
         try { scp -q -r -o BatchMode=yes $staging "${Target}:$staging" }
@@ -253,15 +253,9 @@ $env:SKIPESTRO_CONFIG = $settings
 & (Join-Path $folder $program) nats-key
 if ($LASTEXITCODE -ne 0) { throw "The worker could not make its key for NATS (exit code $LASTEXITCODE)." }
 
-Write-Host "Installed the worker '$($values.Worker.Id)' $version; start it with: pwsh -NoProfile -File `"$start`""
-Write-Host "Its settings: $settings"
 if ($values.Worker.Repositories.Count + $values.Worker.Workspaces.Count -eq 0) {
-    Write-Host 'It may work on nothing yet, so it gets no tasks: run again with -Repositories or -Workspaces.'
+    Write-Host 'It has no repositories or workspaces, so it gets no tasks.'
 }
 
-if ($values.Agents.Count -eq 0) {
-    Write-Host "It has no agents, so it gets no tasks: 'skipestro worker apply' brings them, as components."
-}
-
-Write-Host 'Its public SSH key, for the forge account it pushes as:'
-Get-Content "$sshKey.pub" | Write-Host
+Write-Host "Installed $($values.Worker.Id) $version. SSH key for the forge account it pushes as:"
+Write-Host "  $((Get-Content "$sshKey.pub" -Raw).Trim())"

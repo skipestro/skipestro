@@ -80,13 +80,13 @@ internal sealed class RestorePointCommands(
         {
             foreach (var name in ran)
             {
-                terminal.Write($"Closing the worker '{name}'.");
+                terminal.Write($"Closing {name}...");
                 await master.ControlWorkerAsync(name, run: false, cancellationToken);
             }
 
             foreach (var worker in workers)
             {
-                terminal.Write($"Keeping the program and database of '{worker.Name}'.");
+                terminal.Write($"Saving {worker.Name}...");
                 await machines.SaveAsync(worker.Target, id, worker.Version, cancellationToken);
             }
 
@@ -115,7 +115,7 @@ internal sealed class RestorePointCommands(
             await TryAsync(() => machines.PruneAsync(worker.Target, id, CancellationToken.None), "An earlier restore point is still there");
         }
 
-        terminal.Write($"Made a restore point of version {version}; skipestro rollback goes back to it.");
+        terminal.Write($"Made a restore point of version {version}.");
         return ran;
     }
 
@@ -135,7 +135,7 @@ internal sealed class RestorePointCommands(
 
         foreach (var name in workers)
         {
-            terminal.Write($"Starting the worker '{name}'.");
+            terminal.Write($"Starting {name}...");
             await TryAsync(() => master.ControlWorkerAsync(name, run: true, CancellationToken.None), $"Start it later with skipestro worker start {name}");
         }
     }
@@ -159,13 +159,13 @@ internal sealed class RestorePointCommands(
         }
         else
         {
-            terminal.Write($"Going on with the rollback to version {point.Version}.");
+            terminal.Write($"Going on with the rollback to version {point.Version}...");
         }
 
         if (point.Rollback!.Step == RollbackStep.Begun)
         {
             var closed = await CloseAsync(point, cancellationToken);
-            terminal.Write("Putting the master back, as an administrator.");
+            terminal.Write("Putting the master back...");
             try
             {
                 await masterCommands.RestorePointAsync(point.Id, point.Rollback.Id, cancellationToken);
@@ -185,7 +185,7 @@ internal sealed class RestorePointCommands(
         {
             foreach (var worker in point.Workers)
             {
-                terminal.Write($"Putting the worker '{worker.Name}' back.");
+                terminal.Write($"Putting {worker.Name} back...");
                 await machines.RestoreAsync(worker.Target, point.Id, point.Rollback.Id, cancellationToken);
             }
 
@@ -212,7 +212,7 @@ internal sealed class RestorePointCommands(
         }
 
         store.Write(point with { Rollback = null });
-        terminal.Write($"All is back at version {point.Version}. The restore point stays until skipestro restore-point remove, or until another is made.");
+        terminal.Write($"All is back at version {point.Version}.");
         return 0;
     }
 
@@ -386,7 +386,7 @@ internal sealed class RestorePointCommands(
         {
             foreach (var tunnel in (await master.GetTunnelsAsync(cancellationToken)).Where(t => t.Runs))
             {
-                terminal.Write($"Closing the worker '{tunnel.Name}'.");
+                terminal.Write($"Closing {tunnel.Name}...");
                 closed.Add(tunnel.Name);
                 await master.ControlWorkerAsync(tunnel.Name, run: false, cancellationToken);
             }

@@ -43,7 +43,7 @@ try {
         $key.SetValue('Path', (@($entries) + $InstallRoot) -join ';', 'ExpandString')
         # Setting any variable tells running programs, such as the desktop, to read them again.
         [Environment]::SetEnvironmentVariable('SKIPESTRO_PATH_CHANGED', $null, 'User')
-        Write-Host "Put $InstallRoot on your PATH; new terminals find the command."
+        Write-Host 'Open a new terminal to use the command.'
     }
 }
 finally { $key.Dispose() }

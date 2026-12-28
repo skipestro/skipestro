@@ -66,7 +66,6 @@ internal sealed partial class WorkerCommands(
         var id = machine.WorkerId ?? request.Id ?? NotInId().Replace(machine.ComputerName.ToLowerInvariant(), "-");
         var destination = await _ssh.ResolveAsync(target, cancellationToken);
         var hostKeys = await _ssh.KnownHostKeysAsync(destination, cancellationToken);
-        terminal.Write($"Connected to {target}; the worker is '{id}'.");
 
         if (machine.WorkerId is null && terminal.Interactive)
         {
@@ -86,11 +85,10 @@ internal sealed partial class WorkerCommands(
         if (machine.NatsKey is { } natsKey)
         {
             await master.SetNatsKeyAsync(id, natsKey, cancellationToken);
-            terminal.Write("NATS lets the worker in with its own key.");
         }
         else
         {
-            terminal.Write($"The worker, {Brief(machine.WorkerVersion)}, has no key for NATS yet. Run this again once it is up to date: without one it is not let in where NATS asks for keys.");
+            terminal.Write($"{id}, {Brief(machine.WorkerVersion)}, has no key for NATS yet. Run this again once it is updated.");
         }
 
         var components = request.Components ?? [];
@@ -98,7 +96,7 @@ internal sealed partial class WorkerCommands(
         // The installer has just shown it.
         if (machine == found && machine.WorkerKey is { } workerKey)
         {
-            terminal.Write("The worker pushes with this key; the forge account it pushes as has to have it:");
+            terminal.Write("SSH key for the forge account it pushes as:");
             terminal.Write($"  {workerKey}");
         }
 
@@ -120,7 +118,7 @@ internal sealed partial class WorkerCommands(
     public async Task StopAsync(string name, CancellationToken cancellationToken)
     {
         await master.ControlWorkerAsync(name, run: false, cancellationToken);
-        terminal.Write($"The worker '{name}' is closed and stays so until it is started again.");
+        terminal.Write($"{name} is stopped.");
     }
 
     public async Task ListAsync(CancellationToken cancellationToken)
@@ -176,9 +174,8 @@ internal sealed partial class WorkerCommands(
 
         await master.RemoveTunnelAsync(name, cancellationToken);
         terminal.Write(removed.ExitCode == 0
-            ? $"The tunnel to {name} is closed and the master's key is off {tunnel.Target}."
-            : $"The tunnel to {name} is closed; the master's key is still in ~/.ssh/authorized_keys on {tunnel.Target}.");
-        terminal.Write("The worker, its data and the machine in Herdr are left as they are.");
+            ? $"Removed {name}."
+            : $"Removed {name}; the master's key is still in ~/.ssh/authorized_keys on {tunnel.Target}.");
     }
 
     /// <summary>Reaches the machine, with the person's help where ssh needs it, and looks at it.</summary>
@@ -242,11 +239,9 @@ internal sealed partial class WorkerCommands(
     {
         if (await herdr.FindAsync(target, cancellationToken) is { } known)
         {
-            terminal.Write($"Herdr has the machine already, as {known.Name}.");
             return known;
         }
 
-        terminal.Write("Adding the machine to Herdr...");
         await herdr.AddAsync(target, cancellationToken);
         return await herdr.FindAsync(target, cancellationToken) ?? throw new CliException($"Herdr added {target} but does not list it.");
     }
@@ -267,7 +262,6 @@ internal sealed partial class WorkerCommands(
         await master.SaveTunnelAsync(
             id, destination.ToString(), hostKeys, ports is { Count: > 0 } ? ports : existing?.FurtherPorts ?? [], cancellationToken);
 
-        terminal.Write("Waiting for the master's tunnel...");
         TunnelInfo? tunnel = null;
         if (!await WaitAsync(
             async () => (tunnel = (await master.GetTunnelsAsync(cancellationToken)).FirstOrDefault(t => t.Name == id))?.State == "Connected",
@@ -279,8 +273,6 @@ internal sealed partial class WorkerCommands(
             throw new CliException(
                 $"The tunnel did not come up: {tunnel?.Error ?? "no word from ssh"}.{hint} The master keeps trying; run this again to go on.");
         }
-
-        terminal.Write(tunnel!.Ports.Count > 0 ? $"The tunnel is up, for ports {string.Join(", ", tunnel.Ports)}." : "It is the master's own machine and needs no tunnel.");
     }
 
     private async Task<RemoteMachine> InstallAsync(AddWorker request, string id, RemoteMachine machine, CancellationToken cancellationToken)
@@ -291,20 +283,23 @@ internal sealed partial class WorkerCommands(
         var current = machine.WorkerVersion is not null && machine.WorkerVersion == package.Version;
         if (current && !further)
         {
-            terminal.Write($"The worker is installed already, {Brief(machine.WorkerVersion)}.");
             return machine;
         }
 
         if (machine.WorkerRunning)
         {
             // Never closed from here: it may be in the middle of a task.
-            var running = $"The worker is running, {Brief(machine.WorkerVersion)}, so it was not changed";
             var close = machine.Controlled ? $"Close it with 'skipestro worker stop {id}'" : "Close it with Ctrl+C in its terminal";
-            terminal.Write(current || (machine.Controlled && further)
-                ? $"{running}. {close} and run this again to change its settings."
-                : machine.Controlled
-                ? $"The worker is running, {Brief(machine.WorkerVersion)}; the master brings it to its own version."
-                : $"{running}. {close} and run this again to upgrade it to {Brief(package.Version)}.");
+            if (current || (machine.Controlled && further))
+            {
+                terminal.Write($"{id} is running, so its settings were not changed. {close} and run this again.");
+            }
+            else if (!machine.Controlled)
+            {
+                terminal.Write($"{id} is running, so it was not changed. {close} and run this again to upgrade it to {Brief(package.Version)}.");
+            }
+
+            // Otherwise the master brings it to its own version.
             return machine;
         }
 
@@ -357,14 +352,14 @@ internal sealed partial class WorkerCommands(
 
     private async Task WaitForWorkerAsync(string id, string machine, CancellationToken cancellationToken)
     {
-        terminal.Write("Waiting for the worker to register...");
+        terminal.Write($"Waiting for {id}...");
         if (!await WaitAsync(
             async () => (await master.GetWorkersAsync(cancellationToken)).Any(w => w.Id == id && w.Online), cancellationToken))
         {
             throw new CliException($"The worker '{id}' has not registered with the master; its terminal on {machine} in Herdr says why.");
         }
 
-        terminal.Write($"The worker '{id}' is online.");
+        terminal.Write($"{id} is online.");
     }
 
     private async Task<bool> WaitAsync(Func<Task<bool>> condition, CancellationToken cancellationToken)

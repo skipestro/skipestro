@@ -54,7 +54,7 @@ internal sealed class MasterCommands(ITerminal terminal, IElevation elevation, M
             throw new CliException($"{source.Location} has version {manifest.Version}, and this command is {_version}: run skipestro upgrade first.");
         }
 
-        terminal.Write($"Installing the master {_version} as an administrator.");
+        terminal.Write($"Installing the master {_version}...");
         await elevation.RunAsync(
             ["master", InstallCommand, "--version-to-install", _version, "--source", source.Location, "--user", other ?? user], terminal.Write, cancellationToken);
     }
@@ -69,7 +69,7 @@ internal sealed class MasterCommands(ITerminal terminal, IElevation elevation, M
 
         if (SemVersion.AreSame(installed, _version))
         {
-            terminal.Write($"The master is at version {_version} already.");
+            terminal.Write($"The master is at version {_version}.");
             return;
         }
 

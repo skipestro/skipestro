@@ -58,7 +58,7 @@ internal sealed class DashboardInstaller(ITerminal terminal, IPrograms programs,
             var projects = Path.Combine(home, "projects.json");
             if (!File.Exists(projects))
             {
-                terminal.Write($"List your projects in {projects}; Skipestro's README shows its form.");
+                terminal.Write($"List your projects in {projects}, see the README.");
             }
 
             await ArrangeAsync(cancellationToken);
@@ -87,7 +87,7 @@ internal sealed class DashboardInstaller(ITerminal terminal, IPrograms programs,
             }
         }
 
-        terminal.Write(changed ? $"Installed the dashboard into {target}." : $"The dashboard in {target} is up to date.");
+        terminal.Write(changed ? "Installed the dashboard." : "The dashboard is up to date.");
     }
 
     // The app's own layouts are read-only, so the panel goes into a copy of its default one.
@@ -114,7 +114,6 @@ internal sealed class DashboardInstaller(ITerminal terminal, IPrograms programs,
                 ["content"] = new JsonObject { ["mod"] = "projects" },
             });
             Write(path, fresh);
-            terminal.Write("Made the layout \"projects\"; ctrl-shift-l switches between layouts.");
         }
 
         var layout = Read(path);
@@ -138,7 +137,6 @@ internal sealed class DashboardInstaller(ITerminal terminal, IPrograms programs,
             ["content"] = new JsonObject { ["mod"] = "projects", ["props"] = new JsonObject { ["view"] = "workers" } },
         });
         Write(path, layout);
-        terminal.Write("Put the list of workers into the layout \"projects\".");
     }
 
     private static JsonObject Read(string path)
