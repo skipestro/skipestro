@@ -83,7 +83,7 @@ internal static class CatalogCommandLine
         list.SetAction((parsed, ct) => run(parsed, c => c.ListRepositoriesAsync(ct)));
         var edit = new Command("edit", "Change a repository; without options its fields are asked for.") { name, forge, project, url, branch, template, requires, unchecked_ };
         edit.SetAction((parsed, ct) => run(parsed, c => c.EditRepositoryAsync(parsed.GetValue(name)!, Options(parsed), !parsed.GetValue(unchecked_), ct)));
-        var check = new Command("check", "Try from every worker's machine whether its worker gets at the repository.") { name };
+        var check = new Command("check", "Try from every worker's machine whether its worker gets at the repository and may push to it.") { name };
         check.SetAction((parsed, ct) => run(parsed, c => c.CheckRepositoryAsync(parsed.GetValue(name)!, ct)));
         var remove = new Command("remove", "Take a repository out of the catalog that no workspace and no unfinished task needs.") { name, yes };
         remove.SetAction((parsed, ct) => run(parsed, c => c.RemoveRepositoryAsync(parsed.GetValue(name)!, parsed.GetValue(yes), ct)));

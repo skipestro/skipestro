@@ -180,16 +180,7 @@ public sealed class CatalogCommandsTests : IDisposable
     [Fact]
     public async Task Worker_s_machine_tells_whether_it_gets_at_a_repository_and_its_branch()
     {
-        var remote = Path.Combine(_folder, "remote");
-        await GitAsync("init", "--quiet", remote);
-        await GitAsync("-C", remote, "symbolic-ref", "HEAD", "refs/heads/main");
-        await GitAsync("-C", remote, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "--quiet", "--allow-empty", "-m", "x");
-        var worker = Directory.CreateDirectory(Path.Combine(_folder, "AgentSwarm", "Worker")).FullName;
-        var key = Path.Combine(_folder, "key");
-        await File.WriteAllTextAsync(key + ".pub", "ssh-ed25519 AAAAworker\n", Ct);
-        await File.WriteAllTextAsync(
-            Path.Combine(worker, "appsettings.json"), System.Text.Json.JsonSerializer.Serialize(new { Worker = new { SshKeyPath = key } }), Ct);
-        await _workers.SaveTunnelAsync("w1", "agent@laptop", [], [], Ct);
+        var remote = await RemoteAndWorkerAsync();
 
         _master.Repositories["app"] = new RepositoryInfo(remote, "main");
         await _commands.CheckRepositoryAsync("app", Ct);
@@ -206,6 +197,31 @@ public sealed class CatalogCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task Key_that_may_only_read_a_repository_is_told_of()
+    {
+        var remote = await RemoteAndWorkerAsync();
+        _master.Repositories["app"] = new RepositoryInfo($"git@forge:{remote.Replace('\\', '/')}", "main");
+
+        // An ssh that runs what git asks of the forge right here.
+        _machine.Programs = Directory.CreateDirectory(Path.Combine(_folder, "bin")).FullName;
+        var ssh = Path.Combine(_machine.Programs, "ssh");
+        const string Forge = "#!/bin/sh\nfor last; do :; done\n";
+        await File.WriteAllTextAsync(ssh, $"{Forge}exec sh -c \"$last\"\n", Ct);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(ssh, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        await _commands.CheckRepositoryAsync("app", Ct);
+        Assert.Equal("  w1: reaches it", _terminal.Lines[^1]);
+
+        await File.WriteAllTextAsync(ssh, $"{Forge}case \"$last\" in *receive-pack*) echo 'ERROR: marked as read only.' >&2; exit 1;; esac\nexec sh -c \"$last\"\n", Ct);
+        await _commands.CheckRepositoryAsync("app", Ct);
+        Assert.StartsWith("  w1: reads it, but may not push to it: ERROR: marked as read only.", _terminal.Lines[^1], StringComparison.Ordinal);
+        Assert.EndsWith("ssh-ed25519 AAAAworker", _terminal.Lines[^1], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Address_is_read_from_the_command_line()
     {
         var option = new Option<Uri>("--master") { CustomParser = CatalogCommandLine.Address };
@@ -213,6 +229,22 @@ public sealed class CatalogCommandsTests : IDisposable
 
         Assert.Equal(new Uri("http://localhost:15080"), command.Parse(["--master", "http://localhost:15080"]).GetValue(option));
         Assert.Contains("is not an address", Assert.Single(command.Parse(["--master", "here"]).Errors).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A repository with a commit on <c>main</c>, and a worker with a key.</summary>
+    private async Task<string> RemoteAndWorkerAsync()
+    {
+        var remote = Path.Combine(_folder, "remote");
+        await GitAsync("init", "--quiet", remote);
+        await GitAsync("-C", remote, "symbolic-ref", "HEAD", "refs/heads/main");
+        await GitAsync("-C", remote, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "--quiet", "--allow-empty", "-m", "x");
+        var worker = Directory.CreateDirectory(Path.Combine(_folder, "AgentSwarm", "Worker")).FullName;
+        var key = Path.Combine(_folder, "key");
+        await File.WriteAllTextAsync(key + ".pub", "ssh-ed25519 AAAAworker\n", Ct);
+        await File.WriteAllTextAsync(
+            Path.Combine(worker, "appsettings.json"), System.Text.Json.JsonSerializer.Serialize(new { Worker = new { SshKeyPath = key } }), Ct);
+        await _workers.SaveTunnelAsync("w1", "agent@laptop", [], [], Ct);
+        return remote;
     }
 
     private static async Task GitAsync(params string[] arguments)
@@ -226,10 +258,14 @@ public sealed class CatalogCommandsTests : IDisposable
     {
         public string LocalAppData { get; set; } = "";
 
+        /// <summary>A folder whose programs come before those of the machine.</summary>
+        public string? Programs { get; set; }
+
         public Task<ProgramResult> RunAsync(string program, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
         {
             Assert.Equal("ssh", program);
-            var script = $"$env:LOCALAPPDATA = {RemoteScripts.Quote(LocalAppData)}\n{Encoding.Unicode.GetString(Convert.FromBase64String(arguments[^1].Split(' ')[^1]))}";
+            var path = Programs is null ? "" : $"$env:PATH = {RemoteScripts.Quote(Programs + Path.PathSeparator)} + $env:PATH\n";
+            var script = $"$env:LOCALAPPDATA = {RemoteScripts.Quote(LocalAppData)}\n{path}{Encoding.Unicode.GetString(Convert.FromBase64String(arguments[^1].Split(' ')[^1]))}";
             return new SystemPrograms().RunAsync(
                 "pwsh", ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(script))], cancellationToken);
         }

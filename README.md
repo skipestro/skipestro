@@ -133,7 +133,7 @@ agentswarm repository add app --project team/app               # or name one
 ```
 
 The clone URL and the base branch are the forge's unless given. `repository add` then tries from every worker's machine whether its worker gets at the
-repository, and shows the key that has to be let in where it does not; `agentswarm repository check app` tries again.
+repository and, over SSH, may push to it, and shows the key that has to be let in where it does not; `agentswarm repository check app` tries again.
 
 The agents' commits are by the name and e-mail address given with the forge (`--author-name`, `--author-email`). The forge goes by the address alone in telling whose a commit is, so it should be one of the bot's account; anything else is shown without a
 profile. On GitHub that is an address added to the account, or, to give away none, the one GitHub makes: `<id>+<login>@users.noreply.github.com`,
