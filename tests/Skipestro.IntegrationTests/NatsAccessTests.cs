@@ -158,9 +158,10 @@ public sealed class NatsAccessTests : IAsyncLifetime
         var seen = new ConcurrentQueue<string>();
         await using var all = await master.SubscribeCoreAsync<string>(">", cancellationToken: Ct);
         await master.PingAsync(Ct);
+        // The event comes last: the master takes it from its stream at once, which shows here as the same subject again.
         string[] allowed =
         [
-            Subjects.TaskEvents("w1", "t1"), Subjects.WorkerHeartbeat("w1"), Subjects.Registration("w1"), Subjects.Check("w1"), Subjects.GitSignIn("w1"),
+            Subjects.WorkerHeartbeat("w1"), Subjects.Registration("w1"), Subjects.Check("w1"), Subjects.GitSignIn("w1"), Subjects.TaskEvents("w1", "t1"),
         ];
         string[] refused =
         [
