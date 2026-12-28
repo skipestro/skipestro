@@ -1,4 +1,5 @@
-import { readTextFile } from "herdr";
+import { readTextFile, setShared, shared } from "herdr";
+import { projectsOf } from "./catalog.js";
 
 // The Skipestro master on this computer, and the key of its API, which the installer lets the person read.
 const MASTER = "http://localhost:5080";
@@ -27,6 +28,19 @@ export async function cards() {
   const response = await ask("/board");
   if (!response.ok) throw new Error(response.status === 404 ? "The master is too old for the board." : `The master answered ${response.status}.`);
   return response.json();
+}
+
+const PROJECTS = "skipestro.projects";
+
+/** The projects as the master last told them, so that sessions can be opened while it is away. */
+export const lastProjects = () => shared(PROJECTS) ?? [];
+
+/** The projects of the master's catalog. */
+export async function projects() {
+  const now = projectsOf(await found(await answerOf("/catalog"), "The master is too old for this panel."));
+  // Every mod renders anew when a shared value is set.
+  if (JSON.stringify(now) !== JSON.stringify(lastProjects())) setShared(PROJECTS, now);
+  return now;
 }
 
 /** What the agent of a task said at the end of its last finished run, or null. */
@@ -72,9 +86,9 @@ async function answerOf(path) {
   }
 }
 
-async function found(response) {
+async function found(response, missing = "The master has no such change; it may be too old to show any.") {
   if (response.ok) return response.json();
-  throw new Error(response.status === 404 ? "The master has no such change; it may be too old to show any." : await reasonOf(response));
+  throw new Error(response.status === 404 ? missing : await reasonOf(response));
 }
 
 /** Why the master refused, in its own words if it gave any. */

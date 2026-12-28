@@ -55,12 +55,6 @@ internal sealed class DashboardInstaller(ITerminal terminal, IPrograms programs,
         try
         {
             CopyMod();
-            var projects = Path.Combine(home, "projects.json");
-            if (!File.Exists(projects))
-            {
-                terminal.Write($"List your projects in {projects}, see the README.");
-            }
-
             await ArrangeAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

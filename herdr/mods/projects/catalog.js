@@ -1,31 +1,25 @@
-// projects.json: the person's projects, each with the workspaces sessions run in.
+// The projects of the master's catalog with the places in them sessions run in, and the names of those sessions.
 
-/** The projects in the file's text; throws an Error that says what is wrong with it. */
-export function parseProjects(text) {
-  const projects = JSON.parse(text.replace(/^\uFEFF/, "")).projects;
-  if (!Array.isArray(projects)) throw new Error('"projects" must be a list');
-  const seen = new Set();
-  return projects.map((project) => {
-    const name = required(project, "name", "A project");
-    if (!Array.isArray(project.workspaces)) throw new Error(`${name}: "workspaces" must be a list`);
-    return {
-      name,
-      workspaces: project.workspaces.map((workspace) => {
-        const title = required(workspace, "name", `A workspace of ${name}`);
-        const space = title === name ? name : `${name} / ${title}`;
-        if (seen.has(space)) throw new Error(`${space} is listed twice`);
-        seen.add(space);
-        const { repository = null, members = [], workspace: named = null } = workspace;
-        return { name: title, folder: required(workspace, "folder", space), space, repository, members, workspace: named };
-      }),
-    };
-  });
-}
+/** What is in no project is listed under this. */
+const REST = "No project";
 
-function required(entry, field, what) {
-  const value = entry?.[field];
-  if (typeof value !== "string" || !value.trim()) throw new Error(`${what} has no "${field}"`);
-  return value.trim();
+/**
+ * The projects by name, each with its places: the workspaces and repositories in it. `id` tells places apart whatever project they are in,
+ * `space` is the name of a place's space in Herdr. Those in no project come last, in a group with `rest`.
+ */
+export function projectsOf({ projects = {}, repositories, workspaces }) {
+  const sorted = (names) => [...names].sort((a, b) => a.localeCompare(b));
+  const place = (project, id, name, about) => ({ id, name, space: !project || name === project ? name : `${project} / ${name}`, members: [], workspace: null, ...about });
+  const places = (project, of) => [
+    ...sorted(of.workspaces).filter((name) => workspaces[name]).map((name) =>
+      place(project, `workspace:${name}`, name, { workspace: name, repository: workspaces[name].root, members: Object.keys(workspaces[name].members) })),
+    // A workspace often has the name of its root, and a space is found by its name alone.
+    ...sorted(of.repositories).map((name) => place(project, `repository:${name}`, workspaces[name] ? `${name} (repository)` : name, { repository: name })),
+  ];
+  const listed = sorted(Object.keys(projects)).map((name) => ({ name, places: places(name, projects[name]) }));
+  const grouped = new Set(listed.flatMap((project) => project.places).map(({ id }) => id));
+  const rest = places(null, { repositories: Object.keys(repositories), workspaces: Object.keys(workspaces) }).filter(({ id }) => !grouped.has(id));
+  return rest.length ? [...listed, { name: REST, rest: true, places: rest }] : listed;
 }
 
 const UNNAMED = /^New session \((\d+)\)$/;

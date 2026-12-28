@@ -1,12 +1,12 @@
 // The workers with the task each is on, and the menu that starts and stops them and tries a failed update again.
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, layout, openOverlay, panes, run, setShared, shared, terminals, theme } from "herdr";
+import { layout, panes, run, terminals, theme } from "herdr";
 import { componentsOf, controlsOf, eventOf, stillFailed, tabOf, updateProblemOf, versionOf, workersOf } from "./board.js";
 import { Icons } from "./icons.js";
 import { post, workers } from "./master.js";
+import { Choices, openMenu } from "./menu.js";
 
-// The menu is gone once a choice is made, so the list sends it to the master and tells what came of it.
 const CHOICE = "skipestro.worker-choice";
 
 /** What the list says while the master carries out a choice. */
@@ -22,8 +22,7 @@ export class Workers {
     this.busy = {};
     this.failed = {};
     this.icons = new Icons();
-    // Shared values outlive a restart; a choice made before this list was there is not carried out.
-    this.chosen = shared(CHOICE)?.at;
+    this.choices = new Choices(CHOICE);
     this.reload(cx);
     cx.timer.every(3000, (cx) => this.reload(cx));
   }
@@ -47,12 +46,10 @@ export class Workers {
     });
   }
 
-  // A shared value renders every mod anew, which is how the list learns of a choice.
   takeChoice(cx) {
-    const choice = shared(CHOICE);
-    if (!choice || choice.at === this.chosen) return;
-    this.chosen = choice.at;
-    const { worker, command } = choice;
+    const choice = this.choices.take();
+    if (!choice) return;
+    const { about: worker, command } = choice;
     if (this.busy[worker]) return;
     this.busy[worker] = BUSY[command];
     delete this.failed[worker];
@@ -67,11 +64,6 @@ export class Workers {
       cx.notify();
       this.reload(cx);
     });
-  }
-
-  openMenu(worker) {
-    const items = controlsOf(worker);
-    openOverlay({ mod: "projects", kind: "popup", width: 190, height: items.length * 31 + 12, props: { view: "worker-menu", worker: worker.id, items } });
   }
 
   openTask(task) {
@@ -109,7 +101,7 @@ export class Workers {
           .child(notUpdated ? `${versionOf(worker.version)} (!)` : versionOf(worker.version))))
         .when(Boolean(tunnel) && !this.busy[id], (el) => el.child(h_flex().id(`menu-${id}`).size(20).flex_none().items_center().justify_center().rounded(5)
           .text_color(t.muted).hover((s) => s.bg(t.selected).text_color(t.foreground)).tooltip("What to do with the worker")
-          .on_click(() => this.openMenu(worker))
+          .on_click(() => openMenu(CHOICE, worker.id, controlsOf(worker)))
           .child(svg("mods/workspace-chrome/chevron-down.svg").size(13).flex_none()))))
       .when(components.length > 0, (el) => el.child(h_flex().flex_wrap().pl(22).pr(8).pb(3).gap(7).children(components.map((component) => this.componentIcon(worker, component)))))
       .when(Boolean(problem) && !this.busy[id], (el) => el.child(div().id(`problem-${id}`).pl(22).pr(8).tooltip(problem ?? "").child(line(problem ?? "").text_color(t.blocked))))
@@ -136,37 +128,5 @@ export class Workers {
         .when(Boolean(this.error), (el) => el.child(div().px(8).pb(6).text_size(11.5).text_color(t.blocked).child(this.error ?? "")))
         .when(!this.error && this.workers?.length === 0, (el) => el.child(div().px(8).text_size(12).text_color(t.dim).child("No worker has registered yet.")))
         .children(list.map((worker) => this.renderWorker(worker))));
-  }
-}
-
-/** What can be done with a worker, opened at the pointer. */
-export class WorkerMenu {
-  init(p, cx) {
-    this.p = p;
-    this.at = 0;
-    this.handle = cx.focus_handle();
-    this.handle.focus();
-  }
-
-  choose(command) {
-    setShared(CHOICE, { worker: this.p.worker, command, at: Date.now() });
-    closeOverlay(this.p.overlay);
-  }
-
-  render() {
-    const t = theme();
-    const items = this.p.items ?? [];
-    return v_flex().id("worker-menu").track_focus(this.handle).w_full().p(5).bg(t.popover).text_color(t.foreground).text_size(12.8)
-      .on_key_down((e, cx) => {
-        if (e.key === "up" || e.key === "down") this.at = (this.at + (e.key === "down" ? 1 : items.length - 1)) % items.length;
-        else if (e.key === "enter") this.choose(items[this.at].command);
-        else if (e.key === "escape") closeOverlay(this.p.overlay);
-        else return;
-        cx.stop_propagation();
-        cx.notify();
-      })
-      .children(items.map((item, i) => h_flex().id(`item-${item.command}`).h(31).px(8).items_center().rounded(7)
-        .when(i === this.at, (el) => el.bg(t.selected)).hover((s) => s.bg(t.hover))
-        .on_click(() => this.choose(item.command)).child(item.label)));
   }
 }

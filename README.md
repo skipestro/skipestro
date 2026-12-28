@@ -330,7 +330,7 @@ What keeps it in bounds is the account it runs as, which should have no administ
 
 ### Projects
 
-A project groups repositories and workspaces for you, and changes nothing for tasks and workers. Something may be in several projects or in none:
+A project groups repositories and workspaces for you in the [panel](#projects-panel-in-herdr), and changes nothing for tasks and workers. Something may be in several projects or in none:
 
 ```powershell
 skipestro project add "Online shop"                           # choose from lists
@@ -448,7 +448,7 @@ whose Herdr is to show the terminals, and the agent then has that user's access 
 
 ### Projects panel in Herdr
 
-A panel for the Herdr app lists your projects with their workspaces and the sessions open in each; `+` opens a new Claude
+A panel for the Herdr app lists your projects with their workspaces and repositories and the sessions open on each; `+` opens a new Claude
 Code session, whose tab is named after its first message. With the app running, and as the user it belongs to:
 
 ```shell
@@ -458,9 +458,9 @@ skipestro dashboard install
 From a clone it is `dotnet run --project src/Skipestro.Cli -- dashboard install`. From then on `skipestro upgrade` brings the panel to newer versions. Its open copies
 start anew then, and text not sent yet is lost.
 
-List the projects in `~/.config/herdr-app/projects.json`, as in [herdr/projects.example.json](herdr/projects.example.json):
-`folder` is where sessions start; `workspace`, `repository` and `members` are names from the master's catalog, by which its tasks are found. The panel shows changes to
-the file within seconds. It comes in a layout of its own, `projects`; `ctrl-shift-l` switches between layouts.
+The [projects](#projects) are those of the master's catalog; what is in none is listed under "No project". The first session on a workspace or a repository asks for
+your folder of it, which the panel keeps on this computer; a right click changes it. The panel comes in a layout of its own, `projects`; `ctrl-shift-l`
+switches between layouts.
 
 "Workers", the last list of the side bar, shows for each worker whether it is online, its version, and its task with the latest event; a click on the
 task opens the agent's terminal while there is one. The menu beside the version starts and stops the worker, if the master

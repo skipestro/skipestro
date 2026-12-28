@@ -2,17 +2,15 @@
 title: The Projects Panel, the Workers and the Overview in Herdr
 ---
 
-`herdr/mods/projects` is a mod of the Herdr app: a flat list of the person's projects, the workspaces of each and the
-sessions open in them. A session is a person's own Claude Code in a tab, not a task: the master learns of nothing until
+`herdr/mods/projects` is a mod of the Herdr app: a flat list of the catalog's projects, the places of each (its workspaces and
+repositories) and the sessions open on them. A session is a person's own Claude Code in a tab, not a task: the master learns of nothing until
 the session creates a task through [MCP](mcp.md).
 
-- `projects.json` lies in the app's folder, not in the master's catalog: it holds folders of one machine, and a
-  project need not be known to the master. `workspace`, `repository` and `members` name the catalog's entries: the overview maps
-  tasks to projects by them, and a session's skills read them.
-- A folder with `workspace` is that of tasks on that workspace of the master, one with `repository` alone that of tasks on the
-  repository. Without a `workspace` a task goes by its root, so of two workspaces with one root each has to name its own.
-- A workspace's space is found by its name (`<project> / <workspace>`), as `space.new` gives a mod no id. Renaming the
-  space in Herdr therefore detaches it, and the next click opens a new one.
+- The projects are the master's, the folders are not: a folder is one of this computer, where only the person's own sessions need it. It is
+  kept in Herdr's shared values by the place, not by the project, so a place in two projects has one.
+- The list last told is kept there too, so that sessions can be opened while the master is away.
+- A place's space is found by its name (`<project> / <place>`), as `space.new` gives a mod no id. Renaming the
+  space in Herdr, or the project, therefore detaches it, and the next click opens a new one.
 - A tab's name comes from the terminal title, which Claude Code sets itself after the first message, so the agent is asked
   for nothing. Only a tab still called `New session (n)` is renamed, and once: a name a person gave stays.
 - The same mod names the spaces and tabs of the workers' sessions ([hc-runtime.md](hc-runtime.md)), on every machine
@@ -33,9 +31,8 @@ so one taken out by hand comes back with the next installation.
 - Herdr draws only files of its own folder, so the icons that components bring are kept there in `skipestro-icons`, named by their hash and
   beside `mods`: any file saved within `mods` starts the mod anew. Herdr draws them in one color, which is what tells a component that
   cannot be used.
-- The menu is a popup, a copy of the mod that ends when it closes, while a machine may take over a minute to answer. So the
-  menu only leaves the choice in a shared value, and the list sends it to the master and shows the outcome. Shared values
-  outlive a restart, hence the list ignores a choice from before it was there.
+- A menu is a popup, a copy of the mod that ends when it closes, while a machine may take over a minute to answer. So it
+  only leaves the choice in a shared value, and the list sends it to the master and shows the outcome.
 
 ## The overview
 

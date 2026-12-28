@@ -75,25 +75,23 @@ export function tabOf(task, panes, terminals) {
   return panes.find((pane) => addresses.has(pane.terminal) && (pane.status || pane.program?.agent))?.tab ?? null;
 }
 
-/** Whether a task belongs to a project: by the master's workspace it is on, or by its repository, members included. */
-export function isOf(project, card) {
-  return project.workspaces.some((w) => (card.workspace && w.workspace === card.workspace) || [w.repository, ...w.members].includes(card.repository));
+/** Whether a task is on something in a project: a place of its own, or a repository in one of its workspaces. */
+const isIn = (project, card) => project.places.some((place) =>
+  card.workspace ? place.workspace === card.workspace : [place.repository, ...place.members].includes(card.repository));
+
+/** Whether a task belongs to a project, or to none for the group of what is in none. */
+export function isOf(project, card, projects) {
+  return project.rest ? !projects.some((other) => !other.rest && isIn(other, card)) : isIn(project, card);
 }
 
-/**
- * The person's folder a task's work belongs in, or null if no project lists it. A task on a workspace of the master goes by that
- * workspace's name, and where no folder names it by its root, which is the task's repository.
- */
-export function workspaceFor(projects, card) {
-  const all = projects.flatMap((project) => project.workspaces);
-  return (card.workspace && all.find((w) => w.workspace === card.workspace)) || (all.find((w) => w.repository === card.repository) ?? null);
+/** The place a task is on, or null if the master has not told of it yet. */
+export function placeOf(projects, card) {
+  const id = card.workspace ? `workspace:${card.workspace}` : `repository:${card.repository}`;
+  return projects.flatMap((project) => project.places).find((place) => place.id === id) ?? null;
 }
 
 /** What a task is on, for a person to read. */
 export const targetOf = (card) => card.workspace ?? card.repository;
-
-/** Why a task has no folder. */
-export const noFolderFor = (card) => `No workspace in projects.json has ${card.workspace ? `the workspace "${card.workspace}" or ` : ""}the repository "${card.repository}"`;
 
 /** The whole minutes since a time. */
 const minutesSince = (time, now) => Math.max(0, Math.floor((now - Date.parse(time)) / 60000));

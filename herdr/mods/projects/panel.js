@@ -1,17 +1,22 @@
-// Projects, their workspaces and the sessions open in each.
+// Projects, the workspaces and repositories in them and the sessions open on each.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, home, nextCommand, panes, readTextFile, run, spaces, terminals, theme } from "herdr";
+import { home, nextCommand, panes, run, spaces, terminals, theme } from "herdr";
 import { updateNote, versionOf } from "./board.js";
-import { namesForTasks, nameFromTitle, nextSessionName, parseProjects } from "./catalog.js";
-import { update } from "./master.js";
+import { namesForTasks, nameFromTitle, nextSessionName } from "./catalog.js";
+import { chooseFolder, folderFor, folderOf } from "./folders.js";
+import { lastProjects, projects, update } from "./master.js";
+import { Choices, openMenu } from "./menu.js";
 
 /** The space and the tab the overview has to itself. */
 const OVERVIEW = "Skipestro Dashboard";
 
+const CHOICE = "skipestro.place-choice";
+
 export class Projects {
   init(_props, cx) {
-    this.projects = [];
+    this.projects = lastProjects();
+    this.choices = new Choices(CHOICE);
     this.error = null;
     this.update = null;
     this.reload(cx);
@@ -26,19 +31,17 @@ export class Projects {
   }
 
   reload(cx) {
+    if (this.loading) return;
+    this.loading = true;
     cx.spawn(async (cx) => {
-      let text = null;
-      try { text = await readTextFile(`${appHome()}/projects.json`); } catch { /* shown as missing */ }
-      if (text === this.text) return;
-      this.text = text;
-      // A file that cannot be read leaves the last good list in place.
+      // Without the master its last list stays, and sessions can be opened all the same.
       try {
+        this.projects = await projects();
         this.error = null;
-        if (text === null) throw new Error("projects.json is missing");
-        this.projects = parseProjects(text);
       } catch (e) {
         this.error = String(e?.message ?? e);
       }
+      this.loading = false;
       cx.notify();
     });
   }
@@ -51,8 +54,8 @@ export class Projects {
   }
 
   // A space is found by its name, which is all space.new lets a mod know it by.
-  spaceOf(workspace) {
-    return spaces().find((s) => s.named && !s.machine && s.name === workspace.space);
+  spaceOf(place) {
+    return spaces().find((s) => s.named && !s.machine && s.name === place.space);
   }
 
   openOverview(cx) {
@@ -76,28 +79,41 @@ export class Projects {
     });
   }
 
-  startSession(workspace) {
-    const space = this.spaceOf(workspace);
-    const start = { folder: workspace.folder, argv: ["claude"] };
-    const name = nextSessionName((space?.tabs ?? []).map((tab) => tab.name));
-    if (space) run("tab.new", { space: space.id, name, ...start });
-    else run("space.new", { name: workspace.space, tab: name, ...start });
+  startSession(place, cx) {
+    cx.spawn(async () => {
+      const folder = await folderFor(place);
+      if (!folder) return;
+      const space = this.spaceOf(place);
+      const start = { folder, argv: ["claude"] };
+      const name = nextSessionName((space?.tabs ?? []).map((tab) => tab.name));
+      if (space) run("tab.new", { space: space.id, name, ...start });
+      else run("space.new", { name: place.space, tab: name, ...start });
+    });
   }
 
   nameSessions() {
     const sessions = panes().filter((pane) => pane.app === "claude-code");
-    for (const workspace of this.projects.flatMap((project) => project.workspaces)) {
-      for (const tab of this.spaceOf(workspace)?.tabs ?? []) {
+    for (const place of this.projects.flatMap((project) => project.places)) {
+      for (const tab of this.spaceOf(place)?.tabs ?? []) {
         const name = nameFromTitle(tab.name, sessions.find((pane) => pane.tab === tab.id)?.title);
         if (name) run("tab.rename", { id: tab.id, name });
       }
     }
   }
 
-  open(workspace) {
-    const space = this.spaceOf(workspace);
-    if (space) run("space.select", { id: space.id });
-    else run("space.new", { name: workspace.space, folder: workspace.folder });
+  open(place, cx) {
+    const space = this.spaceOf(place);
+    if (space) { run("space.select", { id: space.id }); return; }
+    cx.spawn(async () => {
+      const folder = await folderFor(place);
+      if (folder) run("space.new", { name: place.space, folder });
+    });
+  }
+
+  takeChoice(cx) {
+    const choice = this.choices.take();
+    const place = choice && this.projects.flatMap((project) => project.places).find(({ id }) => id === choice.about);
+    if (place) cx.spawn(() => chooseFolder(place));
   }
 
   dot(status) {
@@ -105,18 +121,21 @@ export class Projects {
     return div().size(7).rounded(4).flex_none().bg(status ? t[status] ?? t.unknown : t.border);
   }
 
-  renderWorkspace(workspace) {
+  renderPlace(place) {
     const t = theme();
-    const space = this.spaceOf(workspace);
+    const space = this.spaceOf(place);
+    const folder = folderOf(place);
     return v_flex()
-      .child(h_flex().id(`w-${workspace.space}`).h(28).px(8).gap(7).rounded(7).items_center()
+      .child(h_flex().id(`w-${place.space}`).h(28).px(8).gap(7).rounded(7).items_center()
         .when(Boolean(space?.active), (el) => el.bg(t.raised)).hover((s) => s.bg(t.hover))
-        .on_click(() => this.open(workspace))
+        .tooltip(folder ?? "No folder yet: a click asks for it")
+        .on_mouse_down("right", () => openMenu(CHOICE, place.id, [{ command: "folder", label: folder ? "Change folder…" : "Choose folder…" }]))
+        .on_click((_e, cx) => this.open(place, cx))
         .child(this.dot(space?.status))
-        .child(div().flex_1().min_w(0).truncate().child(workspace.name))
-        .child(h_flex().id(`new-${workspace.space}`).size(20).flex_none().items_center().justify_center().rounded(5).text_size(15).text_color(t.muted)
+        .child(div().flex_1().min_w(0).truncate().child(place.name))
+        .child(h_flex().id(`new-${place.space}`).size(20).flex_none().items_center().justify_center().rounded(5).text_size(15).text_color(t.muted)
           .hover((s) => s.bg(t.selected).text_color(t.foreground))
-          .on_click((_e, cx) => { cx.stop_propagation(); this.startSession(workspace); })
+          .on_click((_e, cx) => { cx.stop_propagation(); this.startSession(place, cx); })
           .child("+")))
       .children((space?.tabs ?? []).map((tab) =>
         h_flex().id(`t-${tab.id}`).h(25).pl(24).pr(8).gap(7).rounded(7).items_center().text_size(12)
@@ -126,7 +145,8 @@ export class Projects {
           .child(div().flex_1().min_w(0).truncate().child(tab.name))));
   }
 
-  render() {
+  render(cx) {
+    this.takeChoice(cx);
     const t = theme();
     const note = updateNote(this.update);
     return v_flex().id("projects").size_full().bg(t.chrome).text_color(t.foreground).text_size(12.8).p(8).gap(2).overflow_y_scrollbar()
@@ -136,9 +156,9 @@ export class Projects {
         .child(div().flex_1().min_w(0).truncate().child(OVERVIEW))
         .when(Boolean(note), (el) => el.child(div().id("update-note").flex_none().text_size(11.5).text_color(t.done)
           .tooltip(this.update?.available ? versionOf(this.update.available) : "").child(note ?? ""))))
-      .when(Boolean(this.error), (el) => el.child(div().px(8).py(6).text_size(11.5).text_color(t.blocked).child(this.error)))
+      .when(Boolean(this.error), (el) => el.child(div().px(8).py(6).text_size(11.5).text_color(this.projects.length ? t.dim : t.blocked).child(this.error ?? "")))
       .children(this.projects.map((project) => v_flex().pb(8)
         .child(div().px(8).py(5).text_size(11).font_semibold().text_color(t.dim).truncate().child(project.name))
-        .children(project.workspaces.map((workspace) => this.renderWorkspace(workspace)))));
+        .children(project.places.map((place) => this.renderPlace(place)))));
   }
 }

@@ -2,10 +2,10 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, notify, panes, readTextFile, run, setShared, shared, spaces, terminals, theme } from "herdr";
-import { parseProjects } from "./catalog.js";
-import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, isOf, noFolderFor, reasonOf, reportTab, reviewsOf, spent, stateOf, stepsOf, tabOf, targetOf, timeOf, versionLine, waitOf, workspaceFor } from "./board.js";
+import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, isOf, placeOf, reasonOf, reportTab, reviewsOf, spent, stateOf, stepsOf, tabOf, targetOf, timeOf, versionLine, waitOf } from "./board.js";
 import { dropComments } from "./comments.js";
-import { cards, post, update } from "./master.js";
+import { folderFor } from "./folders.js";
+import { cards, lastProjects, post, projects, update } from "./master.js";
 import { action, ask, orange } from "./ui.js";
 
 /** A card has room for the beginning of a note; the task's log has the rest. */
@@ -13,7 +13,7 @@ const short = (note) => note?.length > 140 ? `${note.slice(0, 139)}…` : note ?
 
 export class Overview {
   init(_props, cx) {
-    this.projects = [];
+    this.projects = lastProjects();
     this.cards = [];
     this.error = null;
     this.update = null;
@@ -30,7 +30,7 @@ export class Overview {
     this.loading = true;
     this.changed = shared("skipestro.changed");
     cx.spawn(async (cx) => {
-      try { this.projects = parseProjects(await readTextFile(`${appHome()}/projects.json`) ?? ""); } catch { /* the panel says what is wrong */ }
+      try { this.projects = await projects(); } catch { /* the cards say what is wrong */ }
       try { this.revision = (await readTextFile(`${appHome()}/mods/projects/revision.txt`))?.trim() ?? null; } catch { this.revision = null; }
       try {
         this.cards = await cards();
@@ -71,21 +71,26 @@ export class Overview {
 
   // The tab is found by its name, as tab.new gives a mod no id.
   specTab(card) {
-    const workspace = workspaceFor(this.projects, card);
-    const space = workspace && spaces().find((s) => s.named && !s.machine && s.name === workspace.space);
-    return { workspace, space, tab: space?.tabs.find((tab) => tab.name === card.title) };
+    const place = placeOf(this.projects, card);
+    const space = place && spaces().find((s) => s.named && !s.machine && s.name === place.space);
+    return { place, space, tab: space?.tabs.find((tab) => tab.name === card.title) };
   }
 
-  writeSpec(card) {
-    const { workspace, space, tab } = this.specTab(card);
+  writeSpec(card, cx) {
+    const { place, tab } = this.specTab(card);
     if (tab) { run("tab.select", { id: tab.id }); return; }
-    if (!workspace) {
-      notify({ title: "No folder for this task", body: `${noFolderFor(card)}.`, level: "warning" });
+    if (!place) {
+      notify({ title: "The task cannot be opened", body: `The master has not told of "${targetOf(card)}" yet.`, level: "warning" });
       return;
     }
-    const start = { folder: workspace.folder, argv: ["claude"], task: `/orchestrate ${card.id}` };
-    if (space) run("tab.new", { space: space.id, name: card.title, ...start });
-    else run("space.new", { name: workspace.space, tab: card.title, ...start });
+    cx.spawn(async () => {
+      const folder = await folderFor(place);
+      if (!folder) return;
+      const { space } = this.specTab(card);
+      const start = { folder, argv: ["claude"], task: `/orchestrate ${card.id}` };
+      if (space) run("tab.new", { space: space.id, name: card.title, ...start });
+      else run("space.new", { name: place.space, tab: card.title, ...start });
+    });
   }
 
   open(card, cx) {
@@ -225,7 +230,7 @@ export class Overview {
       .when(Boolean(card.note) && !wait, (el) => el.child(div().text_size(11.5).text_color(t.muted).child(short(card.note))))
       .when(steps.length > 0, (el) => el.child(this.renderSteps(card, steps)))
       .when(card.status === "Draft", (el) => el.child(h_flex()
-        .child(action(`spec-${card.id}`, this.specTab(card).tab ? "Open spec" : "Write spec", () => this.writeSpec(card)))));
+        .child(action(`spec-${card.id}`, this.specTab(card).tab ? "Open spec" : "Write spec", (cx) => this.writeSpec(card, cx)))));
   }
 
   renderColumn(column, list) {
@@ -244,7 +249,7 @@ export class Overview {
     const project = this.projects.find((p) => p.name === this.filter);
     const attention = attentionOf(this.cards);
     const reviews = reviewsOf(this.cards);
-    const shown = project ? this.cards.filter((card) => isOf(project, card)) : this.cards;
+    const shown = project ? this.cards.filter((card) => isOf(project, card, this.projects)) : this.cards;
     const line = versionLine(this.update, this.revision);
     const chip = (id, text, on, name) => h_flex().id(id).h(24).px(10).items_center().rounded(12).text_size(11.5)
       .bg(on ? t.selected : t.background).text_color(on ? t.foreground : t.muted).hover((s) => s.bg(t.hover))
