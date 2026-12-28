@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace AgentSwarm.HerdrMods;
+namespace Skipestro.HerdrMods;
 
 /// <summary>
 /// The mod of the Herdr app as it was when this program was built. The overview compares the revision of the installed one with

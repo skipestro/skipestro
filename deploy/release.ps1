@@ -126,7 +126,7 @@ try {
         Invoke-Package DELETE $version 204, 404 | Out-Null
 
         Write-Host "Testing version $version."
-        Invoke-Native dotnet @('test', '--solution', 'AgentSwarm.slnx')
+        Invoke-Native dotnet @('test', '--solution', 'Skipestro.slnx')
         & (Join-Path $PSScriptRoot 'publish.ps1') -SigningKey $SigningKey
 
         $release = Join-Path $root 'artifacts' 'publish' 'release'

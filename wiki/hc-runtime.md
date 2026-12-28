@@ -34,7 +34,7 @@ the agent's question tool counts as finished work.
 
 ## Hooks, not status
 
-The session's hooks run the worker's own program (`AgentSwarm.Worker hook <folder>`), which leaves their input as files
+The session's hooks run the worker's own program (`Skipestro.Worker hook <folder>`), which leaves their input as files
 the worker collects. herdr-core's own status is not used: Claude Code does not report it in every configuration.
 
 Qwen Code runs its subagents in the background unless `agents.defaultBackground` is off: the turn's `Stop` would come before

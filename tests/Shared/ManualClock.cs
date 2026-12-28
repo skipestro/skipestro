@@ -1,4 +1,4 @@
-namespace AgentSwarm.Tests.Shared;
+namespace Skipestro.Tests.Shared;
 
 /// <summary>A clock that stands still until a test moves it.</summary>
 internal sealed class ManualClock : TimeProvider

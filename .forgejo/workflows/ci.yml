@@ -27,10 +27,10 @@ jobs:
           fetch-depth: 0
 
       - name: Restore
-        run: dotnet restore AgentSwarm.slnx
+        run: dotnet restore Skipestro.slnx
 
       - name: Build
-        run: dotnet build AgentSwarm.slnx --no-restore
+        run: dotnet build Skipestro.slnx --no-restore
 
       - name: Test
-        run: dotnet test --solution AgentSwarm.slnx --no-build --no-ansi --no-progress
+        run: dotnet test --solution Skipestro.slnx --no-build --no-ansi --no-progress

@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Skipestro.Cli/Skipestro.Cli.csproj" />
+    <Project Path="src/Skipestro.Contracts/Skipestro.Contracts.csproj" />
+    <Project Path="src/Skipestro.Forges/Skipestro.Forges.csproj" />
+    <Project Path="src/Skipestro.Forges.Forgejo/Skipestro.Forges.Forgejo.csproj" />
+    <Project Path="src/Skipestro.Forges.GitHub/Skipestro.Forges.GitHub.csproj" />
+    <Project Path="src/Skipestro.Master/Skipestro.Master.csproj" />
+    <Project Path="src/Skipestro.Messaging/Skipestro.Messaging.csproj" />
+    <Project Path="src/Skipestro.Worker/Skipestro.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Skipestro.Cli.Tests/Skipestro.Cli.Tests.csproj" />
+    <Project Path="tests/Skipestro.FakeHc/Skipestro.FakeHc.csproj" />
+    <Project Path="tests/Skipestro.FakeSsh/Skipestro.FakeSsh.csproj" />
+    <Project Path="tests/Skipestro.Forges.IntegrationTests/Skipestro.Forges.IntegrationTests.csproj" />
+    <Project Path="tests/Skipestro.Forges.Tests/Skipestro.Forges.Tests.csproj" />
+    <Project Path="tests/Skipestro.IntegrationTests/Skipestro.IntegrationTests.csproj" />
+    <Project Path="tests/Skipestro.Master.Tests/Skipestro.Master.Tests.csproj" />
+    <Project Path="tests/Skipestro.Messaging.Tests/Skipestro.Messaging.Tests.csproj" />
+    <Project Path="tests/Skipestro.Worker.Tests/Skipestro.Worker.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,257 @@
+using System.Globalization;
+using System.Text;
+using Dapper;
+using Microsoft.Extensions.Options;
+using Skipestro.Contracts;
+using Skipestro.Master.Catalog;
+using Skipestro.Master.Tasks;
+using Skipestro.Master.Workers;
+using Skipestro.Messaging;
+using Skipestro.Messaging.Sqlite;
+
+namespace Skipestro.Master.Scheduling;
+
+/// <summary>
+/// Gives queued tasks to registered workers that take tasks on just that workspace or repository, have its agent and the components it
+/// needs ready and run no other task. One that is offline gets none, since its command would
+/// wait in its queue while another worker could take the task; nor does one that is about to change its version, or that
+/// has not done so since the master began to speak another protocol.
+/// The status change and the AssignTask command are written in one transaction.
+/// </summary>
+public sealed class Scheduler(
+    SqliteDatabase database,
+    Outbox outbox,
+    ICatalog catalog,
+    IOptions<MasterOptions> options,
+    TimeProvider timeProvider,
+    ILogger<Scheduler> logger)
+{
+    /// <summary>Assigns queued tasks to idle workers, one each. Returns the number assigned.</summary>
+    public async Task<int> AssignQueuedAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        var workers = (await connection.QueryAsync<WorkerRow>(
+            """
+            SELECT w.id AS Id, w.repositories AS Repositories, w.workspaces AS Workspaces, w.components AS Components,
+                   NOT EXISTS (SELECT 1 FROM tasks t JOIN task_sessions s ON s.task_id = t.id AND s.ended_at IS NULL
+                               WHERE s.worker_id = w.id AND t.status IN @occupying) AS Idle
+            FROM workers w
+            WHERE w.last_seen_at >= @onlineSince AND w.protocol_version = @protocol
+                  AND NOT EXISTS (SELECT 1 FROM worker_updates u
+                                  WHERE u.worker_id = w.id
+                                        AND (u.switched = 1 OR (u.state = 'Draining' AND u.error IS NULL)))
+            ORDER BY w.registered_at
+            """,
+            new
+            {
+                occupying = SwarmTaskStatus.OccupyingWorker,
+                protocol = Protocol.Version,
+                onlineSince = (timeProvider.GetUtcNow() - options.Value.WorkerOfflineAfter).ToString("O"),
+            },
+            transaction)).ToList();
+
+        var queued = await connection.QueryAsync<QueuedRow>(
+            """
+            SELECT id AS Id, repository AS Repository, workspace AS Workspace, title AS Title,
+                   description AS Description, pending_message AS PendingMessage, agent AS Agent, model AS Model, requires AS Requires, assignment + 1 AS Assignment
+            FROM tasks WHERE status = @queued ORDER BY created_at
+            """,
+            new { queued = SwarmTaskStatus.Queued },
+            transaction);
+        var parts = (await connection.QueryAsync<RepositoryRow>(
+            """
+            SELECT r.task_id AS TaskId, r.repository AS Repository, r.path AS Path, r.base_branch AS BaseBranch, r.branch AS Branch
+            FROM task_repositories r JOIN tasks t ON t.id = r.task_id
+            WHERE t.status = @queued ORDER BY r.path, r.repository
+            """,
+            new { queued = SwarmTaskStatus.Queued },
+            transaction)).ToLookup(r => r.TaskId);
+
+        var assigned = 0;
+        var content = catalog.Current;
+        foreach (var task in queued)
+        {
+            var repositories = new List<TaskRepository>();
+            foreach (var part in parts[task.Id])
+            {
+                if (!content.Repositories.TryGetValue(part.Repository, out var entry))
+                {
+                    logger.LogWarning("Task {TaskId} waits: repository {Repository} is not in the catalog.", task.Id, part.Repository);
+                    repositories.Clear();
+                    break;
+                }
+
+                repositories.Add(new TaskRepository(part.Repository, entry.Url, part.BaseBranch ?? entry.BaseBranch, part.Branch, part.Path, content.AuthorIn(entry)));
+            }
+
+            var agent = task.Agent ?? options.Value.DefaultAgent;
+            var names = repositories.Select(r => r.Name).ToList();
+            var needed = content.RequiredComponents(task.Workspace, names, TaskRequirements.FromJson(task.Requires));
+            var worker = repositories.Count == 0
+                ? null
+                : workers.FirstOrDefault(w => w.Idle && w.Offer.Runs(agent) && w.Offer.Serves(task.Repository, task.Workspace) && w.Offer.Lacks(needed).Count == 0);
+            if (worker is null)
+            {
+                continue;
+            }
+
+            await connection.ExecuteAsync(
+                "UPDATE tasks SET status = @status, agent = @agent, assignment = @assignment, pending_message = NULL, updated_at = @now WHERE id = @id",
+                new
+                {
+                    status = SwarmTaskStatus.Assigned,
+                    agent,
+                    assignment = task.Assignment,
+                    now = timeProvider.GetUtcNow().ToString("O"),
+                    id = task.Id,
+                },
+                transaction);
+            var model = task.Model ?? ModelFor(agent, task.Workspace is not null);
+            await TaskSessions.OpenAsync(transaction, task.Id, task.Assignment, worker.Id, agent, model, timeProvider.GetUtcNow());
+            await outbox.EnqueueAsync(
+                transaction,
+                Subjects.WorkerCommands(worker.Id),
+                MessageTypes.AssignTask,
+                task.Id,
+                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories), Model: model, Assignment: task.Assignment, Agent: agent, Workspace: task.Workspace));
+            await TaskEvents.AddAsync(transaction, task.Id, TaskEvents.Assigned, worker.Id, timeProvider.GetUtcNow());
+
+            worker.Idle = false;
+            assigned++;
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        if (assigned > 0)
+        {
+            outbox.NotifyEnqueued();
+        }
+
+        return assigned;
+    }
+
+    /// <summary>The model of a task that names none: the workspace model for one on a workspace, else the default. Both are names the default agent knows.</summary>
+    private string? ModelFor(string agent, bool onWorkspace) =>
+        agent != options.Value.DefaultAgent ? null : (onWorkspace ? Setting(options.Value.WorkspaceModel) : null) ?? Setting(options.Value.DefaultModel);
+
+    private static string? Setting(string? model) => string.IsNullOrWhiteSpace(model) ? null : model.Trim();
+
+    /// <summary>
+    /// The task's description, followed for a workspace task by what its working copy holds, and by the
+    /// message left for its next session: a review whose worker is gone, or a person's note on a retry.
+    /// </summary>
+    private static string Prompt(QueuedRow task, IReadOnlyList<TaskRepository> repositories)
+    {
+        var prompt = new StringBuilder(task.Description);
+        if (task.Workspace is not null)
+        {
+            prompt.Append("\n\n").Append(WorkspacePrompt(task.Workspace, repositories));
+        }
+
+        if (task.PendingMessage is not null)
+        {
+            prompt.Append("\n\n").Append(task.PendingMessage);
+        }
+
+        return prompt.ToString();
+    }
+
+    /// <summary>Tells the agent which repositories are in its working copy.</summary>
+    internal static string WorkspacePrompt(string workspace, IReadOnlyList<TaskRepository> repositories)
+    {
+        var text = new StringBuilder("This task runs in the ").Append(workspace).Append(" workspace. ");
+        text.Append(CultureInfo.InvariantCulture, $"The top folder of the working copy is the {repositories[0].Name} repository");
+        var members = repositories.Skip(1).ToList();
+        if (members.Count == 0)
+        {
+            text.Append(", with no others inside it.");
+        }
+        else
+        {
+            text.Append("; inside it are these member repositories:");
+            foreach (var member in members)
+            {
+                text.Append(CultureInfo.InvariantCulture, $"\n- `{member.Path}/` ({member.Name})");
+            }
+        }
+
+        text.Append("\n\nEach of these is a git repository of its own: commit in the one you changed, by its own conventions.");
+        return text.ToString();
+    }
+
+    private sealed class WorkerRow
+    {
+        public string Id { get; init; } = "";
+
+        public string Repositories { get; init; } = "[]";
+
+        public string Workspaces { get; init; } = "[]";
+
+        public string Components { get; init; } = "[]";
+
+        public bool Idle { get; set; }
+
+        public WorkerOffer Offer => field ??= new WorkerOffer(Repositories, Workspaces, Components);
+    }
+
+    private sealed class QueuedRow
+    {
+        public string Id { get; init; } = "";
+        public string Repository { get; init; } = "";
+        public string? Workspace { get; init; }
+        public string Title { get; init; } = "";
+        public string Description { get; init; } = "";
+
+        /// <summary>Review feedback for a task whose earlier worker is gone, to put in the new session's prompt.</summary>
+        public string? PendingMessage { get; init; }
+
+        /// <summary>The agent the task asks for or ran on; null for the default one.</summary>
+        public string? Agent { get; init; }
+
+        public string? Model { get; init; }
+
+        public string? Requires { get; init; }
+
+        /// <summary>The number of the assignment about to be made: one more than the task's last.</summary>
+        public int Assignment { get; init; }
+    }
+
+    private sealed class RepositoryRow
+    {
+        public string TaskId { get; init; } = "";
+        public string Repository { get; init; } = "";
+        public string Path { get; init; } = "";
+        public string? BaseBranch { get; init; }
+        public string Branch { get; init; } = "";
+    }
+}
+
+/// <summary>Runs the <see cref="Scheduler"/> periodically.</summary>
+public sealed class SchedulerService(
+    Scheduler scheduler,
+    IOptions<MasterOptions> options,
+    TimeProvider timeProvider,
+    ILogger<SchedulerService> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(options.Value.SchedulerInterval, timeProvider);
+        do
+        {
+            try
+            {
+                var assigned = await scheduler.AssignQueuedAsync(stoppingToken);
+                if (assigned > 0)
+                {
+                    logger.LogInformation("Assigned {Count} task(s).", assigned);
+                }
+            }
+            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError(ex, "Scheduling failed.");
+            }
+        }
+        while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+}

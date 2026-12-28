@@ -36,7 +36,7 @@ and asked for later.
 - The swarm's streams are in the account of those who are not said to be in another. Naming an account for them would start anew with empty streams.
 - The system account, which has the server read the file again, has a key of its own, so that no other connection can do so.
 - The master writes the file again at every start, but NATS starts first. So the file lets the master in before it ever ran
-  (`AgentSwarm.Master.exe nats-access`, run by the installer), and a key of the master that was removed takes the installer. Of NATS' folder the master may
+  (`Skipestro.Master.exe nats-access`, run by the installer), and a key of the master that was removed takes the installer. Of NATS' folder the master may
   change only `access`: the rest of the server's settings is not its business.
 - While the server reads the file again it refuses good keys too. Whoever connects has to try more than once.
 - A worker may write only to subjects that name it, and read its own commands and the releases. A new subject or stream has to be

@@ -11,9 +11,9 @@ once.
 
 ## Tests against real forges
 
-`AgentSwarm.Forges.IntegrationTests` is built with the solution, but neither `dotnet test --solution` nor CI runs it: its tests are slow and
+`Skipestro.Forges.IntegrationTests` is built with the solution, but neither `dotnet test --solution` nor CI runs it: its tests are slow and
 matter only to what talks to a forge. Run the group of a forge (`-trait Forge=<name>`) after a change to its adapter, and every group after
-one to the contracts in `AgentSwarm.Forges`, `ForgeObserver` or `ForgePublisher`; nothing else tells that a real forge no longer works.
+one to the contracts in `Skipestro.Forges`, `ForgeObserver` or `ForgePublisher`; nothing else tells that a real forge no longer works.
 
 The project is no Microsoft.Testing.Platform application, which is what leaves it out, so `dotnet test` cannot run it: use `dotnet run`,
 with the options of xUnit's own runner after `--`. A group that does not exist runs no test and still succeeds.
@@ -48,7 +48,7 @@ reload the server again.
 
 ## The fake ssh
 
-`tests/AgentSwarm.FakeSsh` stands in for `ssh` and `ssh-keygen`; the host in the tunnel's target picks how a connection
+`tests/Skipestro.FakeSsh` stands in for `ssh` and `ssh-keygen`; the host in the tunnel's target picks how a connection
 goes, and a file beside the key how a command is answered.
 
 ## The scripts on a worker's machine
@@ -58,5 +58,5 @@ and of `hc`. What sshd makes of the key's options is checked by hand only.
 
 ## The fake herdr-core
 
-`tests/AgentSwarm.FakeHc` stands in for `hc connect`: one terminal whose session (`FAKE_HC_MODE`) runs the hooks it
-was given, through the real `AgentSwarm.Worker hook`, and in mode `work`, which the full-cycle tests use, commits a file.
+`tests/Skipestro.FakeHc` stands in for `hc connect`: one terminal whose session (`FAKE_HC_MODE`) runs the hooks it
+was given, through the real `Skipestro.Worker hook`, and in mode `work`, which the full-cycle tests use, commits a file.

@@ -14,7 +14,7 @@
 param(
     [string]$PrivateKey = (Join-Path $HOME '.agentswarm' 'release-key.pem'),
 
-    [string]$PublicKey = (Join-Path $PSScriptRoot '..' 'src' 'AgentSwarm.Messaging' 'release-key.pub.pem')
+    [string]$PublicKey = (Join-Path $PSScriptRoot '..' 'src' 'Skipestro.Messaging' 'release-key.pub.pem')
 )
 
 $ErrorActionPreference = 'Stop'

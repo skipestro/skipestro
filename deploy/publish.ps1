@@ -57,7 +57,7 @@ foreach ($node in @('Master', 'Worker', 'Cli')) {
         Remove-Item $target -Recurse -Force
     }
 
-    dotnet publish (Join-Path $root 'src' "AgentSwarm.$node") --configuration Release --runtime win-x64 --self-contained --output $target "-p:Version=$version"
+    dotnet publish (Join-Path $root 'src' "Skipestro.$node") --configuration Release --runtime win-x64 --self-contained --output $target "-p:Version=$version"
     if ($LASTEXITCODE -ne 0) {
         throw "dotnet publish of the $node failed with exit code $LASTEXITCODE."
     }
@@ -104,7 +104,7 @@ function Compress-Build([string]$Build, [string]$Archive) {
 
 $release = Join-Path $Output 'release'
 if (Test-Path $release) { Remove-Item $release -Recurse -Force }
-$publicKey = Join-Path $root 'src' 'AgentSwarm.Messaging' 'release-key.pub.pem'
+$publicKey = Join-Path $root 'src' 'Skipestro.Messaging' 'release-key.pub.pem'
 if ((Test-Path $SigningKey) -and (Test-Path $publicKey)) {
     $forWorkers = Join-Path $Output 'master' 'release'
     New-Item -ItemType Directory -Path $forWorkers, $release | Out-Null

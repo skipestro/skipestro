@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Skipestro.Worker\Skipestro.Worker.csproj" />
+    <ProjectReference Include="..\Skipestro.FakeHc\Skipestro.FakeHc.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Testcontainers" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
+    <Compile Include="..\Skipestro.Messaging.Tests\TestDatabase.cs" Link="Shared\TestDatabase.cs" />
+    <Compile Include="..\Skipestro.Messaging.Tests\NatsServer.cs" Link="Shared\NatsServer.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

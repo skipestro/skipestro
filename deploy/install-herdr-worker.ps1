@@ -62,7 +62,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$program = 'AgentSwarm.Worker.exe'
+$program = 'Skipestro.Worker.exe'
 
 # `pwsh <script> -Repositories a,b` passes the list as one string.
 $Repositories = @($Repositories -split ',' | Where-Object { $_ })

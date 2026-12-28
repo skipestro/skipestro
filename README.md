@@ -13,11 +13,11 @@ still to do is in the issues, ideas not yet decided on the
 
 | Path | What it is |
 |---|---|
-| `src/AgentSwarm.Contracts` | Message envelope, message types and NATS subjects shared by master and worker |
-| `src/AgentSwarm.Messaging` | SQLite storage, transactional outbox and inbox, NATS publishing and consuming |
-| `src/AgentSwarm.Master` | Master: task API, worker registry, scheduler, worker event handling |
-| `src/AgentSwarm.Cli` | The `agentswarm` command, which sets up the catalog and workers on other machines |
-| `src/AgentSwarm.Worker` | Worker: git worktrees, sessions in herdr terminals, task execution |
+| `src/Skipestro.Contracts` | Message envelope, message types and NATS subjects shared by master and worker |
+| `src/Skipestro.Messaging` | SQLite storage, transactional outbox and inbox, NATS publishing and consuming |
+| `src/Skipestro.Master` | Master: task API, worker registry, scheduler, worker event handling |
+| `src/Skipestro.Cli` | The `agentswarm` command, which sets up the catalog and workers on other machines |
+| `src/Skipestro.Worker` | Worker: git worktrees, sessions in herdr terminals, task execution |
 | `tests/` | .NET tests, including full-cycle tests with a fake herdr-core |
 | `compose.yaml` | Local NATS server with JetStream |
 | `deploy/` | Scripts that build the nodes and install them on Windows |
@@ -49,11 +49,11 @@ The master keeps the repository catalog: the name tasks refer to, the URL worker
 the base branch task branches start from. Start it and add an entry; its API listens on `http://localhost:5080`:
 
 ```powershell
-dotnet run --project src/AgentSwarm.Master
+dotnet run --project src/Skipestro.Master
 ```
 
 ```powershell
-dotnet run --project src/AgentSwarm.Cli -- --key-file src/AgentSwarm.Master/data/access/api-key repository add app --url ssh://git@forge.example/team/app.git --base main
+dotnet run --project src/Skipestro.Cli -- --key-file src/Skipestro.Master/data/access/api-key repository add app --url ssh://git@forge.example/team/app.git --base main
 ```
 
 Whoever calls the master has to send its [key](#the-key-of-the-api). This master made its own beside its database; that of an installed one is found
@@ -81,14 +81,14 @@ and an empty one means none, for a remote git can reach on its own (e.g. a local
 ```powershell
 $env:Worker__SshKeyPath = "C:\keys\worker_key"
 $env:Worker__Repositories__app__SshKeyPath = ""   # a key of its own, none (empty), or left out for the machine's
-dotnet run --project src/AgentSwarm.Worker
+dotnet run --project src/Skipestro.Worker
 ```
 
 Workspaces it takes tasks on ([Workspaces](#workspaces)) are listed apart, in `Worker:Workspaces`; their repositories need no entry of
 their own unless one has a key of its own.
 
 The worker registers with the master, then waits for tasks. It keeps one bare clone per repository under
-`src/AgentSwarm.Worker/data/workspaces/cache` and gives each task a worktree under `.../tasks/<task id>` on the task
+`src/Skipestro.Worker/data/workspaces/cache` and gives each task a worktree under `.../tasks/<task id>` on the task
 branch the master named, started from the fresh base branch. The agent commits its own work; if it leaves changes
 uncommitted, the worker asks it once more to commit them, and fails the task if they remain. After the run the
 worker pushes the task branch, and only it: a history the agent rewrote, such as a rebase onto the base branch,
@@ -444,7 +444,7 @@ Code session, whose tab is named after its first message. With the app running, 
 agentswarm dashboard install
 ```
 
-From a clone it is `dotnet run --project src/AgentSwarm.Cli -- dashboard install`. From then on `agentswarm upgrade` brings the panel to newer versions. Its open copies
+From a clone it is `dotnet run --project src/Skipestro.Cli -- dashboard install`. From then on `agentswarm upgrade` brings the panel to newer versions. Its open copies
 start anew then, and text not sent yet is lost.
 
 List the projects in `~/.config/herdr-app/projects.json`, as in [herdr/projects.example.json](herdr/projects.example.json):
@@ -701,7 +701,7 @@ needs `-Repositories` or `-Workspaces`; the SSH key and the data go only with `-
 ## Tests
 
 ```shell
-dotnet test --solution AgentSwarm.slnx
+dotnet test --solution Skipestro.slnx
 ```
 
 The messaging and full-cycle tests start a NATS container, so Docker must be running. None of the tests call a

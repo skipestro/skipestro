@@ -8,7 +8,7 @@ if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
     throw "dotnet is not on this worker's PATH: run .agentswarm/setup-worker.ps1 as an administrator (see the README)."
 }
 
-dotnet restore AgentSwarm.slnx
+dotnet restore Skipestro.slnx
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # The tests that start containers need Docker; the rest run without it, so its absence is only reported.

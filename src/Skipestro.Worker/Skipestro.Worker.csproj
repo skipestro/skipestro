@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <PropertyGroup>
+    <!-- Relative paths in appsettings.json resolve against the project folder. -->
+    <RunWorkingDirectory>$(MSBuildProjectDirectory)</RunWorkingDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Skipestro.Messaging\Skipestro.Messaging.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Skipestro.Worker.Tests" />
+    <InternalsVisibleTo Include="Skipestro.Forges.IntegrationTests" />
+    <InternalsVisibleTo Include="Skipestro.IntegrationTests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Starts an installed worker; the installer puts it beside the versions. -->
+    <None Include="start.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- What the master runs there over SSH. -->
+    <None Include="control.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The licenses of the packages a build ships with travel with it. -->
+    <None Include="..\..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -73,7 +73,7 @@ $settings = Join-Path $masterData 'appsettings.json'
 # Whatever the data root: the command and the panel in Herdr look here.
 $access = Join-Path $env:ProgramData 'AgentSwarm' 'Access'
 # The source the service's log entries carry in the Application event log; only an administrator can create it.
-$eventSource = 'AgentSwarm.Master'
+$eventSource = 'Skipestro.Master'
 
 . (Join-Path $PSScriptRoot 'NodeSetup.ps1')
 
@@ -108,7 +108,7 @@ if ($Uninstall) {
     return
 }
 
-if (-not (Test-Path (Join-Path $Source 'AgentSwarm.Master.exe'))) {
+if (-not (Test-Path (Join-Path $Source 'Skipestro.Master.exe'))) {
     throw "No master build in '$Source'. Run deploy/publish.ps1 first, or point -Source at a build."
 }
 
@@ -172,7 +172,7 @@ if (-not (Test-Path $settings)) {
     Write-Host "Wrote the settings: $settings"
 }
 
-Set-NodeService $masterService 'AgentSwarm Master' "`"$(Join-Path $masterProgram 'AgentSwarm.Master.exe')`"" 'Schedules AgentSwarm tasks onto workers and serves the API.' @($natsService)
+Set-NodeService $masterService 'AgentSwarm Master' "`"$(Join-Path $masterProgram 'Skipestro.Master.exe')`"" 'Schedules AgentSwarm tasks onto workers and serves the API.' @($natsService)
 Grant-ServiceAccess (Join-Path $masterData 'data') $masterService
 Protect-Secret $settings $masterService
 Set-KeyFolder $access $masterService $userSid
@@ -187,7 +187,7 @@ Set-NodeSettingsVariable $masterService $settings (@{
 
 # NATS starts before the master, so it has to know the master's key by then.
 Invoke-WithEnvironment ($natsSettings + @{ AGENTSWARM_CONFIG = $settings }) {
-    & (Join-Path $masterProgram 'AgentSwarm.Master.exe') nats-access
+    & (Join-Path $masterProgram 'Skipestro.Master.exe') nats-access
     if ($LASTEXITCODE -ne 0) { throw "The keys for NATS could not be made (exit code $LASTEXITCODE)." }
 }
 
@@ -223,7 +223,7 @@ foreach ($dependent in $dependents) {
     Write-Host "Started $dependent again, which stopping NATS had stopped."
 }
 
-Write-Host "The master $(Get-ProgramVersion (Join-Path $masterProgram 'AgentSwarm.Master.exe')) is running: $Url/ (settings: $settings)."
+Write-Host "The master $(Get-ProgramVersion (Join-Path $masterProgram 'Skipestro.Master.exe')) is running: $Url/ (settings: $settings)."
 Write-Host "$User may use it, with the key in $access."
 Write-Host 'NATS lets in only workers whose key the master has; for one that does not come online: agentswarm worker add user@host.'
 Write-Host 'The panel in Herdr has to know the key too: agentswarm dashboard install, in a new terminal, without administrator rights.'

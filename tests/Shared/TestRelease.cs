@@ -1,9 +1,9 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
-using AgentSwarm.Messaging.Releases;
+using Skipestro.Messaging.Releases;
 
-namespace AgentSwarm.Tests.Shared;
+namespace Skipestro.Tests.Shared;
 
 /// <summary>A signed release: by default of a worker that consists of one text file, or of the files of a folder.</summary>
 internal sealed class TestRelease : IDisposable
