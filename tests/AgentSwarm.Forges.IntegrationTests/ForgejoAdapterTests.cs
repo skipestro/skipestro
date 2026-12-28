@@ -1,9 +1,9 @@
-using AgentSwarm.Forges;
 using AgentSwarm.Forges.Forgejo;
 
-namespace AgentSwarm.IntegrationTests;
+namespace AgentSwarm.Forges.IntegrationTests;
 
 /// <summary>The Forgejo adapter against a real Forgejo: one server, one repository per test.</summary>
+[Trait("Forge", "Forgejo")]
 public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : IClassFixture<ForgejoAdapterTests.Fixture>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

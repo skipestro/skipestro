@@ -8,7 +8,7 @@ using System.Text.Json.Nodes;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 
-namespace AgentSwarm.IntegrationTests;
+namespace AgentSwarm.Forges.IntegrationTests;
 
 /// <summary>
 /// A throw-away Forgejo in Docker, with an admin user <c>root</c> that plays the human: it owns the

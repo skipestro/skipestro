@@ -5,9 +5,18 @@ title: Testing
 ## What the tests start
 
 No test calls a model. Messaging and the full-cycle tests start a `nats:2.11` container via
-Testcontainers; the Forgejo tests start `codeberg.org/forgejo/forgejo:<version>-rootless` (pinned in
+Testcontainers; the tests against a real Forgejo start `codeberg.org/forgejo/forgejo:<version>-rootless` (pinned in
 `ForgejoServer`), whose pull requests update asynchronously after a push — wait for them rather than asserting at
 once.
+
+## Tests against real forges
+
+`AgentSwarm.Forges.IntegrationTests` is built with the solution, but neither `dotnet test --solution` nor CI runs it: its tests are slow and
+matter only to what talks to a forge. Run the group of a forge (`-trait Forge=<name>`) after a change to its adapter, and every group after
+one to the contracts in `AgentSwarm.Forges`, `ForgeObserver` or `ForgePublisher`; nothing else tells that a real forge no longer works.
+
+The project is no Microsoft.Testing.Platform application, which is what leaves it out, so `dotnet test` cannot run it: use `dotnet run`,
+with the options of xUnit's own runner after `--`. A group that does not exist runs no test and still succeeds.
 
 ## Linux in CI, Windows here
 

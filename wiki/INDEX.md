@@ -21,7 +21,7 @@
 
 - [build-run.md](build-run.md) — build and test platform, analyzers as errors, central package versions,
   CI's runner, the machine's old git
-- [testing.md](testing.md) — what CI on Linux leaves out, containers the tests start, helpers shared across test
+- [testing.md](testing.md) — tests against real forges, what CI on Linux leaves out, containers the tests start, helpers shared across test
   projects, test hosts, the fake herdr-core
 - [architecture.md](architecture.md) — projects and their dependencies, SQLite schemas and migrations,
   configuration binding

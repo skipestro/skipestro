@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AgentSwarm.IntegrationTests;
 using AgentSwarm.Master;
 using AgentSwarm.Master.Catalog;
 using AgentSwarm.Master.Tasks;
@@ -15,13 +16,14 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
-namespace AgentSwarm.IntegrationTests;
+namespace AgentSwarm.Forges.IntegrationTests;
 
 /// <summary>
 /// A master and a worker against real NATS and Forgejo servers, with a fake herdr-core in place of the
 /// agent: an issue assigned to the bot becomes a pull request, a review asking for changes is worked
 /// into it by the same session, and the merge ends the task.
 /// </summary>
+[Trait("Forge", "Forgejo")]
 public sealed class ForgejoFullCycleTests : IAsyncLifetime
 {
     private readonly NatsServer _nats = new();

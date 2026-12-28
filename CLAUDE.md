@@ -14,7 +14,8 @@ does and why is in the wiki below; work still to do is in the Forgejo issues.
 
 ```shell
 dotnet build AgentSwarm.slnx
-dotnet test --solution AgentSwarm.slnx                      # all .NET tests; needs Docker running
+dotnet test --solution AgentSwarm.slnx                      # all .NET tests but those against real forges; needs Docker running
+dotnet run --project tests/AgentSwarm.Forges.IntegrationTests -- -trait Forge=Forgejo   # those of one forge, on demand
 dotnet test --project tests/AgentSwarm.Master.Tests          # one project
 dotnet test --project tests/AgentSwarm.Worker.Tests -- --filter-method "*Successful_run*"   # one test
 docker compose up -d                                         # local NATS with JetStream for manual runs

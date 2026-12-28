@@ -11,6 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="AgentSwarm.Worker.Tests" />
+    <InternalsVisibleTo Include="AgentSwarm.Forges.IntegrationTests" />
     <InternalsVisibleTo Include="AgentSwarm.IntegrationTests" />
   </ItemGroup>
   <ItemGroup>
