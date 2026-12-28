@@ -205,8 +205,8 @@ public sealed class CatalogCommandsTests : IDisposable
         _master.Repositories["app"] = new RepositoryInfo($"git@forge:{remote.Replace('\\', '/')}", "main");
 
         // An ssh that runs what git asks of the forge right here.
-        _machine.Programs = Directory.CreateDirectory(Path.Combine(_folder, "bin")).FullName;
-        var ssh = Path.Combine(_machine.Programs, "ssh");
+        var ssh = Path.Combine(_folder, "ssh");
+        _machine.Ssh = ssh;
         const string Forge = "#!/bin/sh\nfor last; do :; done\n";
         await File.WriteAllTextAsync(ssh, $"{Forge}exec sh -c \"$last\"\n", Ct);
         if (!OperatingSystem.IsWindows())
@@ -309,14 +309,25 @@ public sealed class CatalogCommandsTests : IDisposable
     {
         public string LocalAppData { get; set; } = "";
 
-        /// <summary>A folder whose programs come before those of the machine.</summary>
-        public string? Programs { get; set; }
+        /// <summary>
+        /// What git runs in place of the machine's ssh. It is named to git by its path: git.exe of Git for Windows may put the folder
+        /// with its own ssh before all others on the PATH.
+        /// </summary>
+        public string? Ssh { get; set; }
 
         public Task<ProgramResult> RunAsync(string program, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
         {
             Assert.Equal("ssh", program);
-            var path = Programs is null ? "" : $"$env:PATH = {RemoteScripts.Quote(Programs + Path.PathSeparator)} + $env:PATH\n";
-            var script = $"$env:LOCALAPPDATA = {RemoteScripts.Quote(LocalAppData)}\n{path}{Encoding.Unicode.GetString(Convert.FromBase64String(arguments[^1].Split(' ')[^1]))}";
+            var git = Ssh is null
+                ? ""
+                : $$"""
+                  function git {
+                      $env:GIT_SSH_COMMAND = $env:GIT_SSH_COMMAND -replace '^ssh ', {{RemoteScripts.Quote($"\"{Ssh.Replace('\\', '/')}\" ")}}
+                      & (Get-Command git -CommandType Application -TotalCount 1) @args
+                  }
+
+                  """;
+            var script = $"$env:LOCALAPPDATA = {RemoteScripts.Quote(LocalAppData)}\n{git}{Encoding.Unicode.GetString(Convert.FromBase64String(arguments[^1].Split(' ')[^1]))}";
             return new SystemPrograms().RunAsync(
                 "pwsh", ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(script))], cancellationToken);
         }
