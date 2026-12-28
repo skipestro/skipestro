@@ -11,11 +11,16 @@ internal sealed record RepositoryInfo(
 
 internal sealed record WorkspaceInfo(string Root, IReadOnlyDictionary<string, string> Members, IReadOnlyList<string>? Requires = null);
 
+/// <summary>A project of the catalog, by the names of what is in it; not one on a forge, which is a <see cref="ProjectInfo"/>.</summary>
+internal sealed record ProjectEntry(IReadOnlyList<string> Repositories, IReadOnlyList<string> Workspaces);
+
+/// <summary>The catalog; <paramref name="Projects"/> is missing from a master that knows none.</summary>
 internal sealed record CatalogInfo(
     IReadOnlyDictionary<string, RepositoryInfo> Repositories,
     IReadOnlyDictionary<string, WorkspaceInfo> Workspaces,
     IReadOnlyDictionary<string, ForgeInfo> Forges,
-    IReadOnlyList<string> ForgeTypes);
+    IReadOnlyList<string> ForgeTypes,
+    IReadOnlyDictionary<string, ProjectEntry>? Projects = null);
 
 /// <summary>A repository on a forge that the master's user there can write to.</summary>
 internal sealed record ProjectInfo(string Project, string Url, string DefaultBranch);
@@ -40,6 +45,10 @@ internal interface ICatalogMaster
     Task SaveRepositoryAsync(string name, RepositoryInfo repository, CancellationToken cancellationToken);
 
     Task SaveWorkspaceAsync(string name, WorkspaceInfo workspace, CancellationToken cancellationToken);
+
+    Task SaveProjectAsync(string name, ProjectEntry project, CancellationToken cancellationToken);
+
+    Task RemoveProjectAsync(string name, CancellationToken cancellationToken);
 
     Task RemoveForgeAsync(string name, CancellationToken cancellationToken);
 

@@ -13,7 +13,7 @@ internal sealed record WorkspaceOptions(string? Root = null, IReadOnlyList<strin
     public bool Any => Root is not null || Members is { Count: > 0 } || Requires is { Count: > 0 };
 }
 
-/// <summary>Shows and changes the master's catalog: its forges, repositories and workspaces. What is not given is asked for.</summary>
+/// <summary>Shows and changes the master's catalog: its forges, repositories, workspaces and projects. What is not given is asked for.</summary>
 internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master, RepositoryReach reach)
 {
     private const string Clear = "-";
@@ -244,6 +244,60 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
     public Task RemoveWorkspaceAsync(string name, bool yes, CancellationToken cancellationToken) =>
         RemoveAsync($"the workspace '{name}'; its repositories stay", yes, () => master.RemoveWorkspaceAsync(name, cancellationToken));
 
+    public async Task ListProjectsAsync(CancellationToken cancellationToken)
+    {
+        var projects = Projects(await master.GetCatalogAsync(cancellationToken));
+        if (projects.Count == 0)
+        {
+            terminal.Write("There are no projects.");
+            return;
+        }
+
+        List<string[]> rows = [["PROJECT", "REPOSITORIES", "WORKSPACES"]];
+        rows.AddRange(projects.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new[] { p.Key, Listed(p.Value.Repositories), Listed(p.Value.Workspaces) }));
+        Table(rows);
+    }
+
+    public async Task AddProjectAsync(string name, IReadOnlyList<string>? repositories, IReadOnlyList<string>? workspaces, CancellationToken cancellationToken)
+    {
+        var catalog = await master.GetCatalogAsync(cancellationToken);
+        Absent(Projects(catalog), name, "project");
+        await master.SaveProjectAsync(name, InProject(catalog, null, repositories, workspaces), cancellationToken);
+        terminal.Write($"Added the project '{name}'.");
+    }
+
+    public async Task EditProjectAsync(string name, IReadOnlyList<string>? repositories, IReadOnlyList<string>? workspaces, CancellationToken cancellationToken)
+    {
+        var catalog = await master.GetCatalogAsync(cancellationToken);
+        var before = Present(Projects(catalog), name, "project");
+        await master.SaveProjectAsync(name, InProject(catalog, before, repositories, workspaces), cancellationToken);
+        terminal.Write($"Changed the project '{name}'.");
+    }
+
+    public Task RemoveProjectAsync(string name, bool yes, CancellationToken cancellationToken) =>
+        RemoveAsync($"the project '{name}'; what is in it stays", yes, () => master.RemoveProjectAsync(name, cancellationToken));
+
+    private static IReadOnlyDictionary<string, ProjectEntry> Projects(CatalogInfo catalog) => catalog.Projects ?? new Dictionary<string, ProjectEntry>();
+
+    /// <summary>What a project is to hold: as given, or chosen from lists if nothing is.</summary>
+    private ProjectEntry InProject(CatalogInfo catalog, ProjectEntry? before, IReadOnlyList<string>? repositories, IReadOnlyList<string>? workspaces)
+    {
+        if (repositories is { Count: > 0 } || workspaces is { Count: > 0 })
+        {
+            return new ProjectEntry(Required(repositories, before?.Repositories), Required(workspaces, before?.Workspaces));
+        }
+
+        Someone("Name what is in it with --repository and --workspace.");
+        return new ProjectEntry(
+            Chosen("Repositories in it", catalog.Repositories.Keys, before?.Repositories), Chosen("Workspaces in it", catalog.Workspaces.Keys, before?.Workspaces));
+
+        IReadOnlyList<string> Chosen(string question, IEnumerable<string> names, IReadOnlyList<string>? there)
+        {
+            var choices = names.Order(StringComparer.Ordinal).Select(n => new Choice(n, Selected: there?.Contains(n) == true)).ToList();
+            return choices.Count == 0 ? [] : terminal.Choose(question, choices);
+        }
+    }
+
     private async Task<IReadOnlyList<ProjectInfo>> ProjectsAsync(CatalogInfo catalog, string forge, string? name, RepositoryOptions options, CancellationToken cancellationToken)
     {
         // Nothing to ask the forge for.
@@ -338,7 +392,7 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
     private static RepositoryInfo Made(RepositoryOptions options, string url, string branch, string? forge, string? project) => new(
         options.Url ?? url, options.BaseBranch ?? branch, Given(options.BranchTemplate), forge, project, Required(options.Requires, null));
 
-    /// <summary>The requirements given, or those there were; a single empty one clears them.</summary>
+    /// <summary>The names given, or those there were; a single empty one clears them.</summary>
     private static IReadOnlyList<string> Required(IReadOnlyList<string>? given, IReadOnlyList<string>? before) =>
         given is { Count: > 0 } ? [.. given.Where(r => r.Length > 0)] : before ?? [];
 

@@ -3,7 +3,7 @@ using System.CommandLine.Parsing;
 
 namespace Skipestro.Cli.Catalog;
 
-/// <summary>The commands <c>forge</c>, <c>repository</c> and <c>workspace</c> as they are typed.</summary>
+/// <summary>The commands <c>forge</c>, <c>repository</c>, <c>workspace</c> and <c>project</c> as they are typed.</summary>
 internal static class CatalogCommandLine
 {
     public static IEnumerable<Command> Create(Func<ParseResult, Func<CatalogCommands, Task>, Task<int>> run)
@@ -11,6 +11,7 @@ internal static class CatalogCommandLine
         yield return Forge(run);
         yield return Repository(run);
         yield return Workspace(run);
+        yield return Project(run);
     }
 
     /// <summary>Reads an address, which System.CommandLine has no parser for.</summary>
@@ -67,7 +68,7 @@ internal static class CatalogCommandLine
         var name = new Argument<string>("name") { Description = "The repository's name in the catalog." };
         var newName = new Argument<string?>("name") { Description = "Its name in the catalog; by default its own.", Arity = ArgumentArity.ZeroOrOne };
         var forge = new Option<string?>("--forge") { Description = "The forge it is on; empty for none." };
-        var project = new Option<string?>("--project") { Description = "Its path on the forge, such as team/app." };
+        var project = new Option<string?>("--project") { Description = "Its path on the forge, such as team/app; no project of the catalog." };
         var url = new Option<string?>("--url") { Description = "The URL workers clone it from and push to; by default the forge's SSH address." };
         var branch = new Option<string?>("--base") { Description = "The branch tasks start from; by default the forge's." };
         var template = new Option<string?>("--branch-template") { Description = "How its task branches are named, such as feature/{issue}-{slug}; empty for the master's." };
@@ -108,6 +109,24 @@ internal static class CatalogCommandLine
         var remove = new Command("remove", "Remove a workspace no unfinished task is on.") { name, yes };
         remove.SetAction((parsed, ct) => run(parsed, c => c.RemoveWorkspaceAsync(parsed.GetValue(name)!, parsed.GetValue(yes), ct)));
         return new Command("workspace", "Repositories worked on together.") { add, list, edit, remove };
+    }
+
+    private static Command Project(Func<ParseResult, Func<CatalogCommands, Task>, Task<int>> run)
+    {
+        var name = new Argument<string>("name") { Description = "The project's name." };
+        var repositories = new Option<string[]>("--repository") { Description = "A repository of the catalog in it; may be repeated, and replaces those there were, an empty one with none." };
+        var workspaces = new Option<string[]>("--workspace") { Description = "A workspace in it; may be repeated, and replaces those there were, an empty one with none." };
+        var yes = Yes();
+
+        var add = new Command("add", "Make a project; without options what is in it is chosen from lists.") { name, repositories, workspaces };
+        add.SetAction((parsed, ct) => run(parsed, c => c.AddProjectAsync(parsed.GetValue(name)!, parsed.GetValue(repositories), parsed.GetValue(workspaces), ct)));
+        var list = new Command("list", "List the projects.");
+        list.SetAction((parsed, ct) => run(parsed, c => c.ListProjectsAsync(ct)));
+        var edit = new Command("edit", "Change a project; without options what is in it is chosen from lists.") { name, repositories, workspaces };
+        edit.SetAction((parsed, ct) => run(parsed, c => c.EditProjectAsync(parsed.GetValue(name)!, parsed.GetValue(repositories), parsed.GetValue(workspaces), ct)));
+        var remove = new Command("remove", "Remove a project; what is in it stays.") { name, yes };
+        remove.SetAction((parsed, ct) => run(parsed, c => c.RemoveProjectAsync(parsed.GetValue(name)!, parsed.GetValue(yes), ct)));
+        return new Command("project", "Repositories and workspaces the panel in Herdr shows together.") { add, list, edit, remove };
     }
 
     private static Option<bool> Yes() => new("--yes", "-y") { Description = "Do not ask." };

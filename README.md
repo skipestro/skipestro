@@ -59,10 +59,10 @@ dotnet run --project src/Skipestro.Cli -- --key-file src/Skipestro.Master/data/a
 Whoever calls the master has to send its [key](#the-key-of-the-api). This master made its own beside its database; that of an installed one is found
 without `--key-file`.
 
-[Installed](#installing-the-command), that program is on the PATH as `skipestro`, as which it goes here from now on. `skipestro repository`, `skipestro workspace` and
-`skipestro forge` each `add`, `list`, `edit` and `remove`; at a terminal they ask for what is not given, and `--help` tells the options.
+[Installed](#installing-the-command), that program is on the PATH as `skipestro`, as which it goes here from now on. `skipestro repository`, `skipestro workspace`,
+`skipestro project` and `skipestro forge` each `add`, `list`, `edit` and `remove`; at a terminal they ask for what is not given, and `--help` tells the options.
 The catalog is in the master's database and changes while it runs. What unfinished tasks need cannot be removed. The commands use the API: `GET /catalog`, and
-`PUT` and `DELETE` on `/repositories/<name>`, `/workspaces/<name>` and `/forges/<name>`, an entry always as a whole. A catalog in the settings (`Master:Repositories`, `Master:Workspaces`, `Master:Forges`), where it used to be, is taken over at the first start
+`PUT` and `DELETE` on `/repositories/<name>`, `/workspaces/<name>`, `/projects/<name>` and `/forges/<name>`, an entry always as a whole. A catalog in the settings (`Master:Repositories`, `Master:Workspaces`, `Master:Forges`), where it used to be, is taken over at the first start
 with one and not read again; take it out of there then, the tokens above all.
 
 Task branches are named once, when a task is created, from a template: `Master:BranchTemplate`
@@ -327,6 +327,17 @@ settings. By default the agent may edit files and run any command in Bash or Pow
 and test; for anything not allowed there it asks in its terminal and waits. Nothing limits how long a session runs or what
 it costs: stop its task if it runs away.
 What keeps it in bounds is the account it runs as, which should have no administrator rights.
+
+### Projects
+
+A project groups repositories and workspaces for you, and changes nothing for tasks and workers. Something may be in several projects or in none:
+
+```powershell
+skipestro project add "Online shop"                           # choose from lists
+skipestro project add "Online shop" --workspace shop --repository backend --repository frontend
+```
+
+A repository or workspace removed from the catalog leaves its projects too.
 
 ### Components
 

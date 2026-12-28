@@ -11,6 +11,9 @@ public sealed record CatalogContent(
     IReadOnlyDictionary<string, CatalogWorkspace> Workspaces,
     IReadOnlyDictionary<string, ForgeOptions> Forges)
 {
+    /// <summary>What a person groups their work by. Tasks and workers know nothing of it, and the settings never held any.</summary>
+    public IReadOnlyDictionary<string, CatalogProject> Projects { get; init; } = new Dictionary<string, CatalogProject>();
+
     public static CatalogContent Empty { get; } = Of(new MasterOptions());
 
     /// <summary>The catalog the settings hold.</summary>
@@ -35,6 +38,9 @@ public sealed record CatalogContent(
             .Order(StringComparer.Ordinal)
             .ToList();
 }
+
+/// <summary>Repositories and workspaces of the catalog, by name, that a person sees together. Each may be in several projects or in none.</summary>
+public sealed record CatalogProject(IReadOnlyList<string> Repositories, IReadOnlyList<string> Workspaces);
 
 /// <summary>The catalog as it is now, for those who read it.</summary>
 public interface ICatalog

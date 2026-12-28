@@ -197,6 +197,40 @@ public sealed class CatalogServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Project_groups_what_is_in_the_catalog_and_loses_what_is_removed()
+    {
+        var catalog = await LoadAsync(Settings());
+
+        Assert.Equal(CatalogChange.Done, await catalog.SaveProjectAsync("Online shop", new CatalogProject(["app", "api"], ["shop"]), Ct));
+        var wrong = await catalog.SaveProjectAsync("a/b", new CatalogProject(["ghost"], ["nowhere"]), Ct);
+        Assert.Equal(3, wrong.Errors.Count);
+
+        Assert.Equal(CatalogChange.Done, await catalog.RemoveWorkspaceAsync("shop", Ct));
+        Assert.Equal(CatalogChange.Done, await catalog.RemoveRepositoryAsync("app", Ct));
+        foreach (var content in new[] { catalog.Current, (await LoadAsync(new MasterOptions())).Current })
+        {
+            var (name, project) = Assert.Single(content.Projects);
+            Assert.Equal("Online shop", name);
+            Assert.Equal(["api"], project.Repositories);
+            Assert.Empty(project.Workspaces);
+        }
+
+        Assert.Equal(CatalogChange.Done, await catalog.RemoveProjectAsync("Online shop", Ct));
+        Assert.Equal(CatalogChange.NotFound, await catalog.RemoveProjectAsync("Online shop", Ct));
+        Assert.Empty((await LoadAsync(new MasterOptions())).Current.Projects);
+    }
+
+    [Theory]
+    [InlineData("Test project", true)]
+    [InlineData("Магазин", true)]
+    [InlineData("", false)]
+    [InlineData(" shop", false)]
+    [InlineData("..", false)]
+    [InlineData("shop/api", false)]
+    [InlineData("shop\n", false)]
+    public void Project_name_is_free_but_for_slashes(string name, bool fits) => Assert.Equal(fits, CatalogRules.IsProjectName(name));
+
+    [Fact]
     public async Task Repository_and_workspace_stay_while_their_tasks_have_not_ended()
     {
         var catalog = await LoadAsync(Settings());

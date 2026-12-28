@@ -423,6 +423,10 @@ public sealed class RestorePointTests : IDisposable
 
         public Task SaveWorkspaceAsync(string name, WorkspaceInfo workspace, CancellationToken cancellationToken) => throw new NotSupportedException();
 
+        public Task SaveProjectAsync(string name, ProjectEntry project, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task RemoveProjectAsync(string name, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task RemoveForgeAsync(string name, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task RemoveRepositoryAsync(string name, CancellationToken cancellationToken) => throw new NotSupportedException();

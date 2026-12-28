@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
+using Skipestro.Master.Catalog;
 using Skipestro.Master.Forges;
 using Skipestro.Master.Tasks;
 using Skipestro.Master.Workers;
@@ -36,6 +37,21 @@ public sealed record McpTaskWait(TaskView Task, bool TimedOut, string? Report, I
 public sealed record McpImportedIssue(bool Created, TaskView Task);
 
 /// <summary>
+/// A repository tasks can be put on: the address workers clone it from, and if it is on a forge, that one's web address and the
+/// repository's path there.
+/// </summary>
+public sealed record McpRepository(string Name, string Url, string BaseBranch, string? ForgeUrl, string? ForgePath);
+
+/// <summary>Repositories worked on together: the root and its members, each with its folder inside the root.</summary>
+public sealed record McpWorkspace(string Name, string Root, IReadOnlyDictionary<string, string> Members);
+
+/// <summary>A person's grouping of repositories and workspaces.</summary>
+public sealed record McpProject(string Name, IReadOnlyList<string> Repositories, IReadOnlyList<string> Workspaces);
+
+/// <summary>What tasks can be put on.</summary>
+public sealed record McpCatalog(IReadOnlyList<McpRepository> Repositories, IReadOnlyList<McpWorkspace> Workspaces, IReadOnlyList<McpProject> Projects);
+
+/// <summary>
 /// The master's MCP tools: the same operations as the HTTP API, over the same services, for an
 /// agent that drives tasks end to end. A refusal comes back as a tool error with the API's reason.
 /// </summary>
@@ -50,6 +66,7 @@ public sealed class SwarmTools(
     TaskDeletion deletion,
     TaskReview review,
     WorkerRegistry workers,
+    ICatalog catalog,
     IOptions<MasterOptions> options)
 {
     /// <summary>
@@ -193,6 +210,19 @@ public sealed class SwarmTools(
             var left = timeout - elapsed;
             await Task.Delay(left < options.Value.Mcp.WaitPollInterval ? left : options.Value.Mcp.WaitPollInterval, cancellationToken);
         }
+    }
+
+    [McpServerTool(Name = "list_repositories", ReadOnly = true)]
+    [Description("Lists what tasks can be put on: the catalog's repositories and workspaces, by the names create_task takes, and the projects they are grouped in. " +
+        "To find the repository a local clone is of, compare its origin with url, or with forgeUrl and forgePath: the clone may use another protocol or port.")]
+    public McpCatalog ListRepositories()
+    {
+        var now = catalog.Current;
+        return new McpCatalog(
+            [.. now.Repositories.OrderBy(r => r.Key, StringComparer.Ordinal).Select(r =>
+                new McpRepository(r.Key, r.Value.Url, r.Value.BaseBranch, now.Forges.GetValueOrDefault(r.Value.Forge ?? "")?.Url, r.Value.Project))],
+            [.. now.Workspaces.OrderBy(w => w.Key, StringComparer.Ordinal).Select(w => new McpWorkspace(w.Key, w.Value.Root, w.Value.Members))],
+            [.. now.Projects.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => new McpProject(p.Key, p.Value.Repositories, p.Value.Workspaces))]);
     }
 
     [McpServerTool(Name = "create_task")]

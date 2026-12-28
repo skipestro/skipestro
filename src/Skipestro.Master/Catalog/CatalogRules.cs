@@ -54,6 +54,12 @@ internal static partial class CatalogRules
             errors.AddRange(WorkspaceErrors(catalog, $"Workspace '{name}'", workspace));
         }
 
+        foreach (var (name, project) in catalog.Projects)
+        {
+            errors.AddRange(project.Repositories.Where(r => !catalog.Repositories.ContainsKey(r)).Select(r => $"Project '{name}': the repository '{r}' is not in the catalog."));
+            errors.AddRange(project.Workspaces.Where(w => !catalog.Workspaces.ContainsKey(w)).Select(w => $"Project '{name}': the workspace '{w}' is not in the catalog."));
+        }
+
         return errors;
     }
 
@@ -74,6 +80,10 @@ internal static partial class CatalogRules
 
     /// <summary>A name is a folder on the workers, a key of their settings and a part of labels.</summary>
     public static bool IsName(string name) => Name().IsMatch(name);
+
+    /// <summary>A project's name is only for people. Without a slash, which separates it from what is in it in Herdr's names, and would in an address.</summary>
+    public static bool IsProjectName(string name) =>
+        name.Length <= 60 && name == name.Trim() && name.Any(char.IsLetterOrDigit) && !name.Any(c => c is '/' or '\\' || char.IsControl(c));
 
     /// <summary>Git takes the author as <c>name &lt;address&gt;</c> on one line.</summary>
     private static IEnumerable<string> AuthorErrors(string where, ForgeOptions forge)

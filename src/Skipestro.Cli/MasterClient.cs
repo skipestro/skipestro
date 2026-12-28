@@ -156,6 +156,11 @@ internal sealed class MasterClient(Uri address, MasterKey key) : IMaster, ICatal
     public Task SaveWorkspaceAsync(string name, WorkspaceInfo workspace, CancellationToken cancellationToken) =>
         ChangeAsync(HttpMethod.Put, "workspaces", name, workspace, cancellationToken);
 
+    public Task SaveProjectAsync(string name, ProjectEntry project, CancellationToken cancellationToken) =>
+        ChangeAsync(HttpMethod.Put, "projects", name, project, cancellationToken);
+
+    public Task RemoveProjectAsync(string name, CancellationToken cancellationToken) => ChangeAsync(HttpMethod.Delete, "projects", name, null, cancellationToken);
+
     public Task RemoveForgeAsync(string name, CancellationToken cancellationToken) => ChangeAsync(HttpMethod.Delete, "forges", name, null, cancellationToken);
 
     public Task RemoveRepositoryAsync(string name, CancellationToken cancellationToken) => ChangeAsync(HttpMethod.Delete, "repositories", name, null, cancellationToken);

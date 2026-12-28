@@ -214,7 +214,8 @@ public sealed class CatalogService(
 
                 await ForgetIssuesAsync(connection, transaction, name);
                 await connection.ExecuteAsync("DELETE FROM repositories WHERE name = @name", new { name }, transaction);
-                return (Current with { Repositories = Without(Current.Repositories, name) }, CatalogChange.Done);
+                var projects = await InProjectsAsync(connection, transaction, p => p with { Repositories = [.. p.Repositories.Where(r => r != name)] });
+                return (Current with { Repositories = Without(Current.Repositories, name), Projects = projects }, CatalogChange.Done);
             },
             cancellationToken);
 
@@ -251,7 +252,43 @@ public sealed class CatalogService(
                 }
 
                 await connection.ExecuteAsync("DELETE FROM workspaces WHERE name = @name", new { name }, transaction);
-                return (Current with { Workspaces = Without(Current.Workspaces, name) }, CatalogChange.Done);
+                var projects = await InProjectsAsync(connection, transaction, p => p with { Workspaces = [.. p.Workspaces.Where(w => w != name)] });
+                return (Current with { Workspaces = Without(Current.Workspaces, name), Projects = projects }, CatalogChange.Done);
+            },
+            cancellationToken);
+
+    /// <summary>Adds a project or replaces the one of that name.</summary>
+    public Task<CatalogChange> SaveProjectAsync(string name, CatalogProject project, CancellationToken cancellationToken) =>
+        ChangeAsync(
+            async (connection, transaction) =>
+            {
+                List<string> errors = CatalogRules.IsProjectName(name)
+                    ? []
+                    : [$"'{name}' cannot be the name of a project: at most 60 characters, a letter or digit among them, no slashes."];
+                var content = Current with { Projects = With(Current.Projects, name, project) };
+                errors.AddRange(CatalogRules.Errors(content, ForgeTypes));
+                if (errors.Count > 0)
+                {
+                    return (null, new CatalogChange(errors));
+                }
+
+                await WriteProjectAsync(connection, transaction, name, project);
+                return (content, CatalogChange.Done);
+            },
+            cancellationToken);
+
+    /// <summary>Removes a project; what was in it stays.</summary>
+    public Task<CatalogChange> RemoveProjectAsync(string name, CancellationToken cancellationToken) =>
+        ChangeAsync(
+            async (connection, transaction) =>
+            {
+                if (!Current.Projects.ContainsKey(name))
+                {
+                    return (null, CatalogChange.NotFound);
+                }
+
+                await connection.ExecuteAsync("DELETE FROM projects WHERE name = @name", new { name }, transaction);
+                return (Current with { Projects = Without(Current.Projects, name) }, CatalogChange.Done);
             },
             cancellationToken);
 
@@ -356,7 +393,9 @@ public sealed class CatalogService(
                 w => w.Name,
                 w => new CatalogWorkspace { Root = w.Root, Members = Parse<Dictionary<string, string>>(w.Members), Requires = Parse<List<string>>(w.Requires) },
                 StringComparer.Ordinal);
-        return new CatalogContent(repositories, workspaces, forges);
+        var projects = (await connection.QueryAsync<ProjectRow>("SELECT name AS Name, repositories AS Repositories, workspaces AS Workspaces FROM projects ORDER BY name"))
+            .ToDictionary(p => p.Name, p => new CatalogProject(Parse<List<string>>(p.Repositories), Parse<List<string>>(p.Workspaces)), StringComparer.Ordinal);
+        return new CatalogContent(repositories, workspaces, forges) { Projects = projects };
     }
 
     /// <summary>The settings' token and its app, which stand in where none can be kept but go only to the address they stand beside.</summary>
@@ -433,6 +472,28 @@ public sealed class CatalogService(
             new { name, workspace.Root, members = JsonSerializer.Serialize(workspace.Members), requires = JsonSerializer.Serialize(workspace.Requires) },
             transaction);
 
+    private static Task<int> WriteProjectAsync(IDbConnection connection, IDbTransaction transaction, string name, CatalogProject project) =>
+        connection.ExecuteAsync(
+            """
+            INSERT INTO projects (name, repositories, workspaces) VALUES (@name, @repositories, @workspaces)
+            ON CONFLICT (name) DO UPDATE SET repositories = excluded.repositories, workspaces = excluded.workspaces
+            """,
+            new { name, repositories = JsonSerializer.Serialize(project.Repositories), workspaces = JsonSerializer.Serialize(project.Workspaces) },
+            transaction);
+
+    /// <summary>Takes something out of all projects: grouping what there is keeps nothing from being removed.</summary>
+    private async Task<IReadOnlyDictionary<string, CatalogProject>> InProjectsAsync(
+        IDbConnection connection, IDbTransaction transaction, Func<CatalogProject, CatalogProject> without)
+    {
+        var projects = Current.Projects.ToDictionary(p => p.Key, p => without(p.Value), StringComparer.Ordinal);
+        foreach (var (name, project) in projects)
+        {
+            await WriteProjectAsync(connection, transaction, name, project);
+        }
+
+        return projects;
+    }
+
     private Task<int> MarkKeptAsync(IDbConnection connection, IDbTransaction transaction) =>
         connection.ExecuteAsync(
             "INSERT INTO catalog_kept (since) SELECT @now WHERE NOT EXISTS (SELECT 1 FROM catalog_kept)",
@@ -483,6 +544,13 @@ public sealed class CatalogService(
         public string? Forge { get; init; }
         public string? Project { get; init; }
         public string Requires { get; init; } = "[]";
+    }
+
+    private sealed class ProjectRow
+    {
+        public string Name { get; init; } = "";
+        public string Repositories { get; init; } = "[]";
+        public string Workspaces { get; init; } = "[]";
     }
 
     private sealed class WorkspaceRow

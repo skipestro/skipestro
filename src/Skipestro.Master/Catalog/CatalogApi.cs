@@ -16,6 +16,9 @@ public sealed record RepositoryRequest(
 /// <summary>A workspace as asked for, whole.</summary>
 public sealed record WorkspaceRequest(string? Root, IReadOnlyDictionary<string, string>? Members = null, IReadOnlyList<string>? Requires = null);
 
+/// <summary>A project as asked for, whole: names of the catalog's repositories and workspaces.</summary>
+public sealed record ProjectRequest(IReadOnlyList<string>? Repositories = null, IReadOnlyList<string>? Workspaces = null);
+
 /// <summary>A forge as told: whether there is a token, never which.</summary>
 public sealed record ForgeView(string Type, string Url, bool HasToken, string? AuthorName, string? AuthorEmail, string? AppId = null);
 
@@ -23,7 +26,8 @@ public sealed record CatalogView(
     IReadOnlyDictionary<string, CatalogRepository> Repositories,
     IReadOnlyDictionary<string, CatalogWorkspace> Workspaces,
     IReadOnlyDictionary<string, ForgeView> Forges,
-    IReadOnlyList<string> ForgeTypes);
+    IReadOnlyList<string> ForgeTypes,
+    IReadOnlyDictionary<string, CatalogProject> Projects);
 
 /// <summary>Whether the forge of a repository gives the master a token for git on the workers, or why it refuses; never which.</summary>
 public sealed record GitTokenView(bool Given, string? Error = null);
@@ -84,6 +88,11 @@ internal static class CatalogApi
         app.MapDelete("/workspaces/{name}", async (string name, CatalogService catalog, CancellationToken ct) =>
             Answer(await catalog.RemoveWorkspaceAsync(name, ct)));
 
+        app.MapPut("/projects/{name}", async (string name, ProjectRequest request, CatalogService catalog, CancellationToken ct) =>
+            Answer(await catalog.SaveProjectAsync(name, new CatalogProject(Each(request.Repositories), Each(request.Workspaces)), ct)));
+        app.MapDelete("/projects/{name}", async (string name, CatalogService catalog, CancellationToken ct) =>
+            Answer(await catalog.RemoveProjectAsync(name, ct)));
+
         app.MapPut("/forges/{name}", async (string name, ForgeRequest request, CatalogService catalog, CancellationToken ct) =>
             Answer(await catalog.SaveForgeAsync(name, request, ct)));
         app.MapDelete("/forges/{name}", async (string name, CatalogService catalog, CancellationToken ct) =>
@@ -115,7 +124,8 @@ internal static class CatalogApi
             now.Repositories,
             now.Workspaces,
             now.Forges.ToDictionary(f => f.Key, f => new ForgeView(f.Value.Type, f.Value.Url, f.Value.Token.Length > 0, f.Value.AuthorName, f.Value.AuthorEmail, f.Value.AppId), StringComparer.Ordinal),
-            catalog.ForgeTypes);
+            catalog.ForgeTypes,
+            now.Projects);
     }
 
     private static IResult Answer(CatalogChange change) => change switch
@@ -125,6 +135,8 @@ internal static class CatalogApi
         { Errors.Count: > 0 } => Results.BadRequest(new { error = string.Join(" ", change.Errors) }),
         _ => Results.NoContent(),
     };
+
+    private static List<string> Each(IReadOnlyList<string>? names) => [.. (names ?? []).Distinct(StringComparer.Ordinal)];
 
     private static string? Given(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 }

@@ -51,6 +51,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
             new TaskDeletion(_db.Database, outbox),
             new TaskReview(_db.Database, new FakeForges([]), control, NullLogger<TaskReview>.Instance),
             _registry,
+            new FakeCatalog(options.Value),
             options);
     }
 
@@ -70,6 +71,14 @@ public sealed class SwarmToolsTests : IAsyncLifetime
 
         Assert.Equal(("app", "Fix", "Do it.", "haiku", SwarmTaskStatus.Queued), (task.Repository, task.Title, task.Description, task.Model, task.Status));
         Assert.Equal(task.Id, Assert.Single(await _store.ListAsync(Ct)).Id);
+    }
+
+    [Fact]
+    public void Repositories_are_listed_with_what_a_clone_is_told_by()
+    {
+        var app = Assert.Single(_tools.ListRepositories().Repositories);
+
+        Assert.Equal(new McpRepository("app", "ssh://git@forge/app.git", "main", null, null), app);
     }
 
     [Fact]

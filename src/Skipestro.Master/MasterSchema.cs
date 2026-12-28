@@ -538,5 +538,16 @@ internal static class MasterSchema
             -- With it, the token is the app's private key.
             ALTER TABLE forges ADD COLUMN app_id TEXT;
             """),
+        new(
+            50,
+            "projects",
+            """
+            -- What a person sees together; JSON arrays of names in repositories and workspaces.
+            CREATE TABLE projects (
+                name         TEXT PRIMARY KEY,
+                repositories TEXT NOT NULL,
+                workspaces   TEXT NOT NULL
+            );
+            """),
     ];
 }

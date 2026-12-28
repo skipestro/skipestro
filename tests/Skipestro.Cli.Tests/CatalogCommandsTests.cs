@@ -169,6 +169,27 @@ public sealed class CatalogCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task Project_holds_what_is_chosen_from_lists_or_given()
+    {
+        await _commands.ListProjectsAsync(Ct);
+        Assert.Equal("There are no projects.", Assert.Single(_terminal.Lines));
+
+        _master.Repositories["api"] = new RepositoryInfo("x", "main");
+        _master.Workspaces["shop"] = new WorkspaceInfo("app", new Dictionary<string, string>());
+        _master.Projects = new() { ["Online shop"] = new ProjectEntry(["api"], ["shop"]) };
+        _terminal.Chosen["Repositories"] = ["app"];
+        await _commands.EditProjectAsync("Online shop", null, null, Ct);
+
+        _terminal.Interactive = false;
+        await _commands.EditProjectAsync("Online shop", null, [""], Ct);
+        await _commands.AddProjectAsync("Tools", ["app", "api"], null, Ct);
+
+        Assert.Equal(["project Online shop [app] [shop]", "project Online shop [api] []", "project Tools [app,api] []"], _master.Changes);
+        await Assert.ThrowsAsync<CliException>(() => _commands.AddProjectAsync("Third", null, null, Ct));
+        await Assert.ThrowsAsync<CliException>(() => _commands.AddProjectAsync("Online shop", ["app"], null, Ct));
+    }
+
+    [Fact]
     public async Task Nothing_is_removed_without_a_yes()
     {
         _terminal.Interactive = false;
@@ -345,6 +366,11 @@ public sealed class CatalogCommandsTests : IDisposable
         public Dictionary<string, RepositoryInfo> Repositories { get; } =
             new() { ["app"] = new("ssh://git@forge/team/app.git", "main", "x/{slug}", "main", "team/app", ["docker"]) };
 
+        public Dictionary<string, WorkspaceInfo> Workspaces { get; } = [];
+
+        /// <summary>None from a master that knows no projects.</summary>
+        public Dictionary<string, ProjectEntry>? Projects { get; set; }
+
         public List<string> ForgeTypes { get; } = ["forgejo"];
 
         public List<string> Changes { get; } = [];
@@ -352,7 +378,7 @@ public sealed class CatalogCommandsTests : IDisposable
         public string? ForgeError { get; set; }
 
         public Task<CatalogInfo> GetCatalogAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new CatalogInfo(Repositories, new Dictionary<string, WorkspaceInfo>(), Forges, ForgeTypes));
+            Task.FromResult(new CatalogInfo(Repositories, Workspaces, Forges, ForgeTypes, Projects));
 
         public Task<IReadOnlyList<ProjectInfo>> GetProjectsAsync(string forge, CancellationToken cancellationToken) =>
             ForgeError is null
@@ -373,6 +399,11 @@ public sealed class CatalogCommandsTests : IDisposable
 
         public Task SaveWorkspaceAsync(string name, WorkspaceInfo workspace, CancellationToken cancellationToken) =>
             Note($"workspace {name} {workspace.Root} {string.Join(',', workspace.Members.Select(m => $"{m.Key}={m.Value}"))} [{string.Join(',', workspace.Requires ?? [])}]");
+
+        public Task SaveProjectAsync(string name, ProjectEntry project, CancellationToken cancellationToken) =>
+            Note($"project {name} [{string.Join(',', project.Repositories)}] [{string.Join(',', project.Workspaces)}]");
+
+        public Task RemoveProjectAsync(string name, CancellationToken cancellationToken) => Note($"remove project {name}");
 
         public Task RemoveForgeAsync(string name, CancellationToken cancellationToken) => Note($"remove forge {name}");
 

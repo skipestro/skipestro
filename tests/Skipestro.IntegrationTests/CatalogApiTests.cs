@@ -51,6 +51,8 @@ public sealed class CatalogApiTests : IAsyncLifetime, IDisposable
             using var added = await http.PutAsJsonAsync("/repositories/app", new RepositoryRequest(_repo.RepositoryPath), ct);
             using var workspace = await http.PutAsJsonAsync("/workspaces/shop", new WorkspaceRequest("app"), ct);
             Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NoContent), (added.StatusCode, workspace.StatusCode));
+            using var grouped = await http.PutAsJsonAsync("/projects/Online%20shop", new ProjectRequest(["app", "app"]), ct);
+            Assert.Equal(HttpStatusCode.NoContent, grouped.StatusCode);
             using var created = await http.PostAsJsonAsync("/tasks", new { repository = "app", title = "Fix" }, ct);
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
 
@@ -59,6 +61,7 @@ public sealed class CatalogApiTests : IAsyncLifetime, IDisposable
             var catalog = JsonDocument.Parse(text).RootElement;
             Assert.True(catalog.GetProperty("forges").GetProperty("main").GetProperty("hasToken").GetBoolean());
             Assert.Equal("app", catalog.GetProperty("workspaces").GetProperty("shop").GetProperty("root").GetString());
+            Assert.Equal(["app"], catalog.GetProperty("projects").GetProperty("Online shop").GetProperty("repositories").EnumerateArray().Select(r => r.GetString()));
             Assert.Equal(["forgejo", "github"], catalog.GetProperty("forgeTypes").EnumerateArray().Select(t => t.GetString()));
 
             // Nothing listens where the forge is said to be.
