@@ -5,9 +5,13 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\AgentSwarm.Forges.Forgejo\AgentSwarm.Forges.Forgejo.csproj" />
+    <ProjectReference Include="..\..\src\AgentSwarm.Forges.GitHub\AgentSwarm.Forges.GitHub.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Shared\ManualClock.cs" Link="Shared\ManualClock.cs" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using AgentSwarm.Forges.Forgejo;
+using AgentSwarm.Forges.GitHub;
 using AgentSwarm.Master.Catalog;
 using AgentSwarm.Master.Events;
 using AgentSwarm.Master.Forges;
@@ -115,6 +116,7 @@ public static class MasterApp
         builder.Services.AddHostedService<MasterMessagingService>();
         builder.Services.AddHostedService<SchedulerService>();
         builder.Services.AddForgejo();
+        builder.Services.AddGitHub();
         builder.Services.AddSingleton<IForgeRegistry, ForgeRegistry>();
         builder.Services.AddSingleton<ForgeObserver>();
         builder.Services.AddSingleton<ForgePublisher>();

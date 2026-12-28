@@ -4,6 +4,7 @@
     <Project Path="src/AgentSwarm.Contracts/AgentSwarm.Contracts.csproj" />
     <Project Path="src/AgentSwarm.Forges/AgentSwarm.Forges.csproj" />
     <Project Path="src/AgentSwarm.Forges.Forgejo/AgentSwarm.Forges.Forgejo.csproj" />
+    <Project Path="src/AgentSwarm.Forges.GitHub/AgentSwarm.Forges.GitHub.csproj" />
     <Project Path="src/AgentSwarm.Master/AgentSwarm.Master.csproj" />
     <Project Path="src/AgentSwarm.Messaging/AgentSwarm.Messaging.csproj" />
     <Project Path="src/AgentSwarm.Worker/AgentSwarm.Worker.csproj" />

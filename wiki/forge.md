@@ -5,11 +5,22 @@ title: Forge Flow
 What a forge means for the tasks is in the master's `Forges/`: `ForgeObserver` acts on what is seen there, `ForgePublisher` writes to
 it, and `ForgeSyncService` runs both for each forge on its own, so that one that is slow or down holds up no other.
 How to talk to a forge, and how and when to look at it, is in its adapter ([architecture.md](architecture.md)): an
-`IIssueTracker`, an `IForge` and an `IForgeWatcher`, for which `PollingForgeWatcher` does unless the forge offers better. Forgejo's is the only one.
+`IIssueTracker`, an `IForge` and an `IForgeWatcher`, for which `PollingForgeWatcher` does unless the forge offers better. Neither Forgejo's nor GitHub's does.
 
 An adapter turns every failure of its API, a timeout too, into a `ForgeException`: callers catch nothing else, so
 any other exception stops work that has nothing to do with that forge. A timeout of `HttpClient` looks like a cancellation, which
 is easily missed.
+
+## What GitHub does differently
+
+- Pull requests are issues too and come in the same list, so they are taken out of it.
+- An issue moved to another repository redirects there. Redirects are not followed, or the issue would pass for one of this repository. A
+  renamed repository answers all requests that way, and none of its issues are gone by that: the catalog has to be given the new name.
+- What the bot has no right to may be dropped without an error (assignees) or answered with 404.
+- A limit on requests holds for the bot as a whole, and asking on makes it last longer. So the adapter sends nothing until it is over; it is told from
+  a want of rights, a 403 as well, by the headers and the text.
+- A repository with a merge queue takes no merge from the master: its pull requests are merged on GitHub.
+- The bot cannot ask for changes on its own pull requests, so the tests against GitHub, with one user, leave reviews out.
 
 ## Watching a forge
 
@@ -65,7 +76,7 @@ closed while a review is worked in or while the task is stopped:
 
 A review is an instruction to the agent, and on a public repository anyone may write one. So an adapter leaves out those of people without
 write access, and those their reviewer has lifted by approving since, which a new session would work in again. Forgejo does not let the bot
-ask for the rights of others, but calls a decision that counts `official`, and dismisses it itself once its reviewer makes another.
+ask for the rights of others, but calls a decision that counts `official`, and dismisses it itself once its reviewer makes another. GitHub tells the rights, but keeps a review as it was.
 
 A review is new to a session that was not given it as it reads now: `session_reviews` has the id and a hash of the text of each one
 given, by session. An order of ids would not do, since a review may get its id when it is begun and be submitted after later ones. So
@@ -83,11 +94,12 @@ whose remarks are also left as a comment, decline closes the pull requests and e
 called first and the task changed after, so a decision that failed halfway is made by asking again.
 
 - Only the commit the worker reported (`task_changes.commit_sha`) is merged; a branch someone moved is refused.
-- The way of merging and deleting the branch follow the repository's own defaults on Forgejo.
+- The way of merging and deleting the branch follow the repository's own defaults on the forge. GitHub deletes the branch itself; its
+  default way is that of the bot, which is the last one the bot used, if the repository allows it.
 - Pull requests of several repositories cannot be merged as one: a refused one leaves the task in review with the
   others merged already, which the error names.
 - Forgejo answers "try again later" both while it checks a fresh push and for a conflict; the adapter retries for
-  about ten seconds and then calls it a conflict.
+  about ten seconds and then calls it a conflict. GitHub tells the two apart.
 - A task that changed nothing is decided on by its report ([tasks.md](tasks.md)). Sent back to a new session, it takes the report along,
   as no branch has it.
 - A repository on no forge has nothing to merge: accepting ends the task and names the branch left.

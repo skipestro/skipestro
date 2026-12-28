@@ -2,7 +2,7 @@
 
 A master node schedules coding tasks onto worker nodes; each worker runs a session of a coding agent, such as Claude Code, for the task in a
 git worktree and reports its progress, result and cost back over NATS JetStream. What it does today: a master and
-workers on one machine, tasks from Forgejo issues or entered by hand, single repositories and workspaces of several,
+workers on one machine, tasks from issues on Forgejo or GitHub or entered by hand, single repositories and workspaces of several,
 pull requests followed through review to the merge, questions from the agent answered in its terminal, a board in Herdr that follows
 the tasks and starts failed ones again, and scripts that install the master as a Windows service and workers for a user
 of theirs, with repositories provisioning workers through hooks. How it works and why is in [wiki/](wiki/INDEX.md); work
@@ -105,15 +105,22 @@ Tokens are counted per model response as the sessions run; their cost comes from
 in `Master:Pricing` (US dollars per million tokens of input, cache write, cache read and output, by model id), so
 on a subscription it shows what the tokens would have cost, and a model missing there counts its tokens only.
 
-### Tasks from Forgejo
+### Tasks from Forgejo and GitHub
 
-The master takes tasks from Forgejo issues and opens a pull request for each. It acts as a bot user of its own:
-create one, give it write access to the repositories, create an API token for it with the scopes `read:user` (the
-master learns from it whose issues to take), `write:issue` and `write:repository`, and give each worker's SSH key
-write access: as the key of a machine user with write access, or as a deploy key per repository. Then tell the master about the forge and put the repository on it:
+The master takes tasks from the issues of a forge and opens a pull request for each. It acts as a bot user of its own:
+create one, give it write access to the repositories, create an API token for it, and give each worker's SSH key
+write access: as the key of a machine user with write access, or as a deploy key per repository
+(GitHub takes a key for one repository only, so with several there it has to be the bot's own).
+
+The token needs, on Forgejo, the scopes `read:user` (the master learns from it whose issues to take), `write:issue` and `write:repository`; on
+GitHub it is a classic personal access token with the scope `repo`. A fine-grained one does not do for a repository the bot is only a
+collaborator of. The bot has to accept GitHub's invitation to the repository first.
+
+Then tell the master about the forge and put the repository on it:
 
 ```powershell
-agentswarm forge add forgejo --url https://forgejo.example/    # asks for the token
+agentswarm forge add forgejo --type forgejo --url https://forgejo.example/    # asks for the token
+agentswarm forge add github --type github --url https://github.com/           # or a GitHub Enterprise Server
 agentswarm repository add                                      # choose from those the bot can write to
 agentswarm repository add app --project team/app               # or name one
 ```
@@ -128,7 +135,7 @@ An open issue nobody is assigned to is listed as a draft (see *Drafts* below) an
 agent. An open issue assigned to the bot becomes a task, once: the task's state lives in the master and is shown in the
 overview in Herdr, and the master tells the issue by comments when it takes it, when the pull request waits for review, when
 a review is worked in, and why the task failed or was cancelled. The pull request says `Closes #<issue>`, so
-merging it closes the issue and ends the task. A review that requests changes sends its comments to the same agent session, which pushes to the
+merging it closes the issue and ends the task. A review that requests changes, by someone with write access, sends its comments to the same agent session, which pushes to the
 same pull request; closing the pull request without merging cancels the task. A failed or cancelled task is
 started again from the master, with the button in the overview or `curl -H "$AUTH" -X POST http://localhost:5080/tasks/<id>/retry`,
 as a new session that starts from what earlier attempts pushed; a note typed there (or
@@ -137,11 +144,11 @@ assigned throughout. Issues are polled every minute and pull requests every two
 minutes (`Master:IssuePollInterval`, `Master:PullRequestPollInterval`).
 
 The agent's commits are by the bot: its full name (its login if it has none) with the worker's id added, such as
-`AgentSwarm bot [worker-1]`, and its email, so Forgejo links them to the bot's account. The master sends them with
+`AgentSwarm bot [worker-1]`, and its email, so the forge links them to the bot's account. The master sends them with
 each task and the worker writes them into the repository's cached clone; it needs no settings for it. Commits in a
 repository that is not on a forge are by `AgentSwarm [<worker id>] <agentswarm@localhost>`. To have the task
 branches go away once their pull requests are merged, turn on *Delete pull request branch after merge by default*
-in each repository's settings on Forgejo.
+(on GitHub *Automatically delete head branches*) in each repository's settings.
 
 The task works on the issue's repository. A label puts it elsewhere: `repo:backend` on that repository
 (`Master:RepositoryLabelPrefix`), `workspace:shop` on a whole workspace with the issue's repository in it
@@ -236,7 +243,7 @@ queues the draft as it stands; assigning it to a person or closing it removes th
 
 ### Reviewing a task
 
-A task in review is decided on with its pull requests on Forgejo, or without leaving the master, beside its changes in
+A task in review is decided on with its pull requests on the forge, or without leaving the master, beside its changes in
 Herdr or with the API. A task that needed no changes, such as a question or an investigation, comes to review with its
 agent's report instead: "View report" in Herdr shows it; the task's issue is told only that there is one.
 

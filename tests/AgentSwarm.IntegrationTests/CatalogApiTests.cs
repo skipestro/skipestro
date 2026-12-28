@@ -59,7 +59,7 @@ public sealed class CatalogApiTests : IAsyncLifetime, IDisposable
             var catalog = JsonDocument.Parse(text).RootElement;
             Assert.True(catalog.GetProperty("forges").GetProperty("main").GetProperty("hasToken").GetBoolean());
             Assert.Equal("app", catalog.GetProperty("workspaces").GetProperty("shop").GetProperty("root").GetString());
-            Assert.Equal("forgejo", Assert.Single(catalog.GetProperty("forgeTypes").EnumerateArray()).GetString());
+            Assert.Equal(["forgejo", "github"], catalog.GetProperty("forgeTypes").EnumerateArray().Select(t => t.GetString()));
 
             // Nothing listens where the forge is said to be.
             using var projects = await http.GetAsync("/forges/main/projects", ct);
