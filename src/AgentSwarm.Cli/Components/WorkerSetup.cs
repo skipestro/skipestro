@@ -161,7 +161,7 @@ internal sealed class WorkerSetup(
         await DescribeAsync(id, tunnel.Target, await library.ReadAsync(cancellationToken) ?? Nothing, cancellationToken);
     }
 
-    /// <summary>Sees to it that a worker that was just added has a description, with these components in it.</summary>
+    /// <summary>Sees to it that a worker that was just added has a description, with the address it was added by and these components in it.</summary>
     public async Task DescribeAddedAsync(string id, string target, IReadOnlyList<string> components, CancellationToken cancellationToken)
     {
         if (!descriptions.Has(id))
@@ -180,6 +180,13 @@ internal sealed class WorkerSetup(
         }
 
         var description = descriptions.Read(id);
+        if (description.Target != target)
+        {
+            terminal.Write($"Its description now has the address {target} in place of {description.Target}.");
+            description = description with { Target = target };
+            descriptions.Save(id, description);
+        }
+
         foreach (var component in components.Where(c => !description.Components.ContainsKey(c)))
         {
             description = description.With(component, new Dictionary<string, string>());

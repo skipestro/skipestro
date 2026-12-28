@@ -50,6 +50,18 @@ public sealed class WorkerCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task Another_address_of_a_worker_goes_into_its_description_which_stays_otherwise()
+    {
+        _descriptions.Save("laptop-7", new WorkerDescription("agent@192.168.1.7", ["docs"], ["shop"], new Dictionary<string, IReadOnlyDictionary<string, string>>()));
+
+        await _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app"]), Ct);
+
+        var description = _descriptions.Read("laptop-7");
+        Assert.Equal(("agent@laptop", "docs", "shop"), (description.Target, Assert.Single(description.Repositories), Assert.Single(description.Workspaces)));
+        Assert.Contains(_terminal.Lines, l => l.Contains("agent@192.168.1.7", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task What_to_take_tasks_on_is_asked_for_when_not_given()
     {
         _terminal.Chosen["Repositories"] = ["app", "docs"];
