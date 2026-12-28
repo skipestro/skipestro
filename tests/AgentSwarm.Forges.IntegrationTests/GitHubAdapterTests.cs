@@ -7,14 +7,16 @@ using AgentSwarm.Forges.GitHub;
 namespace AgentSwarm.Forges.IntegrationTests;
 
 /// <summary>
-/// The GitHub adapter against github.com itself, in the repository <c>TestRepo</c> the user of the token may push to. Branches
+/// The GitHub adapter against github.com itself, in the repository <c>TestRepo</c> the bot may push to. Branches
 /// are deleted again; issues and pull requests can only be closed.
 /// </summary>
-/// <remarks>Reviews that ask for changes are left out: GitHub takes none from a pull request's own author, the only user here.</remarks>
+/// <remarks>Reviews that ask for changes are left out: GitHub takes none from a pull request's own author, the only one here.</remarks>
 [Trait("Forge", "GitHub")]
 public sealed class GitHubAdapterTests : IAsyncLifetime
 {
     private const string TokenVariable = "AGENTSWARM_GITHUB_TOKEN";
+    private const string AppVariable = "AGENTSWARM_GITHUB_APP_ID";
+    private const string AppKeyVariable = "AGENTSWARM_GITHUB_APP_KEY_FILE";
 
     private readonly string _prefix = $"agentswarm-test/{Guid.NewGuid():N}";
     private readonly List<string> _branches = [];
@@ -22,6 +24,7 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
     private readonly List<long> _pulls = [];
     private GitHubAdapter? _adapter;
     private HttpClient? _http;
+    private GitHubApp? _app;
     private ForgeProject? _project;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -34,18 +37,24 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        // One set after the terminal was opened is found too.
-        var token = Environment.GetEnvironmentVariable(TokenVariable);
-        if (string.IsNullOrEmpty(token) && OperatingSystem.IsWindows())
+        var (token, app, keyFile) = (Variable(TokenVariable), Variable(AppVariable), Variable(AppKeyVariable));
+        Assert.SkipWhen(
+            token is null && (app is null || keyFile is null),
+            $"Set {AppVariable} and {AppKeyVariable} to a GitHub App and the file of its private key, or {TokenVariable} to the token of a user.");
+        if (app is not null && keyFile is not null)
         {
-            token = Environment.GetEnvironmentVariable(TokenVariable, EnvironmentVariableTarget.User);
+            var key = await File.ReadAllTextAsync(keyFile, Ct);
+            _adapter = new GitHubAdapter(new Uri("https://github.com"), key, TimeProvider.System, app);
+            _app = new GitHubApp(app, key, Client, new HttpClientHandler(), TimeProvider.System);
+            _http = Client(new GitHubAppHandler(_app, new HttpClientHandler()));
+        }
+        else
+        {
+            _adapter = new GitHubAdapter(new Uri("https://github.com"), token!, TimeProvider.System);
+            _http = Client(new HttpClientHandler());
+            _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
 
-        Assert.SkipWhen(string.IsNullOrEmpty(token), $"Set {TokenVariable} to a token of the bot on GitHub.");
-        _adapter = new GitHubAdapter(new Uri("https://github.com"), token!, TimeProvider.System);
-        _http = new HttpClient { BaseAddress = new Uri("https://api.github.com/") };
-        _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("AgentSwarm", null));
         _project = Assert.Single(await _adapter.GetProjectsAsync(Ct), p => p.Project.EndsWith("/TestRepo", StringComparison.Ordinal));
     }
 
@@ -68,6 +77,7 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
 
         _adapter?.Dispose();
         _http?.Dispose();
+        _app?.Dispose();
     }
 
     [Fact]
@@ -125,6 +135,19 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
         await Adapter.ClosePullRequestAsync(Project, conflicting.Number, Ct);
         Assert.Equal(PullRequestState.ClosedWithoutMerge, (await Adapter.GetPullRequestAsync(Project, conflicting.Number, Ct)).State);
     }
+
+    private static HttpClient Client(HttpMessageHandler handler)
+    {
+        var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.github.com/") };
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("AgentSwarm", null));
+        return client;
+    }
+
+    /// <summary>One set after the terminal was opened is found too.</summary>
+    private static string? Variable(string name) =>
+        Environment.GetEnvironmentVariable(name) is { Length: > 0 } value
+            ? value
+            : OperatingSystem.IsWindows() ? Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User) : null;
 
     private Uri Api(string path) => new($"repos/{Project}/{path}", UriKind.Relative);
 

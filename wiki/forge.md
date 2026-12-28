@@ -21,6 +21,9 @@ is easily missed.
   a want of rights, a 403 as well, by the headers and the text.
 - A repository with a merge queue takes no merge from the master: its pull requests are merged on GitHub.
 - The bot cannot ask for changes on its own pull requests, so the tests against GitHub, with one user, leave reviews out.
+- A GitHub App (`GitHubApp`) has a token for an hour, by its private key, and is told nothing of `user/repos`. Of the repositories it is installed for GitHub
+  says `push: false` whatever its rights, so these are read from the token's `permissions`. A token is of one installation, that is of one
+  account; an app installed for several is refused rather than one of them picked.
 
 ## Watching a forge
 

@@ -18,8 +18,8 @@ one to the contracts in `AgentSwarm.Forges`, `ForgeObserver` or `ForgePublisher`
 The project is no Microsoft.Testing.Platform application, which is what leaves it out, so `dotnet test` cannot run it: use `dotnet run`,
 with the options of xUnit's own runner after `--`. A group that does not exist runs no test and still succeeds.
 
-Those of GitHub go to github.com, in the repository `TestRepo` of the bot whose token is in `AGENTSWARM_GITHUB_TOKEN`; without it they are skipped, which
-is no failure either. They leave closed issues and pull requests behind, which GitHub lets nobody delete.
+Those of GitHub go to github.com, in the repository `TestRepo` the bot may write to: a GitHub App (`AGENTSWARM_GITHUB_APP_ID`, and the file of its private key in
+`AGENTSWARM_GITHUB_APP_KEY_FILE`), else the user whose token is in `AGENTSWARM_GITHUB_TOKEN`. Without either they are skipped, which is no failure. They leave closed issues and pull requests behind, which GitHub lets nobody delete.
 
 ## Linux in CI, Windows here
 

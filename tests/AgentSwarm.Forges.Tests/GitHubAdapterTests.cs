@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json.Nodes;
 using AgentSwarm.Forges.GitHub;
 using AgentSwarm.Tests.Shared;
@@ -19,7 +18,7 @@ public sealed class GitHubAdapterTests : IDisposable
 
     public GitHubAdapterTests()
     {
-        _adapter = new GitHubAdapter(new Uri("https://github.com"), "token", _clock, _gitHub);
+        _adapter = new GitHubAdapter(new Uri("https://github.com"), "token", _clock, handler: _gitHub);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -37,7 +36,7 @@ public sealed class GitHubAdapterTests : IDisposable
     public async Task Address_of_the_api_follows_from_that_of_the_site(string site, string api)
     {
         _gitHub.On($"PATCH {new Uri(api).AbsolutePath}/issues/5", Issue(5).ToJsonString());
-        using var adapter = new GitHubAdapter(new Uri(site), "token", _clock, _gitHub);
+        using var adapter = new GitHubAdapter(new Uri(site), "token", _clock, handler: _gitHub);
 
         await adapter.CloseIssueAsync("team/app", 5, Ct);
 
@@ -315,41 +314,4 @@ public sealed class GitHubAdapterTests : IDisposable
         ["archived"] = archived,
         ["permissions"] = new JsonObject { ["push"] = push },
     }.ToJsonString();
-
-    /// <summary>Answers by method and path, each time with the next of the answers given, and with the last from then on.</summary>
-    private sealed class FakeGitHub : HttpMessageHandler
-    {
-        private readonly Dictionary<string, Queue<Func<HttpResponseMessage>>> _answers = [];
-
-        public List<(string Method, string Url, string Body, string? Authorization, string UserAgent)> Requests { get; } = [];
-
-        public void On(string request, params string[] bodies) =>
-            _answers[request] = new(bodies.Select(b => (Func<HttpResponseMessage>)(() => Answer(b, HttpStatusCode.OK))));
-
-        public void On(string request, string body, HttpStatusCode status, Action<HttpResponseMessage>? change = null)
-        {
-            HttpResponseMessage Next()
-            {
-                var response = Answer(body, status);
-                change?.Invoke(response);
-                return response;
-            }
-
-            _answers[request] = new([Next]);
-        }
-
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
-            Requests.Add((request.Method.Method, request.RequestUri!.AbsoluteUri, body, request.Headers.Authorization?.ToString(), request.Headers.UserAgent.ToString()));
-            var key = $"{request.Method} {request.RequestUri.PathAndQuery}";
-            var answers = _answers.GetValueOrDefault(key) ?? throw new InvalidOperationException($"Not expected: {key}");
-            var response = (answers.Count > 1 ? answers.Dequeue() : answers.Peek())();
-            response.RequestMessage = request;
-            return response;
-        }
-
-        private static HttpResponseMessage Answer(string body, HttpStatusCode status) =>
-            new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
-    }
 }

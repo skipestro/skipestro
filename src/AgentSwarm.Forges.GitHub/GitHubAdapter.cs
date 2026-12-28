@@ -15,13 +15,15 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
 
     private readonly ForgeHttpClient _api;
     private readonly Uri _site;
+    private readonly GitHubApp? _app;
     private readonly string _graphQl;
 
     /// <param name="url">Where people open GitHub, e.g. <c>https://github.com</c>.</param>
-    /// <param name="token">A personal access token of the user the master acts as.</param>
-    /// <param name="timeProvider">Tells when a limit on requests is over.</param>
+    /// <param name="secret">A personal access token of the user the master acts as, or the private key of the app.</param>
+    /// <param name="timeProvider">Tells when a limit on requests is over, and when the token of an app ends.</param>
+    /// <param name="appId">The GitHub App the master acts as; null for a user.</param>
     /// <param name="handler">Answers in place of GitHub, for tests.</param>
-    public GitHubAdapter(Uri url, string token, TimeProvider timeProvider, HttpMessageHandler? handler = null)
+    public GitHubAdapter(Uri url, string secret, TimeProvider timeProvider, string? appId = null, HttpMessageHandler? handler = null)
     {
         ArgumentNullException.ThrowIfNull(url);
         var root = new Uri(url.GetLeftPart(UriPartial.Authority) + "/");
@@ -30,20 +32,38 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
         _graphQl = isGitHubCom ? "https://api.github.com/graphql" : new Uri(root, "api/graphql").AbsoluteUri;
 
         // Followed, the redirect of an issue that was moved to another repository would pass it off as one of this.
-        var http = new HttpClient(new RateLimitHandler(handler ?? new HttpClientHandler { AllowAutoRedirect = false }, timeProvider))
+        var limited = new RateLimitHandler(handler ?? new HttpClientHandler { AllowAutoRedirect = false }, timeProvider);
+        HttpClient http;
+        if (appId is null)
         {
-            BaseAddress = isGitHubCom ? new Uri("https://api.github.com/") : new Uri(root, "api/v3/"),
-        };
-        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        http.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
+            http = Client(limited);
+            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", secret);
+        }
+        else
+        {
+            _app = new GitHubApp(appId, secret, Client, limited, timeProvider);
+            http = Client(new GitHubAppHandler(_app, limited));
+        }
 
-        // GitHub refuses requests without one.
-        http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("AgentSwarm", null));
         _api = new ForgeHttpClient("GitHub", http);
+
+        HttpClient Client(HttpMessageHandler through)
+        {
+            var client = new HttpClient(through) { BaseAddress = isGitHubCom ? new Uri("https://api.github.com/") : new Uri(root, "api/v3/") };
+            client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+            client.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
+
+            // GitHub refuses requests without one.
+            client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("AgentSwarm", null));
+            return client;
+        }
     }
 
-    public void Dispose() => _api.Dispose();
+    public void Dispose()
+    {
+        _api.Dispose();
+        _app?.Dispose();
+    }
 
     public IssueAddress? FindAddress(string url) => IssueUrl.Read(_site, url);
 
@@ -254,12 +274,32 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
 
     public async Task<IReadOnlyList<ForgeProject>> GetProjectsAsync(CancellationToken cancellationToken)
     {
-        var projects = await _api.GetAllAsync<ProjectDto>(page => $"user/repos?per_page={PageSize}&page={page}", PageSize, cancellationToken);
+        var projects = await (_app is null
+            ? _api.GetAllAsync<ProjectDto>(page => $"user/repos?per_page={PageSize}&page={page}", PageSize, cancellationToken)
+            : InstalledAsync(_app, cancellationToken));
         return projects
-            .Where(p => p is { Archived: false, Permissions.Push: true })
+            .Where(p => !p.Archived && (_app is not null || p.Permissions?.Push == true))
             .Select(p => new ForgeProject(p.FullName, p.SshUrl, string.IsNullOrEmpty(p.DefaultBranch) ? "main" : p.DefaultBranch))
             .ToList();
     }
+
+    /// <summary>The repositories the app is installed for. Of each GitHub says that the app may not push, whatever its rights.</summary>
+    private async Task<List<ProjectDto>> InstalledAsync(GitHubApp app, CancellationToken cancellationToken)
+    {
+        await app.EnsureRightsAsync(cancellationToken);
+        var all = new List<ProjectDto>();
+        for (var page = 1; ; page++)
+        {
+            var batch = (await _api.GetAsync<InstalledDto>($"installation/repositories?per_page={PageSize}&page={page}", cancellationToken)).Repositories;
+            all.AddRange(batch);
+            if (batch.Count < PageSize)
+            {
+                return all;
+            }
+        }
+    }
+
+    private sealed record InstalledDto(List<ProjectDto> Repositories);
 
     private sealed record UserDto(long Id, string Login);
 

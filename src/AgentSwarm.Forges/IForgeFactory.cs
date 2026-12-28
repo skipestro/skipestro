@@ -1,9 +1,12 @@
 namespace AgentSwarm.Forges;
 
-/// <summary>Where one configured forge is, how the master's bot user signs in, and how often to look at it.</summary>
-public sealed record ForgeSettings(string Url, string Token, TimeSpan IssuePollInterval, TimeSpan PullRequestPollInterval);
+/// <summary>
+/// Where one configured forge is, how the master signs in, and how often to look at it. It signs in as its bot user, with the user's
+/// token, or as the app <paramref name="AppId"/> names, on forges that have such, with the app's private key as <paramref name="Token"/>.
+/// </summary>
+public sealed record ForgeSettings(string Url, string Token, TimeSpan IssuePollInterval, TimeSpan PullRequestPollInterval, string? AppId = null);
 
-/// <summary>One configured forge, connected to as the master's bot user. Disposing of it closes <paramref name="client"/>.</summary>
+/// <summary>One configured forge, connected to as the master's bot. Disposing of it closes <paramref name="client"/>.</summary>
 public sealed class ForgeConnection(IIssueTracker issues, IForge forge, IForgeWatcher watcher, IDisposable client) : IDisposable
 {
     public IIssueTracker Issues { get; } = issues;

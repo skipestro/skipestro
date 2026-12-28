@@ -11,7 +11,7 @@ public sealed class GitHubFactory(TimeProvider timeProvider, ILoggerFactory logg
     public ForgeConnection Connect(ForgeSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var adapter = new GitHubAdapter(new Uri(settings.Url), settings.Token, timeProvider);
+        var adapter = new GitHubAdapter(new Uri(settings.Url), settings.Token, timeProvider, settings.AppId);
         var watcher = new PollingForgeWatcher(adapter, adapter, settings, timeProvider, loggers.CreateLogger<PollingForgeWatcher>());
         return new ForgeConnection(adapter, adapter, watcher, adapter);
     }
