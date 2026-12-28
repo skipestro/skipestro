@@ -55,9 +55,10 @@ export class Review {
     this.loading = true;
     this.changed = shared("skipestro.changed");
     cx.spawn(async (cx) => {
+      let change = null;
       try {
         const card = (await cards()).find((c) => c.id === this.p.task) ?? null;
-        const change = card?.changes?.find((c) => c.repository === this.p.repository) ?? null;
+        change = card?.changes?.find((c) => c.repository === this.p.repository) ?? null;
         this.gone = !change;
         if (change) {
           this.card = card;
@@ -72,6 +73,8 @@ export class Review {
         this.error = null;
       } catch (e) {
         this.error = String(e?.message ?? e);
+        // Without its files a task can still be decided on, and its pull request opened.
+        if (!this.files && change) this.change = change;
       }
       this.loading = false;
       cx.notify();
@@ -80,7 +83,7 @@ export class Review {
 
   async load(card, change) {
     const folder = folderOf(parseProjects(await readTextFile(`${appHome()}/projects.json`) ?? "{}"), card, change.path);
-    if (!folder) throw new Error(`${noFolderFor(card)}, so there is no clone to read the changes from.`);
+    if (!folder) throw new Error(`${noFolderFor(card)}. Clone it and add the folder there to see them here.`);
     this.git = async (args) => {
       try { return await exec("git", args, { cwd: folder, timeout: 120000 }); } catch (e) { throw new Error(`git does not run in ${folder}: ${e?.message ?? e}`); }
     };
