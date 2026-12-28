@@ -13,16 +13,20 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
     private static readonly TimeSpan MergeRetryDelay = TimeSpan.FromMilliseconds(500);
 
     private readonly ForgeHttpClient _api;
+    private readonly Uri _site;
 
     public ForgejoAdapter(Uri baseUrl, string token, HttpMessageHandler? handler = null)
     {
         ArgumentNullException.ThrowIfNull(baseUrl);
+        _site = baseUrl;
         var http = handler is null ? new HttpClient() : new HttpClient(handler);
         http.BaseAddress = new Uri(baseUrl, "api/v1/");
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("token", token);
         http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _api = new ForgeHttpClient("Forgejo", http);
     }
+
+    public IssueAddress? FindAddress(string url) => IssueUrl.Read(_site, url);
 
     public async Task<IReadOnlyList<SourceIssue>> FetchOpenAsync(string project, CancellationToken cancellationToken)
     {

@@ -214,7 +214,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         var token = await _forgejo.CreateUserWithTokenAsync("bot");
         var project = await _forgejo.CreateRepositoryAsync("app", "bot");
         var deployKey = await _forgejo.AddDeployKeyAsync(project, Path.Combine(_root, "keys"));
-        var issue = await _forgejo.CreateIssueAsync(project, "Add a file", "Write fake-agent.txt.", await _forgejo.CreateLabelAsync(project, "agent"));
+        var issue = await _forgejo.CreateIssueAsync(project, "Add a file", "Write fake-agent.txt.");
 
         await using var master = MasterApp.Build([], builder =>
         {
@@ -233,6 +233,16 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         try
         {
             using var client = master.GetApiClient();
+            using (var imported = await client.PostAsJsonAsync("/tasks/import", new { issue = new Uri(_forgejo.Url, $"{project}/issues/{issue}").AbsoluteUri }, Ct))
+            {
+                Assert.Equal(System.Net.HttpStatusCode.Created, imported.StatusCode);
+            }
+
+            using (var again = await client.PostAsJsonAsync("/tasks/import", new { issue = $"{issue}", repository = "app" }, Ct))
+            {
+                Assert.Equal(System.Net.HttpStatusCode.OK, again.StatusCode);
+            }
+
             await QueueDraftAsync(client);
             static bool Failure(string comment) => comment.StartsWith("The agent could not finish this", StringComparison.Ordinal);
 

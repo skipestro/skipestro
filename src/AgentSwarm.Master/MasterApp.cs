@@ -118,6 +118,7 @@ public static class MasterApp
         builder.Services.AddForgejo();
         builder.Services.AddGitHub();
         builder.Services.AddSingleton<IForgeRegistry, ForgeRegistry>();
+        builder.Services.AddSingleton<IssueImport>();
         builder.Services.AddSingleton<ForgeObserver>();
         builder.Services.AddSingleton<ForgePublisher>();
         builder.Services.AddSingleton<TaskReview>();
@@ -275,6 +276,15 @@ public static class MasterApp
             {
                 { Task: { } task } => Results.Created($"/tasks/{task.Id}", task),
                 var invalid => Results.ValidationProblem(invalid.Errors),
+            });
+
+        // Makes a draft of one issue; the answer is the task it has if there is one already.
+        tasks.MapPost("/import", async (ImportIssueRequest request, IssueImport import, TaskStore store, CancellationToken ct) =>
+            await import.ImportAsync(request, ct) switch
+            {
+                { TaskId: { } id, Created: true } => Results.Created($"/tasks/{id}", await store.GetAsync(id, ct)),
+                { TaskId: { } id } => Results.Ok(await store.GetAsync(id, ct)),
+                var refused => Results.ValidationProblem(new Dictionary<string, string[]> { ["issue"] = [refused.Error!] }),
             });
 
         tasks.MapGet("/", (TaskStore store, CancellationToken ct) => store.ListAsync(ct));

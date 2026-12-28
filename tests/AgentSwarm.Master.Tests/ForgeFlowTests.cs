@@ -43,6 +43,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     private TaskReview _review = null!;
     private TaskDrafts _drafts = null!;
     private FakeForges _connected = null!;
+    private IssueImport _import = null!;
 
     private InMemoryForge _forge => _forges["app"];
 
@@ -78,7 +79,8 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         _control = new TaskControl(_db.Database, outbox, TimeProvider.System);
         _review = new TaskReview(_db.Database, forges, _control, NullLogger<TaskReview>.Instance);
         _drafts = new TaskDrafts(_db.Database, forges, new FakeCatalog(options.Value), options, TimeProvider.System);
-        _observer = new ForgeObserver(_db.Database, forges, _control, _drafts, new FakeCatalog(options.Value), options, NullLogger<ForgeObserver>.Instance);
+        _import = new IssueImport(forges, _drafts, new FakeCatalog(options.Value), options, NullLogger<IssueImport>.Instance);
+        _observer = new ForgeObserver(_db.Database, forges, _control, _drafts, _import, options, NullLogger<ForgeObserver>.Instance);
         _publisher = new ForgePublisher(_db.Database, _publisherClock, NullLogger<ForgePublisher>.Instance);
         _sync = new Rounds(_db, forges, _observer, _publisher);
         await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
@@ -158,6 +160,73 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         await _sync.FollowIssuesAsync(Ct);
 
         Assert.Empty(await _tasks.ListAsync(Ct));
+    }
+
+    [Theory]
+    [InlineData("https://forge/team/app/issues/7", null)]
+    [InlineData("https://forge/Team/App/issues/7", "app")]
+    [InlineData(" #7 ", "app")]
+    [InlineData("7", "app")]
+    public async Task Issue_asked_for_becomes_a_draft_without_the_label_and_follows_the_issue(string issue, string? repository)
+    {
+        _options.ImportLabel = "";
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "Please.", ["model:haiku"], imported: false));
+
+        var imported = await _import.ImportAsync(new ImportIssueRequest(issue, repository), Ct);
+        _forge.Issues[0].Title = "Add two files";
+        await _sync.FollowIssuesAsync(Ct);
+
+        Assert.True(imported.Created);
+        var draft = Assert.Single(await _tasks.ListAsync(Ct));
+        Assert.Equal((imported.TaskId, SwarmTaskStatus.Draft, "Add two files", "haiku"), (draft.Id, draft.Status, draft.Title, draft.Model));
+    }
+
+    [Fact]
+    public async Task Issue_asked_for_keeps_the_task_it_has_and_gets_a_new_one_after_a_deletion()
+    {
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "", []));
+        await QueueIssuesAsync();
+        var task = Assert.Single(await _tasks.ListAsync(Ct));
+
+        Assert.Equal(new ImportedIssue(task.Id), await _import.ImportAsync(new ImportIssueRequest("7", "app"), Ct));
+
+        await ExecuteAsync("UPDATE tasks SET status = 'Cancelled' WHERE id = @id", new { id = task.Id });
+        await new TaskDeletion(_db.Database, new Outbox("master", TimeProvider.System)).DeleteAsync(task.Id, Ct);
+        var again = await _import.ImportAsync(new ImportIssueRequest("7", "app"), Ct);
+
+        Assert.True(again.Created);
+        Assert.NotEqual(task.Id, again.TaskId);
+    }
+
+    [Theory]
+    [InlineData("7", null, "needs the repository")]
+    [InlineData("7", "nope", "no repository 'nope' on a forge")]
+    [InlineData("9", "app", "'app' has no issue 9.")]
+    [InlineData("8", "app", "Issue 8 of 'app' is closed.")]
+    [InlineData("https://forge/team/other/issues/7", null, "in a repository of the catalog")]
+    [InlineData("https://forge/team/app/issues/7", "shop", "in 'shop'")]
+    [InlineData("", "app", "neither a number nor the address")]
+    public async Task Issue_that_cannot_be_imported_is_refused_with_the_reason(string issue, string? repository, string reason)
+    {
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "", []));
+        _forge.Issues.Add(new FakeIssue(8, "Old", "", []) { Closed = true });
+
+        var refused = await _import.ImportAsync(new ImportIssueRequest(issue, repository), Ct);
+
+        Assert.Contains(reason, refused.Error, StringComparison.Ordinal);
+        Assert.Empty(await _tasks.ListAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Issue_is_not_imported_while_the_forge_is_down_or_two_repositories_are_its_project()
+    {
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "", []));
+        _forge.Unreachable = true;
+        Assert.Contains("no connection", (await _import.ImportAsync(new ImportIssueRequest("7", "app"), Ct)).Error, StringComparison.Ordinal);
+
+        _connected.Set([.. _connected.Repositories, _connected.Find("app")! with { Name = "app-next" }]);
+        var several = await _import.ImportAsync(new ImportIssueRequest("https://forge/team/app/issues/7"), Ct);
+        Assert.EndsWith("name one: app, app-next.", several.Error, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1353,6 +1422,8 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         /// <summary>Set to make the list of open issues come back empty, as a forge might by mistake.</summary>
         public bool ListsNothing { get; set; }
+
+        public IssueAddress? FindAddress(string url) => IssueUrl.Read(new Uri("https://forge"), url);
 
         public Task<SourceIssue?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken) =>
             Unreachable ? throw new ForgeException("no connection") : Task.FromResult(Issues.FirstOrDefault(i => i.Number == issue) is { } found ? Read(found) : null);

@@ -83,6 +83,22 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
             });
     }
 
+    /// <summary>The task of an issue, whatever its state, or null if it has none.</summary>
+    internal async Task<string?> FindTaskAsync(string repository, long issue, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        return await connection.QuerySingleOrDefaultAsync<string>(
+            "SELECT id FROM tasks WHERE issue_repository = @repository AND issue_number = @issue",
+            new { repository, issue });
+    }
+
+    /// <summary>Lets an issue whose task was deleted have one again.</summary>
+    internal async Task RecallIssueAsync(string repository, long issue, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        await connection.ExecuteAsync("DELETE FROM dismissed_issues WHERE repository = @repository AND number = @issue", new { repository, issue });
+    }
+
     /// <summary>The issues of a repository that have drafts.</summary>
     internal async Task<IReadOnlyList<long>> IssuesAsync(string repository, CancellationToken cancellationToken)
     {

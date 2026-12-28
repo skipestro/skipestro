@@ -78,6 +78,7 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
 
         var found = await ListedAsync(number);
         Assert.Equal(("AgentSwarm test", "Closed by the test."), (found.Title, found.Body));
+        Assert.Equal(new IssueAddress(Project, number), Adapter.FindAddress(found.Url));
 
         await Adapter.CommentAsync(Project, number, "Taken.", Ct);
         Assert.True((await Adapter.GetIssueAsync(Project, number, Ct))!.Open);

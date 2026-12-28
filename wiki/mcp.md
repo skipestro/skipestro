@@ -6,7 +6,7 @@ title: MCP Server
 HTTP, stateless, with the API's key ([deployment.md](deployment.md)) (`Master:Mcp:Enabled`, on by default):
 
 - `list_tasks`, `get_task` (with the last run's report), `get_task_run` (the report of an earlier one), `get_task_log` (paged by event id);
-- `create_task` (through `TaskCreation`, as `POST /tasks`), `queue_draft` ([tasks.md](tasks.md));
+- `create_task` (through `TaskCreation`, as `POST /tasks`), `import_issue` (through `IssueImport`, as `POST /tasks/import`, [forge.md](forge.md)), `queue_draft` ([tasks.md](tasks.md));
 - `control_task` (stop, continue, requeue, cancel, retry, delete);
 - `accept_task`, `send_back_task`, `decline_task` (through `TaskReview`, [forge.md](forge.md)); tools of their own
   rather than actions of `control_task`, because a client asks for permission per tool, and accepting and declining

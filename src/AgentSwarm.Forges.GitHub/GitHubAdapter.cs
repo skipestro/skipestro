@@ -14,6 +14,7 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
     private static readonly TimeSpan MergeRetryDelay = TimeSpan.FromMilliseconds(500);
 
     private readonly ForgeHttpClient _api;
+    private readonly Uri _site;
     private readonly string _graphQl;
 
     /// <param name="url">Where people open GitHub, e.g. <c>https://github.com</c>.</param>
@@ -25,6 +26,7 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
         ArgumentNullException.ThrowIfNull(url);
         var root = new Uri(url.GetLeftPart(UriPartial.Authority) + "/");
         var isGitHubCom = root.Host is "github.com" or "www.github.com";
+        _site = root;
         _graphQl = isGitHubCom ? "https://api.github.com/graphql" : new Uri(root, "api/graphql").AbsoluteUri;
 
         // Followed, the redirect of an issue that was moved to another repository would pass it off as one of this.
@@ -42,6 +44,8 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
     }
 
     public void Dispose() => _api.Dispose();
+
+    public IssueAddress? FindAddress(string url) => IssueUrl.Read(_site, url);
 
     public async Task<IReadOnlyList<SourceIssue>> FetchOpenAsync(string project, CancellationToken cancellationToken)
     {

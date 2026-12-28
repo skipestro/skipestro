@@ -46,6 +46,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
             new SessionRuns(_db.Database),
             new TaskCreation(_store, new FakeCatalog(options.Value)),
             _drafts,
+            new IssueImport(new FakeForges([]), _drafts, new FakeCatalog(options.Value), options, NullLogger<IssueImport>.Instance),
             control,
             new TaskDeletion(_db.Database, outbox),
             new TaskReview(_db.Database, new FakeForges([]), control, NullLogger<TaskReview>.Instance),
@@ -123,6 +124,12 @@ public sealed class SwarmToolsTests : IAsyncLifetime
             Assert.Equal(kept, (await _tools.QueueDraftAsync(draft.Id, "Do it.", requires: given, cancellationToken: Ct)).Requires);
         }
     }
+
+    [Fact]
+    public async Task Import_of_an_issue_that_cannot_be_found_is_refused_with_the_reason() =>
+        Assert.Equal(
+            "The catalog has no repository 'app' on a forge.",
+            (await Assert.ThrowsAsync<McpException>(() => _tools.ImportIssueAsync("7", "app", Ct))).Message);
 
     [Fact]
     public async Task Draft_without_an_issue_can_be_deleted()

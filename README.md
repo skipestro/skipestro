@@ -137,7 +137,14 @@ The token is kept encrypted for the account the master runs as, and never shown 
 settings (`Master:Forges:forgejo:Url`, `:Token`, `:AuthorName` and `:AuthorEmail`), where the address and the token stay.
 
 The master takes no issue by itself unless `Master:ImportLabel` names a label, `agent` for example. Each open issue with that label then becomes a
-draft (see *Drafts* below), once, and waits there until somebody queues it; whom it is assigned to does not matter. The task's state lives in the
+draft (see *Drafts* below), once, and waits there until somebody queues it; whom it is assigned to does not matter. Any other open issue is taken on request: tell
+an agent with the MCP server its address or number (`import_issue`), or
+
+```shell
+curl -H "$AUTH" -X POST http://localhost:5080/tasks/import -H "Content-Type: application/json" -d "{\"issue\":\"https://forgejo.example/team/app/issues/7\"}"
+```
+
+where `{"issue": "7", "repository": "app"}` does as well. The task's state lives in the
 master and is shown in the overview in Herdr, and the master tells the issue by comments when the task is queued, when the pull request waits for review, when
 a review is worked in, and why the task failed or was cancelled. The pull request says `Closes #<issue>`, so
 merging it closes the issue and ends the task. A review that requests changes, by someone with write access, sends its comments to the same agent session, which pushes to the
@@ -235,7 +242,7 @@ tokens, cost and the recorded events. `model` is optional, as for issues.
 ### Drafts
 
 A draft is a task not ready for an agent yet: no worker gets it. Add `"draft": true` when creating a task, which then
-needs no description, or have it made of an issue with the label `Master:ImportLabel` names. Work out its spec with "Write spec" in the overview, or queue it with
+needs no description, or have it made of an issue, by a label or on request (see *Tasks from Forgejo and GitHub* above). Work out its spec with "Write spec" in the overview, or queue it with
 
 ```shell
 curl -H "$AUTH" -X POST http://localhost:5080/tasks/<id>/queue -H "Content-Type: application/json" -d "{\"description\":\"The spec.\"}"
@@ -243,7 +250,7 @@ curl -H "$AUTH" -X POST http://localhost:5080/tasks/<id>/queue -H "Content-Type:
 
 whose body is optional and may also give `title`, `repository` or `workspace`, `baseBranches`, `branches` and `model`; what is left out
 stays as the draft has it. The draft of an issue follows what is changed there and goes when the issue is closed. One that is deleted does not
-come back, though its issue still has the label.
+come back, though its issue still has the label, unless it is asked for.
 
 ### Reviewing a task
 

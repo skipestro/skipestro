@@ -1,6 +1,5 @@
 using System.Text;
 using AgentSwarm.Forges;
-using AgentSwarm.Master.Catalog;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Messaging.Sqlite;
 using Dapper;
@@ -21,7 +20,7 @@ public sealed class ForgeObserver(
     IForgeRegistry forges,
     TaskControl control,
     TaskDrafts drafts,
-    ICatalog catalog,
+    IssueImport issues,
     IOptions<MasterOptions> options,
     ILogger<ForgeObserver> logger)
 {
@@ -60,7 +59,7 @@ public sealed class ForgeObserver(
             {
                 await TryAsync(
                     $"issue {issue.Url}",
-                    () => drafts.TrackIssueAsync(repository.Name, issue, TargetOf(repository.Name, issue), ModelOf(issue), RequirementsOf(issue), labelled, cancellationToken),
+                    () => issues.TrackAsync(repository.Name, issue, labelled, cancellationToken),
                     cancellationToken);
             }
         }
@@ -306,69 +305,6 @@ public sealed class ForgeObserver(
         var reason = $"Closed without merging: {Of(PullRequestState.ClosedWithoutMerge)}.";
         var merged = Of(PullRequestState.Merged);
         return merged.Length > 0 ? $"{reason} Already merged: {merged}." : reason;
-    }
-
-    /// <summary>
-    /// The model an issue asks for through a model label, or null for the default. Of several, the
-    /// first by name wins.
-    /// </summary>
-    private string? ModelOf(SourceIssue issue)
-    {
-        var prefix = options.Value.ModelLabelPrefix;
-        var models = issue.Labels
-            .Where(l => prefix.Length > 0 && l.StartsWith(prefix, StringComparison.Ordinal) && l.Length > prefix.Length)
-            .Select(l => l[prefix.Length..].Trim())
-            .Order(StringComparer.Ordinal)
-            .ToList();
-        if (models.Count > 1)
-        {
-            logger.LogWarning("Issue {Url} names several models; it runs on {Model}.", issue.Url, models[0]);
-        }
-
-        return models.FirstOrDefault();
-    }
-
-    /// <summary>
-    /// The components an issue asks for through its requirement labels. One that no component can be called is kept: its task waits and
-    /// says for what, where without it the task would run on a worker that does not suit it.
-    /// </summary>
-    private IReadOnlyList<string> RequirementsOf(SourceIssue issue)
-    {
-        var prefix = options.Value.RequirementLabelPrefix;
-        return TaskRequirements.Of(issue.Labels
-            .Where(l => prefix.Length > 0 && l.StartsWith(prefix, StringComparison.Ordinal))
-            .Select(l => l[prefix.Length..]));
-    }
-
-    /// <summary>
-    /// What an issue's labels put its task on: the repository or the workspace they name, else the issue's own
-    /// repository. Nothing is guessed: with a label that names what is not there the task would do its work in the wrong place.
-    /// </summary>
-    private IssueTarget TargetOf(string repository, SourceIssue issue)
-    {
-        var repositories = Named(options.Value.RepositoryLabelPrefix);
-        var workspaces = Named(options.Value.WorkspaceLabelPrefix);
-        switch (repositories.Count + workspaces.Count)
-        {
-            case 0:
-                return new IssueTarget(repository);
-            case > 1:
-                var labels = repositories.Select(r => options.Value.RepositoryLabelPrefix + r).Concat(workspaces.Select(w => options.Value.WorkspaceLabelPrefix + w));
-                return new IssueTarget(repository, Error: $"Its labels name more than one repository or workspace, of which a task has one: {string.Join(", ", labels)}.");
-        }
-
-        var (target, errors) = TaskTargets.Resolve(catalog.Current, repositories.FirstOrDefault(), workspaces.FirstOrDefault());
-        var error = target is null
-            ? string.Join(' ', errors)
-            : target.Workspace is null ? null : TaskTargets.IssueError(catalog.Current, target.Workspace, repository);
-        return error is null ? new IssueTarget(target!.Top, target.Workspace) : new IssueTarget(repository, Error: error);
-
-        List<string> Named(string prefix) =>
-            [.. issue.Labels
-                .Where(l => prefix.Length > 0 && l.StartsWith(prefix, StringComparison.Ordinal))
-                .Select(l => l[prefix.Length..].Trim())
-                .Distinct(StringComparer.Ordinal)
-                .Order(StringComparer.Ordinal)];
     }
 
     /// <summary>What a task that ended with all its pull requests merged records.</summary>

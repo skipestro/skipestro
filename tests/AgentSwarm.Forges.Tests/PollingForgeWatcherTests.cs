@@ -113,6 +113,8 @@ public sealed class PollingForgeWatcherTests
         public Task<PullRequestStatus> GetPullRequestAsync(string project, long number, CancellationToken cancellationToken) =>
             Task.FromResult(new PullRequestStatus(PullRequestState.Open, []));
 
+        public IssueAddress? FindAddress(string url) => throw new NotSupportedException();
+
         public Task<SourceIssue?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken) => throw new NotSupportedException();

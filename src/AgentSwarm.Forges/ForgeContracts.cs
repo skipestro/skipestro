@@ -3,6 +3,9 @@ namespace AgentSwarm.Forges;
 /// <summary>An issue as it reads now, with the names of all its labels.</summary>
 public sealed record SourceIssue(long Number, string Title, string Body, string Url, IReadOnlyList<string> Labels, bool Open = true);
 
+/// <summary>Where an issue is on its forge.</summary>
+public sealed record IssueAddress(string Project, long Number);
+
 /// <summary>A pull request as the forge numbers and shows it.</summary>
 public sealed record PullRequest(long Number, string Url);
 
@@ -40,6 +43,9 @@ public sealed record PullRequestStatus(PullRequestState State, IReadOnlyList<Cha
 /// <remarks>Every call fails with a <see cref="ForgeException"/> and nothing else, unless it was cancelled.</remarks>
 public interface IIssueTracker
 {
+    /// <summary>The issue a web address leads to, or null if it leads to none on this forge. Nothing is asked of the forge.</summary>
+    IssueAddress? FindAddress(string url);
+
     /// <summary>Every open issue.</summary>
     Task<IReadOnlyList<SourceIssue>> FetchOpenAsync(string project, CancellationToken cancellationToken);
 

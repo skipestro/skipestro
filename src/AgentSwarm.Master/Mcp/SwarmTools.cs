@@ -32,6 +32,9 @@ public sealed record McpTaskLog(IReadOnlyList<TaskEventView> Events, long NextAf
 /// </summary>
 public sealed record McpTaskWait(TaskView Task, bool TimedOut, string? Report, IReadOnlyList<TaskEventView> NewEvents, long NextAfterEventId, bool MoreEvents);
 
+/// <summary>The task of an issue, and whether import_issue made it just now or it was there before.</summary>
+public sealed record McpImportedIssue(bool Created, TaskView Task);
+
 /// <summary>
 /// The master's MCP tools: the same operations as the HTTP API, over the same services, for an
 /// agent that drives tasks end to end. A refusal comes back as a tool error with the API's reason.
@@ -42,6 +45,7 @@ public sealed class SwarmTools(
     SessionRuns runs,
     TaskCreation creation,
     TaskDrafts drafts,
+    IssueImport import,
     TaskControl control,
     TaskDeletion deletion,
     TaskReview review,
@@ -214,6 +218,22 @@ public sealed class SwarmTools(
 
     private static string Joined(IDictionary<string, string[]> errors) =>
         string.Join(" ", errors.Select(e => $"{e.Key}: {string.Join(" ", e.Value)}"));
+
+    [McpServerTool(Name = "import_issue")]
+    [Description("Reads an open issue from its forge and makes a draft of it, which follows the issue and waits: queue_draft gives it to an agent. " +
+        "Labels of the issue may pick the workspace, the model and the components; where they are wrong, the task's error says so. An issue that has a task " +
+        "already, in whatever state, is left with it, and that one is returned with created false.")]
+    public async Task<McpImportedIssue> ImportIssueAsync(
+        [Description("The issue's web address, or its number.")] string issue,
+        [Description("The catalog repository the issue is in. Needed with a number; with an address only if several repositories of the catalog are that project.")]
+        string? repository = null,
+        CancellationToken cancellationToken = default)
+    {
+        var imported = await import.ImportAsync(new ImportIssueRequest(issue, repository), cancellationToken);
+        return imported.TaskId is { } id
+            ? new McpImportedIssue(imported.Created, await FindAsync(id, cancellationToken))
+            : throw new McpException(imported.Error!);
+    }
 
     [McpServerTool(Name = "queue_draft")]
     [Description("Queues a draft for an agent, with the spec worked out for it: the same task goes on, no other is created. The issue it " +

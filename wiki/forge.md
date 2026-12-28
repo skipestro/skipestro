@@ -43,6 +43,10 @@ An issue only ever becomes a draft ([tasks.md](tasks.md)); a person, or an agent
 takes the open issues with the label `Master:ImportLabel`, which is empty by default, so none. Who an issue is assigned to plays no part: a
 GitHub App, unlike a user, may not be assignable, and nothing in the flow should need the bot to be a user.
 
+Any other issue is taken on request, by its address or number (`IssueImport`, `POST /tasks/import`, MCP `import_issue`), also one whose task
+was deleted. An issue has one task at most, so asked for again it answers with that. An address is matched with the forge's as the catalog has
+it, so one under another name of the same forge has to be given as number and repository.
+
 The label takes an issue once. Taken off, it ends nothing, and an issue whose task was deleted is not taken again for it
 (`dismissed_issues`), or a deleted draft would be back within a minute.
 

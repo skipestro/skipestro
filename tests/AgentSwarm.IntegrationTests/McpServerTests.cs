@@ -36,7 +36,7 @@ public sealed class McpServerTests : IAsyncLifetime, IDisposable
 
             var tools = await client.ListToolsAsync(cancellationToken: ct);
             Assert.Equal(
-                ["accept_task", "control_task", "create_task", "decline_task", "get_task", "get_task_log", "get_task_run", "list_tasks", "list_workers", "queue_draft", "send_back_task", "wait_for_task"],
+                ["accept_task", "control_task", "create_task", "decline_task", "get_task", "get_task_log", "get_task_run", "import_issue", "list_tasks", "list_workers", "queue_draft", "send_back_task", "wait_for_task"],
                 tools.Select(t => t.Name).Order(StringComparer.Ordinal));
 
             var created = await client.CallToolAsync(
