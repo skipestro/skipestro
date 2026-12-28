@@ -8,6 +8,8 @@ public sealed class ForgejoFactory(TimeProvider timeProvider, ILoggerFactory log
 {
     public string Type => "forgejo";
 
+    public string? SignInError(string token, string? appId) => appId is null ? null : "Forgejo has no apps to sign in as; give it the token of a user.";
+
     public ForgeConnection Connect(ForgeSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);

@@ -111,6 +111,42 @@ public sealed class CatalogServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task App_a_forge_is_signed_in_to_as_comes_and_goes_with_its_key()
+    {
+        var catalog = await LoadAsync(new MasterOptions());
+        Assert.Equal(CatalogChange.Done, await catalog.SaveForgeAsync("main", new("fake", "https://forge.example", "key", "Bot", "bot@forge", "42"), Ct));
+
+        // What changes something else need not repeat it.
+        Assert.Equal(CatalogChange.Done, await catalog.SaveForgeAsync("main", new("fake", "https://forge.example", AuthorName: "Other"), Ct));
+        Assert.Equal(("key", "42"), await SignInAsync());
+
+        Assert.Contains("private key", Assert.Single((await catalog.SaveForgeAsync("main", new("fake", "https://forge.example", AppId: "43"), Ct)).Errors), StringComparison.Ordinal);
+        Assert.Equal("wrong is no key", Assert.Single((await catalog.SaveForgeAsync("main", new("fake", "https://forge.example", "wrong", AppId: "43"), Ct)).Errors));
+        Assert.Equal(("key", "42"), await SignInAsync());
+
+        Assert.Equal(CatalogChange.Done, await catalog.SaveForgeAsync("main", new("fake", "https://forge.example", "token"), Ct));
+        Assert.Equal(("token", null), await SignInAsync());
+
+        async Task<(string, string?)> SignInAsync()
+        {
+            var forge = (await LoadAsync(new MasterOptions())).Current.Forges["main"];
+            Assert.Equal((forge.Token, forge.AppId), (catalog.Current.Forges["main"].Token, catalog.Current.Forges["main"].AppId));
+            return (forge.Token, forge.AppId);
+        }
+    }
+
+    [Fact]
+    public async Task App_in_the_settings_is_taken_over_and_serves_where_no_key_can_be_kept()
+    {
+        var settings = Settings();
+        settings.Forges["main"].AppId = "42";
+
+        Assert.Equal("42", (await LoadAsync(settings, new FakeProtector { Available = false })).Current.Forges["main"].AppId);
+        settings.Forges["main"].AppId = "43";
+        Assert.Equal("43", (await LoadAsync(settings, new FakeProtector { Available = false })).Current.Forges["main"].AppId);
+    }
+
+    [Fact]
     public async Task New_forge_needs_an_author_of_commits_who_stays_until_another_is_given()
     {
         var catalog = await LoadAsync(new MasterOptions());
@@ -285,6 +321,8 @@ public sealed class CatalogServiceTests : IAsyncLifetime
     private sealed class FakeFactory : IForgeFactory
     {
         public string Type => "fake";
+
+        public string? SignInError(string token, string? appId) => token == "wrong" ? "wrong is no key" : null;
 
         public ForgeConnection Connect(ForgeSettings settings) => throw new NotSupportedException();
     }

@@ -75,7 +75,7 @@ public sealed class ForgeRegistry(ICatalog catalog, IOptions<MasterOptions> opti
             }
             else if (_factories.TryGetValue(forge.Type, out var factory))
             {
-                var connection = factory.Connect(new ForgeSettings(forge.Url, forge.Token, options.Value.IssuePollInterval, options.Value.PullRequestPollInterval));
+                var connection = factory.Connect(new ForgeSettings(forge.Url, forge.Token, options.Value.IssuePollInterval, options.Value.PullRequestPollInterval, forge.AppId));
                 _opened.Add(connection);
                 connections[name] = (forge, connection);
             }

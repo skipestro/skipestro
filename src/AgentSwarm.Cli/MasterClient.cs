@@ -140,8 +140,8 @@ internal sealed class MasterClient(Uri address, MasterKey key) : IMaster, ICatal
         return await response.Content.ReadFromJsonAsync<List<ProjectInfo>>(cancellationToken) ?? [];
     }
 
-    public Task SaveForgeAsync(string name, string type, string url, string? token, string? authorName, string? authorEmail, CancellationToken cancellationToken) =>
-        ChangeAsync(HttpMethod.Put, "forges", name, new { type, url, token, authorName, authorEmail }, cancellationToken);
+    public Task SaveForgeAsync(string name, string type, string url, string? token, string? appId, string? authorName, string? authorEmail, CancellationToken cancellationToken) =>
+        ChangeAsync(HttpMethod.Put, "forges", name, new { type, url, token, appId, authorName, authorEmail }, cancellationToken);
 
     public Task SaveRepositoryAsync(string name, RepositoryInfo repository, CancellationToken cancellationToken) =>
         ChangeAsync(HttpMethod.Put, "repositories", name, repository, cancellationToken);

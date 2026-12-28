@@ -5,9 +5,9 @@ namespace AgentSwarm.Master.Catalog;
 
 /// <summary>
 /// A forge as asked for; without a token the one there is stays, unless the address changes, and so do the name and the address its
-/// commits are by. A new forge needs them all.
+/// commits are by. A new forge needs them all. With the id of an app the token is the app's private key, without it that of a user.
 /// </summary>
-public sealed record ForgeRequest(string? Type, string? Url, string? Token = null, string? AuthorName = null, string? AuthorEmail = null);
+public sealed record ForgeRequest(string? Type, string? Url, string? Token = null, string? AuthorName = null, string? AuthorEmail = null, string? AppId = null);
 
 /// <summary>A repository as asked for, whole: what is left out is empty.</summary>
 public sealed record RepositoryRequest(
@@ -17,7 +17,7 @@ public sealed record RepositoryRequest(
 public sealed record WorkspaceRequest(string? Root, IReadOnlyDictionary<string, string>? Members = null, IReadOnlyList<string>? Requires = null);
 
 /// <summary>A forge as told: whether there is a token, never which.</summary>
-public sealed record ForgeView(string Type, string Url, bool HasToken, string? AuthorName, string? AuthorEmail);
+public sealed record ForgeView(string Type, string Url, bool HasToken, string? AuthorName, string? AuthorEmail, string? AppId = null);
 
 public sealed record CatalogView(
     IReadOnlyDictionary<string, CatalogRepository> Repositories,
@@ -93,7 +93,7 @@ internal static class CatalogApi
         return new CatalogView(
             now.Repositories,
             now.Workspaces,
-            now.Forges.ToDictionary(f => f.Key, f => new ForgeView(f.Value.Type, f.Value.Url, f.Value.Token.Length > 0, f.Value.AuthorName, f.Value.AuthorEmail), StringComparer.Ordinal),
+            now.Forges.ToDictionary(f => f.Key, f => new ForgeView(f.Value.Type, f.Value.Url, f.Value.Token.Length > 0, f.Value.AuthorName, f.Value.AuthorEmail, f.Value.AppId), StringComparer.Ordinal),
             catalog.ForgeTypes);
     }
 

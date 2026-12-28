@@ -28,7 +28,13 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
         {
             f.Key,
             f.Value.Type,
-            f.Value.HasToken ? "configured" : "needs its token",
+            (f.Value.HasToken, f.Value.AppId) switch
+            {
+                (true, null) => "configured",
+                (true, var app) => $"configured, app {app}",
+                (false, null) => "needs its token",
+                (false, _) => "needs its app's key",
+            },
             f.Value.AuthorName is null ? "not set" : $"{f.Value.AuthorName} <{f.Value.AuthorEmail}>",
             f.Value.Url,
         }));
@@ -38,39 +44,55 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
         Table(rows);
     }
 
-    public async Task AddForgeAsync(string name, string? type, string? url, string? token, string? authorName, string? authorEmail, CancellationToken cancellationToken)
+    public async Task AddForgeAsync(
+        string name, string? type, string? url, string? token, AppSignIn? app, string? authorName, string? authorEmail, CancellationToken cancellationToken)
     {
         var catalog = await master.GetCatalogAsync(cancellationToken);
         Absent(catalog.Forges, name, "forge");
+        if (app is { Id: null })
+        {
+            throw new CliException("Name the app the key is of with --app-id.");
+        }
+
         type ??= One(
             "Kind of forge",
             [.. catalog.ForgeTypes.Select(t => new Choice(t))],
             "Name the kind of forge with --type.");
         url ??= Required("Its web address:", "Give its address with --url.");
-        token ??= Token("API token of the master's user there:", "Give the token's file with --token-file.");
+        token ??= app?.Key ?? Token("API token of the master's user there:", "Give the token's file with --token-file, or an app with --app-id and --app-key-file.");
         authorName ??= Required($"{AuthorName}:", "Give the name commits are to be by with --author-name.");
         authorEmail ??= Required($"{AuthorEmail}:", "Give the e-mail address commits are to be by with --author-email.");
-        await master.SaveForgeAsync(name, type, url, token, authorName, authorEmail, cancellationToken);
+        await master.SaveForgeAsync(name, type, url, token, app?.Id, authorName, authorEmail, cancellationToken);
         await TellForgeAsync(name, cancellationToken);
     }
 
-    public async Task EditForgeAsync(string name, string? url, string? token, string? authorName, string? authorEmail, CancellationToken cancellationToken)
+    public async Task EditForgeAsync(
+        string name, string? url, string? token, AppSignIn? app, string? authorName, string? authorEmail, CancellationToken cancellationToken)
     {
         var forge = Present((await master.GetCatalogAsync(cancellationToken)).Forges, name, "forge");
-        if (url is null && token is null && authorName is null && authorEmail is null)
+        if (url is null && token is null && app is null && authorName is null && authorEmail is null)
         {
-            Someone("Give what to change with --url, --token-file, --author-name or --author-email.");
+            Someone("Give what to change with --url, --token-file, --app-id and --app-key-file, --author-name or --author-email.");
             url = Ask("Its web address", forge.Url);
-            token = terminal.AskSecret(url == forge.Url && forge.HasToken ? "Another API token, Enter to keep the one there is:" : "API token of the master's user there:");
+
+            // A key has many lines, which nobody types.
+            token = forge.AppId is not null ? null : terminal.AskSecret(url == forge.Url && forge.HasToken ? "Another API token, Enter to keep the one there is:" : "API token of the master's user there:");
             authorName = forge.AuthorName is null ? terminal.Ask($"{AuthorName}:") : Ask(AuthorName, forge.AuthorName);
             authorEmail = forge.AuthorEmail is null ? terminal.Ask($"{AuthorEmail}:") : Ask(AuthorEmail, forge.AuthorEmail);
         }
-        else if (url is not null && url != forge.Url && token is null)
+        else if (url is not null && url != forge.Url && token is null && app is null && forge.AppId is null)
         {
             token = Token("Its token, anew for the other address:", "Another address needs the token anew: give its file with --token-file.");
         }
 
-        await master.SaveForgeAsync(name, forge.Type, url ?? forge.Url, string.IsNullOrEmpty(token) ? null : token, Given(authorName), Given(authorEmail), cancellationToken);
+        if (forge.AppId is not null && url is not null && url != forge.Url && token is null && app is null)
+        {
+            throw new CliException("Another address needs the app's key anew: give its file with --app-key-file, along with --url.");
+        }
+
+        var appId = app is null ? null : app.Id ?? forge.AppId ?? throw new CliException("Name the app the key is of with --app-id.");
+        token = app?.Key ?? token;
+        await master.SaveForgeAsync(name, forge.Type, url ?? forge.Url, string.IsNullOrEmpty(token) ? null : token, appId, Given(authorName), Given(authorEmail), cancellationToken);
         await TellForgeAsync(name, cancellationToken);
     }
 
@@ -281,7 +303,7 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
         try
         {
             var projects = await master.GetProjectsAsync(name, cancellationToken);
-            terminal.Write($"The master's user can write to {projects.Count} repositories there; 'agentswarm repository add' puts them into the catalog.");
+            terminal.Write($"The master can write to {projects.Count} repositories there; 'agentswarm repository add' puts them into the catalog.");
         }
         catch (CliException ex)
         {

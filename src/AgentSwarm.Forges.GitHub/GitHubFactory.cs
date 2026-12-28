@@ -8,6 +8,25 @@ public sealed class GitHubFactory(TimeProvider timeProvider, ILoggerFactory logg
 {
     public string Type => "github";
 
+    public string? SignInError(string token, string? appId)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+        if (appId is null)
+        {
+            return token.StartsWith("-----BEGIN", StringComparison.Ordinal) ? "That is the private key of an app, which takes the app's id beside it." : null;
+        }
+
+        try
+        {
+            GitHubApp.ReadKey(token).Dispose();
+            return null;
+        }
+        catch (ForgeException ex)
+        {
+            return ex.Message;
+        }
+    }
+
     public ForgeConnection Connect(ForgeSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);

@@ -24,5 +24,10 @@ public interface IForgeFactory
     /// <summary>The kind as a forge's settings name it, e.g. <c>forgejo</c>; case does not matter.</summary>
     string Type { get; }
 
+    /// <summary>Why nobody can sign in with this, as far as it can be told without asking the forge, or null.</summary>
+    /// <param name="token">The token of a user, or the private key of the app.</param>
+    /// <param name="appId">The app to sign in as; null for a user.</param>
+    string? SignInError(string token, string? appId);
+
     ForgeConnection Connect(ForgeSettings settings);
 }

@@ -33,6 +33,7 @@ public sealed class CatalogService(
 {
     private static readonly string[] Ended = [SwarmTaskStatus.Done, SwarmTaskStatus.Failed, SwarmTaskStatus.Cancelled];
 
+    private readonly Dictionary<string, IForgeFactory> _factories = factories.ToDictionary(f => f.Type, StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private volatile State? _state;
 
@@ -83,6 +84,7 @@ public sealed class CatalogService(
                     Type = request.Type?.Trim().ToLowerInvariant() ?? "",
                     Url = request.Url?.Trim() ?? "",
                     Token = Given(request.Token) ?? "",
+                    AppId = Given(request.AppId),
                     AuthorName = Given(request.AuthorName) ?? before?.AuthorName,
                     AuthorEmail = Given(request.AuthorEmail) ?? before?.AuthorEmail,
                 };
@@ -102,11 +104,22 @@ public sealed class CatalogService(
                 var stays = before is not null && before.Url == forge.Url && string.Equals(before.Type, forge.Type, StringComparison.OrdinalIgnoreCase);
                 if (!given)
                 {
-                    forge.Token = SettingsToken(name, forge.Url) ?? (stays ? before!.Token : "");
+                    var (token, appId) = stays && before!.Token.Length > 0 ? (before.Token, before.AppId) : SettingsSignIn(name, forge.Url) ?? ("", null);
+                    if (forge.AppId is not null && forge.AppId != appId)
+                    {
+                        errors.Add("An app signs in with its private key, so give that with its id.");
+                    }
+
+                    (forge.Token, forge.AppId) = (token, appId);
                     if (forge.Token.Length == 0)
                     {
                         errors.Add(before is null || stays ? "A forge needs a token." : "With another address the forge needs its token anew.");
                     }
+                }
+
+                if (given && _factories.GetValueOrDefault(forge.Type)?.SignInError(forge.Token, forge.AppId) is { } wrong)
+                {
+                    errors.Add(wrong);
                 }
 
                 var content = Current with { Forges = With(Current.Forges, name, forge) };
@@ -308,12 +321,14 @@ public sealed class CatalogService(
     private async Task<CatalogContent> ReadAsync(IDbConnection connection)
     {
         var forges = new Dictionary<string, ForgeOptions>(StringComparer.Ordinal);
-        foreach (var row in await connection.QueryAsync<ForgeRow>("SELECT name AS Name, type AS Type, url AS Url, token AS Token, author_name AS AuthorName, author_email AS AuthorEmail FROM forges ORDER BY name"))
+        foreach (var row in await connection.QueryAsync<ForgeRow>("SELECT name AS Name, type AS Type, url AS Url, token AS Token, app_id AS AppId, author_name AS AuthorName, author_email AS AuthorEmail FROM forges ORDER BY name"))
         {
-            var token = (row.Token is null ? null : protector.Unprotect(row.Token)) ?? SettingsToken(row.Name, row.Url) ?? "";
+            var (token, appId) = row.Token is not null && protector.Unprotect(row.Token) is { } kept
+                ? (kept, row.AppId)
+                : SettingsSignIn(row.Name, row.Url) ?? ("", row.AppId);
             if (token.Length == 0)
             {
-                logger.LogError("The token of forge {Forge} is missing or cannot be read by this account; give it anew.", row.Name);
+                logger.LogError("The token of forge {Forge}, or the key of its app, is missing or cannot be read by this account; give it anew.", row.Name);
             }
 
             if (row.AuthorName is null)
@@ -325,7 +340,7 @@ public sealed class CatalogService(
                     row.Name);
             }
 
-            forges[row.Name] = new ForgeOptions { Type = row.Type, Url = row.Url, Token = token, AuthorName = row.AuthorName, AuthorEmail = row.AuthorEmail };
+            forges[row.Name] = new ForgeOptions { Type = row.Type, Url = row.Url, Token = token, AppId = appId, AuthorName = row.AuthorName, AuthorEmail = row.AuthorEmail };
         }
 
         var repositories = (await connection.QueryAsync<RepositoryRow>(
@@ -344,9 +359,9 @@ public sealed class CatalogService(
         return new CatalogContent(repositories, workspaces, forges);
     }
 
-    /// <summary>The settings' token, which stands in where none can be kept but goes only to the address it stands beside.</summary>
-    private string? SettingsToken(string name, string url) =>
-        options.Value.Forges.GetValueOrDefault(name) is { } forge && forge.Url == url && !string.IsNullOrWhiteSpace(forge.Token) ? forge.Token : null;
+    /// <summary>The settings' token and its app, which stand in where none can be kept but go only to the address they stand beside.</summary>
+    private (string Token, string? AppId)? SettingsSignIn(string name, string url) =>
+        options.Value.Forges.GetValueOrDefault(name) is { } forge && forge.Url == url && !string.IsNullOrWhiteSpace(forge.Token) ? (forge.Token, Given(forge.AppId)) : null;
 
     /// <summary>What unfinished tasks need the repository, or null if none do.</summary>
     private static Task<string?> RepositoryTasksAsync(IDbConnection connection, IDbTransaction transaction, string name) =>
@@ -379,12 +394,13 @@ public sealed class CatalogService(
     private static Task<int> WriteForgeAsync(IDbConnection connection, IDbTransaction transaction, string name, ForgeOptions forge, byte[]? token, bool keepToken) =>
         connection.ExecuteAsync(
             """
-            INSERT INTO forges (name, type, url, token, author_name, author_email) VALUES (@name, @Type, @Url, @token, @authorName, @authorEmail)
+            INSERT INTO forges (name, type, url, token, app_id, author_name, author_email) VALUES (@name, @Type, @Url, @token, @appId, @authorName, @authorEmail)
             ON CONFLICT (name) DO UPDATE SET
                 type = excluded.type, url = excluded.url, author_name = excluded.author_name, author_email = excluded.author_email,
-                token = CASE WHEN @keepToken THEN token ELSE excluded.token END
+                token = CASE WHEN @keepToken THEN token ELSE excluded.token END,
+                app_id = CASE WHEN @keepToken THEN app_id ELSE excluded.app_id END
             """,
-            new { name, forge.Type, forge.Url, token, keepToken, authorName = Given(forge.AuthorName), authorEmail = Given(forge.AuthorEmail) },
+            new { name, forge.Type, forge.Url, token, keepToken, appId = Given(forge.AppId), authorName = Given(forge.AuthorName), authorEmail = Given(forge.AuthorEmail) },
             transaction);
 
     private static Task<int> WriteRepositoryAsync(IDbConnection connection, IDbTransaction transaction, string name, CatalogRepository repository) =>
@@ -453,6 +469,7 @@ public sealed class CatalogService(
         public string Type { get; init; } = "";
         public string Url { get; init; } = "";
         public byte[]? Token { get; init; }
+        public string? AppId { get; init; }
         public string? AuthorName { get; init; }
         public string? AuthorEmail { get; init; }
     }

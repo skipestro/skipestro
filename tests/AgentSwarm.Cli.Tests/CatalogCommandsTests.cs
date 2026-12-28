@@ -40,7 +40,7 @@ public sealed class CatalogCommandsTests : IDisposable
         _terminal.Answer = "https://forge.example";
         _terminal.Secret = "secret";
 
-        await _commands.AddForgeAsync("main", null, null, null, null, "bot@forge", Ct);
+        await _commands.AddForgeAsync("main", null, null, null, null, null, "bot@forge", Ct);
 
         Assert.Equal("forge main forgejo https://forge.example secret https://forge.example bot@forge", Assert.Single(_master.Changes));
         Assert.Contains(_terminal.Lines, l => l.Contains("can write to 2 repositories", StringComparison.Ordinal));
@@ -52,7 +52,7 @@ public sealed class CatalogCommandsTests : IDisposable
     {
         _master.ForgeError = "Forgejo answered 401";
 
-        await _commands.EditForgeAsync("main", null, "wrong", null, null, Ct);
+        await _commands.EditForgeAsync("main", null, "wrong", null, null, null, Ct);
 
         Assert.Equal("The master cannot use it yet: Forgejo answered 401", _terminal.Lines[^1]);
     }
@@ -61,10 +61,10 @@ public sealed class CatalogCommandsTests : IDisposable
     public async Task Another_address_asks_for_the_token_anew_and_another_token_for_nothing()
     {
         _terminal.Interactive = false;
-        await _commands.EditForgeAsync("main", null, "other", null, null, Ct);
+        await _commands.EditForgeAsync("main", null, "other", null, null, null, Ct);
         Assert.Equal("forge main forgejo https://forge.example other  ", _master.Changes[^1]);
 
-        var refused = await Assert.ThrowsAsync<CliException>(() => _commands.EditForgeAsync("main", "https://new.example", null, null, null, Ct));
+        var refused = await Assert.ThrowsAsync<CliException>(() => _commands.EditForgeAsync("main", "https://new.example", null, null, null, null, Ct));
 
         Assert.Contains("--token-file", refused.Message, StringComparison.Ordinal);
         Assert.Single(_master.Changes);
@@ -75,9 +75,30 @@ public sealed class CatalogCommandsTests : IDisposable
     {
         _terminal.Interactive = false;
 
-        await _commands.EditForgeAsync("main", null, null, null, "7+bot@users.example", Ct);
+        await _commands.EditForgeAsync("main", null, null, null, null, "7+bot@users.example", Ct);
 
         Assert.Equal("forge main forgejo https://forge.example   7+bot@users.example", Assert.Single(_master.Changes));
+    }
+
+    [Fact]
+    public async Task Forge_is_signed_in_to_as_an_app_with_its_key()
+    {
+        _terminal.Interactive = false;
+        _master.Forges.Clear();
+
+        await _commands.AddForgeAsync("hub", "github", "https://github.com", null, new AppSignIn("42", "key"), "bot", "bot@forge", Ct);
+        Assert.Equal("forge hub github https://github.com key app 42 bot bot@forge", _master.Changes[^1]);
+        await Assert.ThrowsAsync<CliException>(() => _commands.AddForgeAsync("other", "github", "https://github.com", null, new AppSignIn(null, "key"), "bot", "bot@forge", Ct));
+
+        // Another key of the same app needs no id; another address needs the key.
+        _master.Forges["hub"] = new ForgeInfo("github", "https://github.com", true, "bot", "bot@forge", "42");
+        await _commands.EditForgeAsync("hub", null, null, new AppSignIn(null, "new"), null, null, Ct);
+        Assert.Equal("forge hub github https://github.com new app 42  ", _master.Changes[^1]);
+        var refused = await Assert.ThrowsAsync<CliException>(() => _commands.EditForgeAsync("hub", "https://hub.example", null, null, null, null, Ct));
+        Assert.Contains("--app-key-file", refused.Message, StringComparison.Ordinal);
+
+        await _commands.ListForgesAsync(Ct);
+        Assert.Contains(_terminal.Lines, l => l.Contains("configured, app 42", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -240,8 +261,8 @@ public sealed class CatalogCommandsTests : IDisposable
                 ? Task.FromResult<IReadOnlyList<ProjectInfo>>([new("team/app", "ssh://git@forge/team/app.git", "main"), new("team/docs", "ssh://git@forge/team/docs.git", "trunk")])
                 : throw new CliException(ForgeError);
 
-        public Task SaveForgeAsync(string name, string type, string url, string? token, string? authorName, string? authorEmail, CancellationToken cancellationToken) =>
-            Note($"forge {name} {type} {url} {token} {authorName} {authorEmail}");
+        public Task SaveForgeAsync(string name, string type, string url, string? token, string? appId, string? authorName, string? authorEmail, CancellationToken cancellationToken) =>
+            Note($"forge {name} {type} {url} {token}{(appId is null ? "" : $" app {appId}")} {authorName} {authorEmail}");
 
         public Task SaveRepositoryAsync(string name, RepositoryInfo repository, CancellationToken cancellationToken) =>
             Note($"repository {name} {repository.Url} {repository.BaseBranch} {repository.BranchTemplate} {repository.Forge} {repository.Project} [{string.Join(',', repository.Requires ?? [])}]");

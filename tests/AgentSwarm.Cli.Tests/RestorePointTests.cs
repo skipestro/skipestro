@@ -415,7 +415,7 @@ public sealed class RestorePointTests : IDisposable
 
         public Task<IReadOnlyList<ProjectInfo>> GetProjectsAsync(string forge, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task SaveForgeAsync(string name, string type, string url, string? token, string? authorName, string? authorEmail, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task SaveForgeAsync(string name, string type, string url, string? token, string? appId, string? authorName, string? authorEmail, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task SaveRepositoryAsync(string name, RepositoryInfo repository, CancellationToken cancellationToken) => throw new NotSupportedException();
 

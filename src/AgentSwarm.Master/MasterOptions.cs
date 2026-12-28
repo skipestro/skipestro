@@ -236,7 +236,7 @@ public sealed class McpOptions
     public TimeSpan WaitPollInterval { get; set; } = TimeSpan.FromSeconds(1);
 }
 
-/// <summary>One forge: where it is and how the master's bot user signs in.</summary>
+/// <summary>One forge: where it is and how the master signs in.</summary>
 public sealed class ForgeOptions
 {
     /// <summary>Kind of forge, by which its adapter is chosen: <c>forgejo</c> or <c>github</c>.</summary>
@@ -245,8 +245,11 @@ public sealed class ForgeOptions
     /// <summary>Web address of the forge, e.g. https://forge.example/.</summary>
     public string Url { get; set; } = "";
 
-    /// <summary>API token of the bot user.</summary>
+    /// <summary>API token of the bot user, or the private key of the app <see cref="AppId"/> names, in PEM.</summary>
     public string Token { get; set; } = "";
+
+    /// <summary>The app the master signs in as, on forges that have such; empty for a user.</summary>
+    public string? AppId { get; set; }
 
     /// <summary>
     /// The name the agent's commits are by in the repositories on this forge. Without it and <see cref="AuthorEmail"/> they are by

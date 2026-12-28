@@ -15,12 +15,13 @@ public sealed class ForgeRegistryTests
         var options = Catalog("Other");
         options.IssuePollInterval = TimeSpan.FromSeconds(7);
         options.PullRequestPollInterval = TimeSpan.FromSeconds(9);
+        options.Forges["main"].AppId = "42";
         var other = new OtherFactory();
 
         using var registry = new ForgeRegistry(new FakeCatalog(options), Options.Create(options), [Forgejo, other], NullLogger<ForgeRegistry>.Instance);
 
         Assert.Equal("team/app", registry.Find("app")!.Project);
-        Assert.Equal(new ForgeSettings("https://forge.example", "secret", TimeSpan.FromSeconds(7), TimeSpan.FromSeconds(9)), Assert.Single(other.Connected));
+        Assert.Equal(new ForgeSettings("https://forge.example", "secret", TimeSpan.FromSeconds(7), TimeSpan.FromSeconds(9), "42"), Assert.Single(other.Connected));
         Assert.Null(registry.Find("local"));
         Assert.Equal("app", Assert.Single(registry.Repositories).Name);
         var forge = Assert.Single(registry.Forges);
@@ -79,6 +80,8 @@ public sealed class ForgeRegistryTests
         public List<ForgeSettings> Connected { get; } = [];
 
         public string Type => "other";
+
+        public string? SignInError(string token, string? appId) => null;
 
         public ForgeConnection Connect(ForgeSettings settings)
         {

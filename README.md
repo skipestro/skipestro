@@ -107,8 +107,8 @@ on a subscription it shows what the tokens would have cost, and a model missing 
 
 ### Tasks from Forgejo and GitHub
 
-The master takes tasks from the issues of a forge and opens a pull request for each. It acts as a bot user of its own:
-create one, give it write access to the repositories, create an API token for it, and give each worker's SSH key
+The master takes tasks from the issues of a forge and opens a pull request for each. It acts as a bot user of its own, or on GitHub as an app (below).
+For a user, create one, give it write access to the repositories, create an API token for it, and give each worker's SSH key
 write access: as the key of a machine user with write access, or as a deploy key per repository
 (GitHub takes a key for one repository only, so with several there it has to be the bot's own).
 
@@ -116,12 +116,19 @@ The token needs, on Forgejo, the scopes `read:user` (for the list of repositorie
 GitHub it is a classic personal access token with the scope `repo`. A fine-grained one does not do for a repository the bot is only a
 collaborator of. The bot has to accept GitHub's invitation to the repository first.
 
+A GitHub App takes no account and no e-mail address of its own, has rights to the chosen repositories only, and its tokens last an hour. Make one under
+*Settings → Developer settings → GitHub Apps* of the account the repositories are of: no webhook, the repository permissions *Contents*, *Issues* and
+*Pull requests* with *Read and write*. Then generate its private key, a `.pem` file, and install the app for the repositories. The master uses an app that
+is installed for one account only. The workers do not sign in as the app: they push over SSH as ever, so each needs its key let in, and as a deploy key with write access it
+serves one worker and one repository.
+
 Then tell the master about the forge and put the repository on it:
 
 ```powershell
 agentswarm forge add forgejo --type forgejo --url https://forgejo.example/    # asks for the token and whom commits are by
 agentswarm forge add github --type github --url https://github.com/           # or a GitHub Enterprise Server
-agentswarm repository add                                      # choose from those the bot can write to
+agentswarm forge add github --type github --url https://github.com/ --app-id 123456 --app-key-file C:\path\app.pem    # as an app
+agentswarm repository add                                      # choose from those the master can write to
 agentswarm repository add app --project team/app               # or name one
 ```
 
@@ -130,11 +137,13 @@ repository, and shows the key that has to be let in where it does not; `agentswa
 
 The agents' commits are by the name and e-mail address given with the forge (`--author-name`, `--author-email`). The forge goes by the address alone in telling whose a commit is, so it should be one of the bot's account; anything else is shown without a
 profile. On GitHub that is an address added to the account, or, to give away none, the one GitHub makes: `<id>+<login>@users.noreply.github.com`,
-where `https://api.github.com/users/<login>` tells the id. `agentswarm forge edit` changes them. A forge added before they were asked for has none, and its
+where `https://api.github.com/users/<login>` tells the id. The login of an app is `<app>[bot]`, with the name from its address on GitHub, and the id is under
+`https://api.github.com/users/<app>%5Bbot%5D`; the app's own id does not do. `agentswarm forge edit` changes them. A forge added before they were asked for has none, and its
 commits are by `agentswarm@localhost` until then; `agentswarm forge list` shows it.
 
-The token is kept encrypted for the account the master runs as, and never shown again. A master on Linux cannot keep it: there the forge goes into the
-settings (`Master:Forges:forgejo:Url`, `:Token`, `:AuthorName` and `:AuthorEmail`), where the address and the token stay.
+The token, or the app's key, is kept encrypted for the account the master runs as, and never shown again; the `.pem` file is not needed any more.
+`agentswarm forge edit` takes another, also a key in place of a token. A master on Linux cannot keep it: there the forge goes into the
+settings (`Master:Forges:forgejo:Url`, `:Token`, `:AuthorName` and `:AuthorEmail`; for an app its id in `:AppId` and the text of its key in `:Token`), where the address and the token stay.
 
 The master takes no issue by itself unless `Master:ImportLabel` names a label, `agent` for example. Each open issue with that label then becomes a
 draft (see *Drafts* below), once, and waits there until somebody queues it; whom it is assigned to does not matter. Any other open issue is taken on request: tell

@@ -531,5 +531,12 @@ internal static class MasterSchema
                 PRIMARY KEY (repository, number)
             );
             """),
+        new(
+            49,
+            "forges signed in to as an app",
+            """
+            -- With it, the token is the app's private key.
+            ALTER TABLE forges ADD COLUMN app_id TEXT;
+            """),
     ];
 }

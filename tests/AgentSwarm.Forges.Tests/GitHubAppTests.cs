@@ -3,7 +3,9 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using AgentSwarm.Forges.Forgejo;
 using AgentSwarm.Forges.GitHub;
+using Microsoft.Extensions.Logging.Abstractions;
 using AgentSwarm.Tests.Shared;
 
 namespace AgentSwarm.Forges.Tests;
@@ -122,6 +124,20 @@ public sealed class GitHubAppTests : IDisposable
 
         Assert.NotNull(closed.RetryAfter);
         Assert.Single(_gitHub.Requests);
+    }
+
+    [Fact]
+    public void What_nobody_can_sign_in_with_is_told_before_GitHub_is_asked()
+    {
+        var gitHub = new GitHubFactory(_clock, NullLoggerFactory.Instance);
+        var key = _key.ExportRSAPrivateKeyPem();
+
+        Assert.Null(gitHub.SignInError(key, "42"));
+        Assert.Null(gitHub.SignInError("ghp_token", null));
+        Assert.Contains("app's id", gitHub.SignInError(key, null), StringComparison.Ordinal);
+        Assert.Contains("cannot be read", gitHub.SignInError("ghp_token", "42"), StringComparison.Ordinal);
+        Assert.Contains("cannot be read", gitHub.SignInError(_key.ExportRSAPublicKeyPem(), "42"), StringComparison.Ordinal);
+        Assert.Contains("no apps", new ForgejoFactory(_clock, NullLoggerFactory.Instance).SignInError(key, "42"), StringComparison.Ordinal);
     }
 
     [Theory]
