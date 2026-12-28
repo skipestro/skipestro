@@ -35,9 +35,15 @@ const PROJECTS = "skipestro.projects";
 /** The projects as the master last told them, so that sessions can be opened while it is away. */
 export const lastProjects = () => shared(PROJECTS) ?? [];
 
+/** The master's catalog. */
+export const catalog = async () => found(await answerOf("/catalog"), "The master is too old for this panel.");
+
+/** The catalog's name for the repository at an address, or what to add it as. */
+export const lookup = async (url) => found(await answerOf(`/catalog/repository?url=${encodeURIComponent(url)}`), "The master is too old for this panel.");
+
 /** The projects of the master's catalog. */
 export async function projects() {
-  const now = projectsOf(await found(await answerOf("/catalog"), "The master is too old for this panel."));
+  const now = projectsOf(await catalog());
   // Every mod renders anew when a shared value is set.
   if (JSON.stringify(now) !== JSON.stringify(lastProjects())) setShared(PROJECTS, now);
   return now;
@@ -78,9 +84,9 @@ export async function fileDiff(id, repository, commit, path) {
   return found(await answerOf(`/tasks/${id}/diff/file?${query}`));
 }
 
-async function answerOf(path) {
+async function answerOf(path, init) {
   try {
-    return await ask(path);
+    return await ask(path, init);
   } catch (error) {
     throw error instanceof NotLetIn ? error : new Error(NO_ANSWER);
   }
@@ -108,17 +114,15 @@ export async function update() {
 }
 
 /** Posts to the master; throws an Error with its reason if it refuses, or saying that no answer came. */
-export async function post(path, body) {
-  let response;
-  try {
-    response = await ask(path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body ?? {}),
-    });
-  } catch (error) {
-    if (error instanceof NotLetIn) throw error;
-    throw new Error(NO_ANSWER);
-  }
+export const post = (path, body) => send("POST", path, body ?? {});
+
+/** Adds something to the catalog or replaces what has its name there. */
+export const save = (kind, name, entry) => send("PUT", `/${kind}/${encodeURIComponent(name)}`, entry);
+
+/** Takes something out of the catalog. */
+export const remove = (kind, name) => send("DELETE", `/${kind}/${encodeURIComponent(name)}`);
+
+async function send(method, path, body) {
+  const response = await answerOf(path, body ? { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { method });
   if (!response.ok) throw new Error(await reasonOf(response));
 }

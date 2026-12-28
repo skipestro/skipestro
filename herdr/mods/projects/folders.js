@@ -8,6 +8,9 @@ let asking = false;
 /** The folder of a place, or null until one was chosen. */
 export const folderOf = (place) => shared(FOLDERS)?.[place.id] ?? null;
 
+/** Keeps folders by the ids of their places. */
+export const setFolders = (folders) => setShared(FOLDERS, { ...shared(FOLDERS), ...folders });
+
 /** Has the person choose a place's folder, which is kept from then on. Null if they choose none. */
 export async function chooseFolder(place) {
   // The system's window need not be in front, so another click may come while it is open.
@@ -15,7 +18,7 @@ export async function chooseFolder(place) {
   asking = true;
   try {
     const folder = await pickFolder({ prompt: `Use for ${place.name}` });
-    if (folder) setShared(FOLDERS, { ...shared(FOLDERS), [place.id]: folder });
+    if (folder) setFolders({ [place.id]: folder });
     return folder;
   } catch (e) {
     notify({ title: `No folder for ${place.name}`, body: String(e?.message ?? e), level: "warning" });

@@ -339,6 +339,11 @@ skipestro project add "Online shop" --workspace shop --repository backend --repo
 
 A repository or workspace removed from the catalog leaves its projects too.
 
+In the panel "+ New project" does the same, and adds repositories to the catalog from your folders: it takes the address from `origin`, and the name, the
+base branch and the forge from the master, all of which you can change. Workers may need another address than you: with a GitHub App they get tokens only over
+HTTPS, so take the forge's where it is offered. A right click on a project's name changes or removes it. A new repository also has to be given to a worker, with
+`skipestro worker edit <id>`.
+
 ### Components
 
 A worker tells the master its components: its agents, the tools it has and its platform (`windows` or `linux`, `x64` or

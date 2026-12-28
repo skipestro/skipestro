@@ -17,6 +17,15 @@ export function action(id, text, act) {
   return act ? button.hover((s) => s.bg(t.selected)) : button.opacity(0.45);
 }
 
+/** A button at the foot of a dialog. */
+export function dialogButton(id, text, primary, act) {
+  const t = theme();
+  return h_flex().id(id).h(32).px(14).items_center().rounded(8).border_1()
+    .border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
+    .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium()
+    .hover((s) => s.opacity(0.88)).on_click(act).child(text);
+}
+
 const SEND = "skipestro.send";
 
 /**

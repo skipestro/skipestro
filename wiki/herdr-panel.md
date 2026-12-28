@@ -19,6 +19,16 @@ the session creates a task through [MCP](mcp.md).
 - Herdr overwrites its own layouts at every start and docks no mod into them, so the installer puts the panel into a
   copy named `projects`. That copy misses Herdr's later changes to `main`; delete it and install again to take them over.
 
+## The dialog of a project
+
+- What repository a folder is of is worked out by the master (`RepositoryLookup`), where it can be tested; the panel only asks git for `origin`.
+- The person's own address stands in the field, not the forge's: which of them the workers get at, only the person knows.
+- The panel takes secrets out of an address before it sends it, as it goes in a query.
+- Repositories are saved first, each a request of its own. One that is saved turns into a choice in the dialog at once, so that saving again after
+  a failure neither refuses nor repeats it.
+- The workers try a repository only once it is saved: `skipestro repository check` goes by its name, and its answer is a warning all the same.
+- A project's name cannot be changed, since its spaces are found by it.
+
 ## The workers
 
 The last list of the side bar, the same mod with `props: { view: "workers" }`. The installer adds it to a layout that lacks it,

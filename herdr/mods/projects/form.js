@@ -4,7 +4,7 @@ import { h_flex, v_flex, Input, InputState, Textarea, TextareaState } from "gpui
 import { closeOverlay, notify, setShared, theme } from "herdr";
 import { dropComments, linesOf, messageOf, readComments } from "./comments.js";
 import { post } from "./master.js";
-import { bindSendKeys, sendKeys } from "./ui.js";
+import { bindSendKeys, dialogButton, sendKeys } from "./ui.js";
 
 /** What the decisions say on a task without pull requests. */
 const WITHOUT = {
@@ -87,14 +87,6 @@ export class Form {
           .child(div().child(c.text)))));
   }
 
-  button(id, text, primary, action) {
-    const t = theme();
-    return h_flex().id(id).h(32).px(14).items_center().rounded(8).border_1()
-      .border_color(primary ? t.solid : t.input).bg(primary ? t.solid : t.raised)
-      .text_color(primary ? t.solid_foreground : t.foreground).text_size(12.5).font_medium()
-      .hover((s) => s.opacity(0.88)).on_click(action).child(text);
-  }
-
   render() {
     const t = theme();
     const { form, title, overlay } = this.p;
@@ -111,7 +103,7 @@ export class Form {
         .child((this.long ? Textarea.new(this.input).py(6) : Input.new(this.input).h(36)).px(10).rounded(9).border_1().border_color(t.input).bg(t.background).text_size(12.8).text_color(t.foreground)))
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error ?? "")))
       .child(h_flex().pt(6).gap(8).justify_end()
-        .child(this.button("form-close", "Close", false, () => closeOverlay(overlay)))
-        .child(this.button("form-send", this.busy ? "Wait…" : about.button, true, (_e, cx) => this.send(cx))));
+        .child(dialogButton("form-close", "Close", false, () => closeOverlay(overlay)))
+        .child(dialogButton("form-send", this.busy ? "Wait…" : about.button, true, (_e, cx) => this.send(cx))));
   }
 }

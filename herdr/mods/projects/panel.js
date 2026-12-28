@@ -1,7 +1,7 @@
 // Projects, the workspaces and repositories in them and the sessions open on each.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { home, nextCommand, panes, run, spaces, terminals, theme } from "herdr";
+import { home, nextCommand, openOverlay, panes, run, spaces, terminals, theme } from "herdr";
 import { updateNote, versionOf } from "./board.js";
 import { namesForTasks, nameFromTitle, nextSessionName } from "./catalog.js";
 import { chooseFolder, folderFor, folderOf } from "./folders.js";
@@ -11,7 +11,10 @@ import { Choices, openMenu } from "./menu.js";
 /** The space and the tab the overview has to itself. */
 const OVERVIEW = "Skipestro Dashboard";
 
-const CHOICE = "skipestro.place-choice";
+const CHOICE = "skipestro.panel-choice";
+
+/** Opens a dialog on a project, or on a new one. A click beside it would lose what was typed. */
+const openDialog = (view, project = null) => openOverlay({ mod: "projects", kind: "dialog", modal: true, width: view === "project" ? 560 : 460, props: { view, project } });
 
 export class Projects {
   init(_props, cx) {
@@ -112,7 +115,10 @@ export class Projects {
 
   takeChoice(cx) {
     const choice = this.choices.take();
-    const place = choice && this.projects.flatMap((project) => project.places).find(({ id }) => id === choice.about);
+    if (!choice) return;
+    // Not while rendering, which is when the choice is found.
+    if (choice.command !== "folder") { cx.spawn(async () => { openDialog(choice.command, choice.about); }); return; }
+    const place = this.projects.flatMap((project) => project.places).find(({ id }) => id === choice.about);
     if (place) cx.spawn(() => chooseFolder(place));
   }
 
@@ -158,7 +164,11 @@ export class Projects {
           .tooltip(this.update?.available ? versionOf(this.update.available) : "").child(note ?? ""))))
       .when(Boolean(this.error), (el) => el.child(div().px(8).py(6).text_size(11.5).text_color(this.projects.length ? t.dim : t.blocked).child(this.error ?? "")))
       .children(this.projects.map((project) => v_flex().pb(8)
-        .child(div().px(8).py(5).text_size(11).font_semibold().text_color(t.dim).truncate().child(project.name))
-        .children(project.places.map((place) => this.renderPlace(place)))));
+        .child(div().id(`p-${project.name}`).px(8).py(5).text_size(11).font_semibold().text_color(t.dim).truncate()
+          .when(!project.rest, (el) => el.on_mouse_down("right", () => openMenu(CHOICE, project.name, [{ command: "project", label: "Edit…" }, { command: "project-removal", label: "Remove…" }])))
+          .child(project.name))
+        .children(project.places.map((place) => this.renderPlace(place)))))
+      .child(h_flex().id("new-project").h(28).px(8).gap(7).rounded(7).items_center().text_size(12).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+        .on_click(() => openDialog("project")).child("+ New project"));
   }
 }
