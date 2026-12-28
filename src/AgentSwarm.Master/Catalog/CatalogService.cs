@@ -1,5 +1,6 @@
 using System.Data;
 using System.Text.Json;
+using AgentSwarm.Contracts;
 using AgentSwarm.Forges;
 using AgentSwarm.Master.Tasks;
 using AgentSwarm.Messaging.Sqlite;
@@ -70,13 +71,27 @@ public sealed class CatalogService(
     }
 
     /// <summary>Adds a forge or replaces the one of that name, which keeps its token if none is given and its address stays.</summary>
-    public Task<CatalogChange> SaveForgeAsync(string name, string type, string url, string? token, CancellationToken cancellationToken) =>
-        ChangeAsync(
+    public Task<CatalogChange> SaveForgeAsync(string name, ForgeRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return ChangeAsync(
             async (connection, transaction) =>
             {
                 var before = Current.Forges.GetValueOrDefault(name);
-                var forge = new ForgeOptions { Type = type.Trim().ToLowerInvariant(), Url = url.Trim(), Token = string.IsNullOrWhiteSpace(token) ? "" : token.Trim() };
+                var forge = new ForgeOptions
+                {
+                    Type = request.Type?.Trim().ToLowerInvariant() ?? "",
+                    Url = request.Url?.Trim() ?? "",
+                    Token = Given(request.Token) ?? "",
+                    AuthorName = Given(request.AuthorName) ?? before?.AuthorName,
+                    AuthorEmail = Given(request.AuthorEmail) ?? before?.AuthorEmail,
+                };
                 var errors = Named("forge", name);
+                if (before is null && forge.AuthorName is null && forge.AuthorEmail is null)
+                {
+                    errors.Add("A forge needs the name and the e-mail address its commits are to be by.");
+                }
+
                 var given = forge.Token.Length > 0;
                 if (given && protector.Unavailable is { } unavailable)
                 {
@@ -105,6 +120,7 @@ public sealed class CatalogService(
                 return (content, CatalogChange.Done);
             },
             cancellationToken);
+    }
 
     public Task<CatalogChange> RemoveForgeAsync(string name, CancellationToken cancellationToken) =>
         ChangeAsync(
@@ -292,7 +308,7 @@ public sealed class CatalogService(
     private async Task<CatalogContent> ReadAsync(IDbConnection connection)
     {
         var forges = new Dictionary<string, ForgeOptions>(StringComparer.Ordinal);
-        foreach (var row in await connection.QueryAsync<ForgeRow>("SELECT name AS Name, type AS Type, url AS Url, token AS Token FROM forges ORDER BY name"))
+        foreach (var row in await connection.QueryAsync<ForgeRow>("SELECT name AS Name, type AS Type, url AS Url, token AS Token, author_name AS AuthorName, author_email AS AuthorEmail FROM forges ORDER BY name"))
         {
             var token = (row.Token is null ? null : protector.Unprotect(row.Token)) ?? SettingsToken(row.Name, row.Url) ?? "";
             if (token.Length == 0)
@@ -300,7 +316,16 @@ public sealed class CatalogService(
                 logger.LogError("The token of forge {Forge} is missing or cannot be read by this account; give it anew.", row.Name);
             }
 
-            forges[row.Name] = new ForgeOptions { Type = row.Type, Url = row.Url, Token = token };
+            if (row.AuthorName is null)
+            {
+                logger.LogWarning(
+                    "Forge {Forge} does not say whom commits are by, so they are by {Author}: 'agentswarm forge edit {Name}' sets it.",
+                    row.Name,
+                    CommitAuthor.Default.Email,
+                    row.Name);
+            }
+
+            forges[row.Name] = new ForgeOptions { Type = row.Type, Url = row.Url, Token = token, AuthorName = row.AuthorName, AuthorEmail = row.AuthorEmail };
         }
 
         var repositories = (await connection.QueryAsync<RepositoryRow>(
@@ -350,10 +375,12 @@ public sealed class CatalogService(
     private static Task<int> WriteForgeAsync(IDbConnection connection, IDbTransaction transaction, string name, ForgeOptions forge, byte[]? token, bool keepToken) =>
         connection.ExecuteAsync(
             """
-            INSERT INTO forges (name, type, url, token) VALUES (@name, @Type, @Url, @token)
-            ON CONFLICT (name) DO UPDATE SET type = excluded.type, url = excluded.url, token = CASE WHEN @keepToken THEN token ELSE excluded.token END
+            INSERT INTO forges (name, type, url, token, author_name, author_email) VALUES (@name, @Type, @Url, @token, @authorName, @authorEmail)
+            ON CONFLICT (name) DO UPDATE SET
+                type = excluded.type, url = excluded.url, author_name = excluded.author_name, author_email = excluded.author_email,
+                token = CASE WHEN @keepToken THEN token ELSE excluded.token END
             """,
-            new { name, forge.Type, forge.Url, token, keepToken },
+            new { name, forge.Type, forge.Url, token, keepToken, authorName = Given(forge.AuthorName), authorEmail = Given(forge.AuthorEmail) },
             transaction);
 
     private static Task<int> WriteRepositoryAsync(IDbConnection connection, IDbTransaction transaction, string name, CatalogRepository repository) =>
@@ -401,6 +428,8 @@ public sealed class CatalogService(
     private static Dictionary<string, T> Without<T>(IReadOnlyDictionary<string, T> entries, string name) =>
         entries.Where(e => e.Key != name).ToDictionary(e => e.Key, e => e.Value, StringComparer.Ordinal);
 
+    private static string? Given(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+
     private static string Listed(List<string> names) =>
         string.Join(", ", names.Take(5).Select(n => $"'{n}'")) + (names.Count > 5 ? $" and {names.Count - 5} more" : "");
 
@@ -420,6 +449,8 @@ public sealed class CatalogService(
         public string Type { get; init; } = "";
         public string Url { get; init; } = "";
         public byte[]? Token { get; init; }
+        public string? AuthorName { get; init; }
+        public string? AuthorEmail { get; init; }
     }
 
     private sealed class RepositoryRow

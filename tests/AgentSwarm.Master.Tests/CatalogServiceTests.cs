@@ -1,3 +1,4 @@
+using AgentSwarm.Contracts;
 using System.Security.Cryptography;
 using AgentSwarm.Forges;
 using AgentSwarm.Master.Catalog;
@@ -89,24 +90,57 @@ public sealed class CatalogServiceTests : IAsyncLifetime
         var catalog = await LoadAsync(settings, nowhere);
 
         Assert.Equal("", catalog.Current.Forges["main"].Token);
-        Assert.Contains("under Master:Forges", Assert.Single((await catalog.SaveForgeAsync("main", "fake", "https://forge.example", "new", Ct)).Errors), StringComparison.Ordinal);
+        Assert.Contains("under Master:Forges", Assert.Single((await catalog.SaveForgeAsync("main", new("fake", "https://forge.example", "new"), Ct)).Errors), StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task Forge_keeps_its_token_unless_its_address_changes()
     {
         var catalog = await LoadAsync(new MasterOptions());
-        Assert.Equal("A forge needs a token.", Assert.Single((await catalog.SaveForgeAsync("main", "fake", "https://forge.example", null, Ct)).Errors));
-        Assert.Equal(CatalogChange.Done, await catalog.SaveForgeAsync("main", "Fake", "https://forge.example", "secret", Ct));
-        Assert.Equal(CatalogChange.Done, await catalog.SaveForgeAsync("main", "fake", "https://forge.example", null, Ct));
+        Assert.Equal("A forge needs a token.", Assert.Single((await catalog.SaveForgeAsync("main", new("fake", "https://forge.example", null, "Bot", "bot@forge"), Ct)).Errors));
+        Assert.Equal(CatalogChange.Done, await catalog.SaveForgeAsync("main", new("Fake", "https://forge.example", "secret", "Bot", "bot@forge"), Ct));
+        Assert.Equal(CatalogChange.Done, await catalog.SaveForgeAsync("main", new("fake", "https://forge.example", null), Ct));
         Assert.Equal("secret", (await LoadAsync(new MasterOptions())).Current.Forges["main"].Token);
 
-        var moved = await catalog.SaveForgeAsync("main", "fake", "https://evil.example", null, Ct);
+        var moved = await catalog.SaveForgeAsync("main", new("fake", "https://evil.example", null), Ct);
 
         Assert.Contains("needs its token anew", Assert.Single(moved.Errors), StringComparison.Ordinal);
         Assert.Equal("https://forge.example", catalog.Current.Forges["main"].Url);
-        Assert.Equal(CatalogChange.Done, await catalog.SaveForgeAsync("main", "fake", "https://new.example", "other", Ct));
+        Assert.Equal(CatalogChange.Done, await catalog.SaveForgeAsync("main", new("fake", "https://new.example", "other"), Ct));
         Assert.Equal("other", (await LoadAsync(new MasterOptions())).Current.Forges["main"].Token);
+    }
+
+    [Fact]
+    public async Task New_forge_needs_an_author_of_commits_who_stays_until_another_is_given()
+    {
+        var catalog = await LoadAsync(new MasterOptions());
+        Assert.Contains("needs the name and the e-mail", Assert.Single((await SaveAsync(null, null)).Errors), StringComparison.Ordinal);
+        Assert.Contains("both a name and", Assert.Single((await SaveAsync("Bot", " ")).Errors), StringComparison.Ordinal);
+        Assert.Contains("not an e-mail address", Assert.Single((await SaveAsync("Bot", "bot")).Errors), StringComparison.Ordinal);
+        Assert.Contains("cannot be the name", Assert.Single((await SaveAsync("Bot <x>", "bot@forge")).Errors), StringComparison.Ordinal);
+
+        Assert.Equal(CatalogChange.Done, await SaveAsync(" Bot ", "bot@forge"));
+        Assert.Equal(CatalogChange.Done, await SaveAsync(null, "7+bot@users.example"));
+        Assert.Equal(CatalogChange.Done, await SaveAsync(null, null));
+
+        var forge = (await LoadAsync(new MasterOptions())).Current.Forges["main"];
+        Assert.Equal(("Bot", "7+bot@users.example"), (forge.AuthorName, forge.AuthorEmail));
+
+        Task<CatalogChange> SaveAsync(string? name, string? email) =>
+            catalog.SaveForgeAsync("main", new("fake", "https://forge.example", "secret", name, email), Ct);
+    }
+
+    [Fact]
+    public async Task Forge_from_before_authors_were_kept_goes_on_without_one()
+    {
+        var catalog = await LoadAsync(Settings());
+
+        Assert.Equal(CatalogChange.Done, await catalog.SaveForgeAsync("main", new("fake", "https://forge.example", "other"), Ct));
+        Assert.Null(catalog.Current.AuthorIn(catalog.Current.Repositories["app"]));
+
+        Assert.Equal(CatalogChange.Done, await catalog.SaveForgeAsync("main", new("fake", "https://forge.example", null, "Bot", "bot@forge"), Ct));
+        Assert.Equal(new CommitAuthor("Bot", "bot@forge"), catalog.Current.AuthorIn(catalog.Current.Repositories["app"]));
+        Assert.Null(catalog.Current.AuthorIn(catalog.Current.Repositories["api"]));
     }
 
     [Fact]

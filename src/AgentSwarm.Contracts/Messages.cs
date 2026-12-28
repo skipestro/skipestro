@@ -31,7 +31,7 @@ public sealed record RegisterReply(bool Accepted, string? Reason = null);
 /// <summary>
 /// A repository a task works on. <paramref name="Path"/> is its folder inside the task's working copy;
 /// empty for the root, which is where the agent runs. <paramref name="Author"/> signs the agent's commits
-/// in it: the forge user the master acts as, or <see cref="CommitAuthor.Default"/> when null. <paramref name="Branch"/>
+/// in it: whom the master's catalog names for its forge, or <see cref="CommitAuthor.Default"/> when null. <paramref name="Branch"/>
 /// is the task branch's name, which the master settles once for every run of the task.
 /// </summary>
 public sealed record TaskRepository(
@@ -45,7 +45,7 @@ public sealed record TaskRepository(
 /// <summary>Who the agent's commits are by. The worker adds its own id to the name.</summary>
 public sealed record CommitAuthor(string Name, string Email)
 {
-    /// <summary>The author of commits in a repository that is not on a forge.</summary>
+    /// <summary>The author of commits in a repository that is on no forge, or on one that names nobody.</summary>
     public static CommitAuthor Default { get; } = new("AgentSwarm", "agentswarm@localhost");
 }
 

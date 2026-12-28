@@ -1,7 +1,7 @@
 namespace AgentSwarm.Cli.Catalog;
 
 /// <summary>A forge as the master tells of it.</summary>
-internal sealed record ForgeInfo(string Type, string Url, bool HasToken);
+internal sealed record ForgeInfo(string Type, string Url, bool HasToken, string? AuthorName = null, string? AuthorEmail = null);
 
 internal sealed record RepositoryInfo(
     string Url, string BaseBranch, string? BranchTemplate = null, string? Forge = null, string? Project = null, IReadOnlyList<string>? Requires = null);
@@ -25,8 +25,8 @@ internal interface ICatalogMaster
     /// <summary>The repositories the master can work with on one of its forges.</summary>
     Task<IReadOnlyList<ProjectInfo>> GetProjectsAsync(string forge, CancellationToken cancellationToken);
 
-    /// <summary>Adds or replaces a forge; without a token it keeps the one it has.</summary>
-    Task SaveForgeAsync(string name, string type, string url, string? token, CancellationToken cancellationToken);
+    /// <summary>Adds or replaces a forge; without a token, or the name or address its commits are by, it keeps what it has.</summary>
+    Task SaveForgeAsync(string name, string type, string url, string? token, string? authorName, string? authorEmail, CancellationToken cancellationToken);
 
     Task SaveRepositoryAsync(string name, RepositoryInfo repository, CancellationToken cancellationToken);
 

@@ -1,3 +1,5 @@
+using AgentSwarm.Contracts;
+
 namespace AgentSwarm.Master.Catalog;
 
 /// <summary>
@@ -17,6 +19,12 @@ public sealed record CatalogContent(
         ArgumentNullException.ThrowIfNull(options);
         return new CatalogContent(options.Repositories, options.Workspaces, options.Forges);
     }
+
+    /// <summary>Whom the agent's commits in a repository are by, as its forge has it; null if it is on none or the forge names nobody.</summary>
+    internal CommitAuthor? AuthorIn(CatalogRepository repository) =>
+        !string.IsNullOrEmpty(repository.Forge) && Forges.GetValueOrDefault(repository.Forge) is { AuthorName: { Length: > 0 } name, AuthorEmail: { Length: > 0 } email }
+            ? new CommitAuthor(name, email)
+            : null;
 
     /// <summary>The components a task needs: what its workspace, if any, each of its repositories and the task itself require, each once.</summary>
     internal IReadOnlyList<string> RequiredComponents(string? workspace, IEnumerable<string> repositories, IEnumerable<string>? own = null) =>

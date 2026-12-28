@@ -62,13 +62,14 @@ public sealed class ForgeFlowTests : IAsyncLifetime
             options.Value.Repositories[name] = new CatalogRepository { Url = $"ssh://forge/{forge.Project}.git", BaseBranch = "main", Forge = name == "api" ? "other" : "forge", Project = forge.Project };
         }
 
+        options.Value.Forges["forge"] = new ForgeOptions { AuthorName = "Swarm Bot", AuthorEmail = "bot@forge" };
         _options = options.Value;
 
         var outbox = new Outbox("master", TimeProvider.System);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         _registry = new WorkerRegistry(_db.Database, Options.Create(new MasterOptions()), TimeProvider.System);
         var forges = new FakeForges([.. _forges.Select(f => new ForgeRepository(f.Key, options.Value.Repositories[f.Key], f.Value.Project, f.Value, f.Value))]);
-        _scheduler = new Scheduler(_db.Database, outbox, forges, new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
+        _scheduler = new Scheduler(_db.Database, outbox, new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(outbox, new UsagePricing(options), TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
         _control = new TaskControl(_db.Database, outbox, TimeProvider.System);
@@ -207,28 +208,13 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Agent_commits_as_the_forge_user_the_master_acts_as()
+    public async Task Agent_commits_as_whom_the_catalog_names_for_the_forge()
     {
         var task = await AssignedFromIssueAsync();
 
         var assign = Assert.Single(await CommandsAsync(MessageTypes.AssignTask)).Envelope.PayloadAs<AssignTask>();
         Assert.Equal(task.Id, assign.TaskId);
         Assert.Equal(new CommitAuthor("Swarm Bot", "bot@forge"), Assert.Single(assign.Repositories).Author);
-    }
-
-    [Fact]
-    public async Task Forge_that_does_not_say_who_the_master_is_holds_up_only_tasks_on_its_repositories()
-    {
-        _forges["api"].Unreachable = true;
-        _forge.Issues.Add(new FakeIssue(7, "Add a file", "", []));
-        _forges["api"].Issues.Add(new FakeIssue(8, "Add a call", "", []));
-        await _sync.ImportIssuesAsync(Ct);
-        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["shop", "api", "web"], [WorkerComponent.Agent("claude")]), Ct);
-
-        await _scheduler.AssignQueuedAsync(Ct);
-
-        var tasks = (await _tasks.ListAsync(Ct)).ToDictionary(t => t.Title, t => t.Status);
-        Assert.Equal((SwarmTaskStatus.Assigned, SwarmTaskStatus.Queued), (tasks["Add a file"], tasks["Add a call"]));
     }
 
     [Fact]
@@ -1374,7 +1360,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
             return Task.FromResult(new PullRequestStatus(pull.State, [.. pull.ChangeRequests]));
         }
 
-        /// <summary>Set to make merges and asking for a pull request or the user fail as an unreachable forge does.</summary>
+        /// <summary>Set to make merges and asking for a pull request fail as an unreachable forge does.</summary>
         public bool Unreachable { get; set; }
 
         public Task<string?> MergePullRequestAsync(string project, long number, string headCommit, CancellationToken cancellationToken)
@@ -1412,8 +1398,5 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         }
 
         public Task<IReadOnlyList<ForgeProject>> GetProjectsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task<ForgeUser> GetUserAsync(CancellationToken cancellationToken) =>
-            Unreachable ? throw new ForgeException("no connection") : Task.FromResult(new ForgeUser("Swarm Bot", "bot@forge"));
     }
 }

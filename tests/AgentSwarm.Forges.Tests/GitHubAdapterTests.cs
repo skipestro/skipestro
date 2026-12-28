@@ -12,7 +12,7 @@ namespace AgentSwarm.Forges.Tests;
 public sealed class GitHubAdapterTests : IDisposable
 {
     private const string Repo = "/repos/team/app";
-    private const string Bot = """{"id":7,"login":"swarm-bot","name":null,"email":null}""";
+    private const string Bot = """{"id":7,"login":"swarm-bot"}""";
 
     private readonly FakeGitHub _gitHub = new();
     private readonly ManualClock _clock = new();
@@ -33,27 +33,19 @@ public sealed class GitHubAdapterTests : IDisposable
     }
 
     [Theory]
-    [InlineData("https://github.com", "https://api.github.com/user", "7+swarm-bot@users.noreply.github.com")]
-    [InlineData("https://github.com/", "https://api.github.com/user", "7+swarm-bot@users.noreply.github.com")]
-    [InlineData("https://git.example", "https://git.example/api/v3/user", "7+swarm-bot@users.noreply.git.example")]
-    public async Task Address_of_the_api_and_of_a_hidden_email_follow_from_that_of_the_site(string site, string asked, string email)
+    [InlineData("https://github.com", "https://api.github.com/repos/team/app")]
+    [InlineData("https://github.com/", "https://api.github.com/repos/team/app")]
+    [InlineData("https://git.example", "https://git.example/api/v3/repos/team/app")]
+    public async Task Address_of_the_api_follows_from_that_of_the_site(string site, string api)
     {
-        _gitHub.On("GET /api/v3/user", Bot);
+        _gitHub.On($"PATCH {new Uri(api).AbsolutePath}/issues/5", Issue(5).ToJsonString());
         using var adapter = new GitHubAdapter(new Uri(site), "token", _clock, _gitHub);
 
-        Assert.Equal(new ForgeUser("swarm-bot", email), await adapter.GetUserAsync(Ct));
+        await adapter.CloseIssueAsync("team/app", 5, Ct);
 
         var request = Assert.Single(_gitHub.Requests);
-        Assert.Equal(asked, request.Url);
+        Assert.Equal($"{api}/issues/5", request.Url);
         Assert.Equal(("Bearer token", "AgentSwarm"), (request.Authorization, request.UserAgent));
-    }
-
-    [Fact]
-    public async Task User_with_a_name_and_a_public_email_is_known_by_them()
-    {
-        _gitHub.On("GET /user", """{"id":7,"login":"swarm-bot","name":" Swarm Bot ","email":"bot@example.com"}""");
-
-        Assert.Equal(new ForgeUser("Swarm Bot", "bot@example.com"), await _adapter.GetUserAsync(Ct));
     }
 
     [Fact]
@@ -234,12 +226,13 @@ public sealed class GitHubAdapterTests : IDisposable
         Assert.InRange(limited.RetryAfter!.Value, TimeSpan.FromMinutes(19), TimeSpan.FromMinutes(20));
 
         _clock.Now += TimeSpan.FromMinutes(15);
-        var closed = await Assert.ThrowsAsync<ForgeException>(() => _adapter.GetUserAsync(Ct));
+        var closed = await Assert.ThrowsAsync<ForgeException>(() => _adapter.GetProjectsAsync(Ct));
         Assert.InRange(closed.RetryAfter!.Value, TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(5));
         Assert.Single(_gitHub.Requests);
 
         _clock.Now += TimeSpan.FromMinutes(5);
-        Assert.Equal("swarm-bot", (await _adapter.GetUserAsync(Ct)).Name);
+        _gitHub.On("GET /user/repos?per_page=100&page=1", "[]");
+        Assert.Empty(await _adapter.GetProjectsAsync(Ct));
     }
 
     [Theory]
@@ -261,7 +254,8 @@ public sealed class GitHubAdapterTests : IDisposable
         if (pause is null)
         {
             Assert.Contains(message, failure.Message, StringComparison.Ordinal);
-            await _adapter.GetUserAsync(Ct);
+            _gitHub.On("GET /user/repos?per_page=100&page=1", "[]");
+            await _adapter.GetProjectsAsync(Ct);
         }
     }
 

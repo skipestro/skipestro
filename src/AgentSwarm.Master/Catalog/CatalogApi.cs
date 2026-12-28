@@ -3,8 +3,11 @@ using AgentSwarm.Master.Forges;
 
 namespace AgentSwarm.Master.Catalog;
 
-/// <summary>A forge as asked for; without a token the one there is stays, unless the address changes.</summary>
-public sealed record ForgeRequest(string? Type, string? Url, string? Token = null);
+/// <summary>
+/// A forge as asked for; without a token the one there is stays, unless the address changes, and so do the name and the address its
+/// commits are by. A new forge needs them all.
+/// </summary>
+public sealed record ForgeRequest(string? Type, string? Url, string? Token = null, string? AuthorName = null, string? AuthorEmail = null);
 
 /// <summary>A repository as asked for, whole: what is left out is empty.</summary>
 public sealed record RepositoryRequest(
@@ -14,7 +17,7 @@ public sealed record RepositoryRequest(
 public sealed record WorkspaceRequest(string? Root, IReadOnlyDictionary<string, string>? Members = null, IReadOnlyList<string>? Requires = null);
 
 /// <summary>A forge as told: whether there is a token, never which.</summary>
-public sealed record ForgeView(string Type, string Url, bool HasToken);
+public sealed record ForgeView(string Type, string Url, bool HasToken, string? AuthorName, string? AuthorEmail);
 
 public sealed record CatalogView(
     IReadOnlyDictionary<string, CatalogRepository> Repositories,
@@ -61,7 +64,7 @@ internal static class CatalogApi
             Answer(await catalog.RemoveWorkspaceAsync(name, ct)));
 
         app.MapPut("/forges/{name}", async (string name, ForgeRequest request, CatalogService catalog, CancellationToken ct) =>
-            Answer(await catalog.SaveForgeAsync(name, request.Type ?? "", request.Url ?? "", request.Token, ct)));
+            Answer(await catalog.SaveForgeAsync(name, request, ct)));
         app.MapDelete("/forges/{name}", async (string name, CatalogService catalog, CancellationToken ct) =>
             Answer(await catalog.RemoveForgeAsync(name, ct)));
 
@@ -90,7 +93,7 @@ internal static class CatalogApi
         return new CatalogView(
             now.Repositories,
             now.Workspaces,
-            now.Forges.ToDictionary(f => f.Key, f => new ForgeView(f.Value.Type, f.Value.Url, f.Value.Token.Length > 0), StringComparer.Ordinal),
+            now.Forges.ToDictionary(f => f.Key, f => new ForgeView(f.Value.Type, f.Value.Url, f.Value.Token.Length > 0, f.Value.AuthorName, f.Value.AuthorEmail), StringComparer.Ordinal),
             catalog.ForgeTypes);
     }
 

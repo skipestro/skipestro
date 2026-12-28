@@ -45,15 +45,6 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
     }
 
     [Fact]
-    public async Task User_the_master_acts_as_is_that_of_the_token_by_full_name_else_by_login()
-    {
-        using var named = new ForgejoAdapter(fixture.Server.Url, await fixture.Server.CreateUserWithTokenAsync("named", "Swarm Bot"));
-
-        Assert.Equal(new ForgeUser("Swarm Bot", "named@localhost"), await named.GetUserAsync(Ct));
-        Assert.Equal(new ForgeUser("bot", "bot@localhost"), await fixture.Adapter.GetUserAsync(Ct));
-    }
-
-    [Fact]
     public async Task Comment_is_added_and_issue_closed_once()
     {
         var project = await fixture.RepositoryAsync();

@@ -163,20 +163,9 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
             .ToList();
     }
 
-    public async Task<ForgeUser> GetUserAsync(CancellationToken cancellationToken)
-    {
-        var user = await UserAsync(cancellationToken);
-        return new ForgeUser(
-            string.IsNullOrWhiteSpace(user.FullName) ? user.Login : user.FullName.Trim(),
-            string.IsNullOrWhiteSpace(user.Email) ? null : user.Email);
-    }
-
-    /// <summary>The login of the user whose token the adapter holds.</summary>
-    private async Task<string> LoginAsync(CancellationToken cancellationToken) => (await UserAsync(cancellationToken)).Login;
-
-    /// <summary>The user whose token the adapter holds, asked once.</summary>
-    private async Task<UserDto> UserAsync(CancellationToken cancellationToken) =>
-        _user ??= await _api.GetAsync<UserDto>("user", cancellationToken);
+    /// <summary>The login of the user whose token the adapter holds, asked once.</summary>
+    private async Task<string> LoginAsync(CancellationToken cancellationToken) =>
+        (_user ??= await _api.GetAsync<UserDto>("user", cancellationToken)).Login;
 
     private sealed record RepositoryDto(string? DefaultMergeStyle, bool DefaultDeleteBranchAfterMerge);
 
@@ -184,7 +173,7 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
 
     private sealed record PermissionsDto(bool Push);
 
-    private sealed record UserDto(string Login, string? FullName, string? Email);
+    private sealed record UserDto(string Login);
 
     private sealed record LabelDto(long Id, string Name);
 

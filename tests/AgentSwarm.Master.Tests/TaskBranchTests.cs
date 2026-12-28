@@ -38,7 +38,7 @@ public sealed class TaskBranchTests : IAsyncLifetime
         var outbox = new Outbox("master", TimeProvider.System);
         _tasks = new TaskStore(_db.Database, TimeProvider.System, options, new FakeCatalog(options.Value));
         _creation = new TaskCreation(_tasks, new FakeCatalog(options.Value));
-        _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
+        _scheduler = new Scheduler(_db.Database, outbox, new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _registry = new WorkerRegistry(_db.Database, options, TimeProvider.System);
         await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app", "lib"], [WorkerComponent.Agent("claude")]), Ct);
     }

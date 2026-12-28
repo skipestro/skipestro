@@ -119,7 +119,7 @@ collaborator of. The bot has to accept GitHub's invitation to the repository fir
 Then tell the master about the forge and put the repository on it:
 
 ```powershell
-agentswarm forge add forgejo --type forgejo --url https://forgejo.example/    # asks for the token
+agentswarm forge add forgejo --type forgejo --url https://forgejo.example/    # asks for the token and whom commits are by
 agentswarm forge add github --type github --url https://github.com/           # or a GitHub Enterprise Server
 agentswarm repository add                                      # choose from those the bot can write to
 agentswarm repository add app --project team/app               # or name one
@@ -128,8 +128,13 @@ agentswarm repository add app --project team/app               # or name one
 The clone URL and the base branch are the forge's unless given. `repository add` then tries from every worker's machine whether its worker gets at the
 repository, and shows the key that has to be let in where it does not; `agentswarm repository check app` tries again.
 
+The agents' commits are by the name and e-mail address given with the forge (`--author-name`, `--author-email`). The forge goes by the address alone in telling whose a commit is, so it should be one of the bot's account; anything else is shown without a
+profile. On GitHub that is an address added to the account, or, to give away none, the one GitHub makes: `<id>+<login>@users.noreply.github.com`,
+where `https://api.github.com/users/<login>` tells the id. `agentswarm forge edit` changes them. A forge added before they were asked for has none, and its
+commits are by `agentswarm@localhost` until then; `agentswarm forge list` shows it.
+
 The token is kept encrypted for the account the master runs as, and never shown again. A master on Linux cannot keep it: there the forge goes into the
-settings (`Master:Forges:forgejo:Url` and `:Token`) and stays there.
+settings (`Master:Forges:forgejo:Url`, `:Token`, `:AuthorName` and `:AuthorEmail`), where the address and the token stay.
 
 An open issue nobody is assigned to is listed as a draft (see *Drafts* below) and left alone until it is ready for an
 agent. An open issue assigned to the bot becomes a task, once: the task's state lives in the master and is shown in the
@@ -143,9 +148,8 @@ as a new session that starts from what earlier attempts pushed; a note typed the
 assigned throughout. Issues are polled every minute and pull requests every two
 minutes (`Master:IssuePollInterval`, `Master:PullRequestPollInterval`).
 
-The agent's commits are by the bot: its full name (its login if it has none) with the worker's id added, such as
-`AgentSwarm bot [worker-1]`, and its email, so the forge links them to the bot's account. The master sends them with
-each task and the worker writes them into the repository's cached clone; it needs no settings for it. Commits in a
+The master sends the author of commits with each task and the worker writes it into the repository's cached clone, with its id added to the name, as in
+`AgentSwarm bot [worker-1]`; it needs no settings for it. Commits in a
 repository that is not on a forge are by `AgentSwarm [<worker id>] <agentswarm@localhost>`. To have the task
 branches go away once their pull requests are merged, turn on *Delete pull request branch after merge by default*
 (on GitHub *Automatically delete head branches*) in each repository's settings.

@@ -50,7 +50,7 @@ public sealed class MasterTests : IAsyncLifetime
         });
         _registry = new WorkerRegistry(_db.Database, options, _clock);
         _attention = new TaskAttention(_db.Database, new FakeCatalog(options.Value), options, _clock);
-        _scheduler = new Scheduler(_db.Database, outbox, new FakeForges([]), new FakeCatalog(options.Value), options, _clock, NullLogger<Scheduler>.Instance);
+        _scheduler = new Scheduler(_db.Database, outbox, new FakeCatalog(options.Value), options, _clock, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);
         _events = new WorkerEventApplier(outbox, new UsagePricing(options), TimeProvider.System, NullLogger<WorkerEventApplier>.Instance);
     }

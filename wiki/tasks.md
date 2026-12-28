@@ -25,8 +25,8 @@ so that a draft reserves no branch name and its branch is named after the final 
 
 `Scheduler` (on a timer) picks a registered, online worker that is allowed what the task is on, by its name, runs no
 other task and registered the task's agent and the components it needs as ready, sets `Assigned` and enqueues `AssignTask` in one
-transaction. `AssignTask` carries the workspace layout appended to the prompt, and per repository its branch and the forge user the
-master acts as (`IForge.GetUserAsync`) as the author of the agent's commits.
+transaction. `AssignTask` carries the workspace layout appended to the prompt, and per repository its branch and the author of
+the agent's commits, whom the catalog names for each forge rather than the forge being asked: not every token belongs to a user.
 
 Being allowed a workspace allows no task on its repositories alone, nor the other way round: which of the two a worker takes is for
 the person who sets it up. The worker checks it once more when it runs the task, as its settings may have changed since it registered.

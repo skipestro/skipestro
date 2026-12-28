@@ -132,6 +132,5 @@ public sealed class PollingForgeWatcherTests
 
         public Task<IReadOnlyList<ForgeProject>> GetProjectsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task<ForgeUser> GetUserAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

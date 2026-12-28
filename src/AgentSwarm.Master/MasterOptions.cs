@@ -241,6 +241,15 @@ public sealed class ForgeOptions
 
     /// <summary>API token of the bot user.</summary>
     public string Token { get; set; } = "";
+
+    /// <summary>
+    /// The name the agent's commits are by in the repositories on this forge. Without it and <see cref="AuthorEmail"/> they are by
+    /// <see cref="Contracts.CommitAuthor.Default"/>.
+    /// </summary>
+    public string? AuthorName { get; set; }
+
+    /// <summary>The address those commits are by. The forge tells by it alone whose they are.</summary>
+    public string? AuthorEmail { get; set; }
 }
 
 /// <summary>One repository of the catalog.</summary>

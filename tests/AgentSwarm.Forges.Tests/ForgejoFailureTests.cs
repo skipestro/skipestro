@@ -15,7 +15,7 @@ public sealed class ForgejoFailureTests
         // HttpClient reports its own timeout as a cancellation nobody asked for.
         using var adapter = Adapter(_ => throw new TaskCanceledException("timeout", new TimeoutException()));
 
-        var failure = await Assert.ThrowsAsync<ForgeException>(() => adapter.GetUserAsync(Ct));
+        var failure = await Assert.ThrowsAsync<ForgeException>(() => adapter.GetProjectsAsync(Ct));
 
         Assert.Contains("did not answer", failure.Message, StringComparison.Ordinal);
     }
@@ -52,7 +52,7 @@ public sealed class ForgejoFailureTests
     {
         using var adapter = Adapter(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<html>Back soon</html>") });
 
-        await Assert.ThrowsAsync<ForgeException>(() => adapter.GetUserAsync(Ct));
+        await Assert.ThrowsAsync<ForgeException>(() => adapter.GetProjectsAsync(Ct));
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public sealed class ForgejoFailureTests
         await cancelled.CancelAsync();
         using var adapter = Adapter(_ => throw new HttpRequestException("not asked"));
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => adapter.GetUserAsync(cancelled.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => adapter.GetProjectsAsync(cancelled.Token));
     }
 
     private static ForgejoAdapter Adapter(Func<HttpRequestMessage, HttpResponseMessage> answer) =>

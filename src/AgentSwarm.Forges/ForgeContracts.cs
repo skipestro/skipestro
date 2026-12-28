@@ -16,12 +16,6 @@ public sealed record SourceIssue(long Number, string Title, string Body, string 
 /// <summary>Whether an issue is open, and whom it is assigned to.</summary>
 public sealed record IssueStatus(bool Open, IssueAssignee Assignee);
 
-/// <summary>
-/// A user of the forge: <paramref name="Name"/> is the full name, else the login, and <paramref name="Email"/> the address
-/// by which the forge links commits to the account, or null if it tells none.
-/// </summary>
-public sealed record ForgeUser(string Name, string? Email);
-
 /// <summary>A pull request as the forge numbers and shows it.</summary>
 public sealed record PullRequest(long Number, string Url);
 
@@ -113,9 +107,4 @@ public interface IForge
 
     /// <summary>The repositories the user the master acts as can push to, without archived ones.</summary>
     Task<IReadOnlyList<ForgeProject>> GetProjectsAsync(CancellationToken cancellationToken);
-
-    /// <summary>
-    /// The user the master acts as, who is also the author of the agent's commits.
-    /// </summary>
-    Task<ForgeUser> GetUserAsync(CancellationToken cancellationToken);
 }

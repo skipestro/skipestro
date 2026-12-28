@@ -513,5 +513,12 @@ internal static class MasterSchema
             -- Not taken over: it says up to which id reviews were read, but neither which nor what they said.
             ALTER TABLE task_changes DROP COLUMN review_cursor;
             """),
+        new(
+            47,
+            "authors of the commits on a forge",
+            """
+            ALTER TABLE forges ADD COLUMN author_name TEXT;
+            ALTER TABLE forges ADD COLUMN author_email TEXT;
+            """),
     ];
 }

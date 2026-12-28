@@ -17,19 +17,28 @@ internal sealed record WorkspaceOptions(string? Root = null, IReadOnlyList<strin
 internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master, RepositoryReach reach)
 {
     private const string Clear = "-";
+    private const string AuthorName = "Name the agents' commits are to be by";
+    private const string AuthorEmail = "E-mail address they are to be by, which should be one of that account's for the forge to show them as its own";
 
     public async Task ListForgesAsync(CancellationToken cancellationToken)
     {
         var catalog = await master.GetCatalogAsync(cancellationToken);
-        List<string[]> rows = [["FORGE", "TYPE", "STATE", "ADDRESS"]];
-        rows.AddRange(catalog.Forges.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => new[] { f.Key, f.Value.Type, f.Value.HasToken ? "configured" : "needs its token", f.Value.Url }));
+        List<string[]> rows = [["FORGE", "TYPE", "STATE", "COMMITS BY", "ADDRESS"]];
+        rows.AddRange(catalog.Forges.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => new[]
+        {
+            f.Key,
+            f.Value.Type,
+            f.Value.HasToken ? "configured" : "needs its token",
+            f.Value.AuthorName is null ? "not set" : $"{f.Value.AuthorName} <{f.Value.AuthorEmail}>",
+            f.Value.Url,
+        }));
         rows.AddRange(catalog.ForgeTypes
             .Where(t => !catalog.Forges.Values.Any(f => string.Equals(f.Type, t, StringComparison.OrdinalIgnoreCase)))
-            .Select(t => new[] { "-", t, "not configured", "" }));
+            .Select(t => new[] { "-", t, "not configured", "", "" }));
         Table(rows);
     }
 
-    public async Task AddForgeAsync(string name, string? type, string? url, string? token, CancellationToken cancellationToken)
+    public async Task AddForgeAsync(string name, string? type, string? url, string? token, string? authorName, string? authorEmail, CancellationToken cancellationToken)
     {
         var catalog = await master.GetCatalogAsync(cancellationToken);
         Absent(catalog.Forges, name, "forge");
@@ -39,25 +48,29 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
             "Name the kind of forge with --type.");
         url ??= Required("Its web address:", "Give its address with --url.");
         token ??= Token("API token of the master's user there:", "Give the token's file with --token-file.");
-        await master.SaveForgeAsync(name, type, url, token, cancellationToken);
+        authorName ??= Required($"{AuthorName}:", "Give the name commits are to be by with --author-name.");
+        authorEmail ??= Required($"{AuthorEmail}:", "Give the e-mail address commits are to be by with --author-email.");
+        await master.SaveForgeAsync(name, type, url, token, authorName, authorEmail, cancellationToken);
         await TellForgeAsync(name, cancellationToken);
     }
 
-    public async Task EditForgeAsync(string name, string? url, string? token, CancellationToken cancellationToken)
+    public async Task EditForgeAsync(string name, string? url, string? token, string? authorName, string? authorEmail, CancellationToken cancellationToken)
     {
         var forge = Present((await master.GetCatalogAsync(cancellationToken)).Forges, name, "forge");
-        if (url is null && token is null)
+        if (url is null && token is null && authorName is null && authorEmail is null)
         {
-            Someone("Give what to change with --url or --token-file.");
+            Someone("Give what to change with --url, --token-file, --author-name or --author-email.");
             url = Ask("Its web address", forge.Url);
             token = terminal.AskSecret(url == forge.Url && forge.HasToken ? "Another API token, Enter to keep the one there is:" : "API token of the master's user there:");
+            authorName = forge.AuthorName is null ? terminal.Ask($"{AuthorName}:") : Ask(AuthorName, forge.AuthorName);
+            authorEmail = forge.AuthorEmail is null ? terminal.Ask($"{AuthorEmail}:") : Ask(AuthorEmail, forge.AuthorEmail);
         }
         else if (url is not null && url != forge.Url && token is null)
         {
             token = Token("Its token, anew for the other address:", "Another address needs the token anew: give its file with --token-file.");
         }
 
-        await master.SaveForgeAsync(name, forge.Type, url ?? forge.Url, string.IsNullOrEmpty(token) ? null : token, cancellationToken);
+        await master.SaveForgeAsync(name, forge.Type, url ?? forge.Url, string.IsNullOrEmpty(token) ? null : token, Given(authorName), Given(authorEmail), cancellationToken);
         await TellForgeAsync(name, cancellationToken);
     }
 

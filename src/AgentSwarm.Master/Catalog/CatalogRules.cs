@@ -22,6 +22,8 @@ internal static partial class CatalogRules
             {
                 errors.Add($"Forge '{name}': '{forge.Url}' is not an http or https address.");
             }
+
+            errors.AddRange(AuthorErrors($"Forge '{name}'", forge));
         }
 
         foreach (var (name, repository) in catalog.Repositories)
@@ -73,6 +75,25 @@ internal static partial class CatalogRules
     /// <summary>A name is a folder on the workers, a key of their settings and a part of labels.</summary>
     public static bool IsName(string name) => Name().IsMatch(name);
 
+    /// <summary>Git takes the author as <c>name &lt;address&gt;</c> on one line.</summary>
+    private static IEnumerable<string> AuthorErrors(string where, ForgeOptions forge)
+    {
+        if (string.IsNullOrEmpty(forge.AuthorName) != string.IsNullOrEmpty(forge.AuthorEmail))
+        {
+            yield return $"{where}: the author of commits needs both a name and an e-mail address.";
+        }
+
+        if (forge.AuthorName?.Any(c => c is '<' or '>' || char.IsControl(c)) == true)
+        {
+            yield return $"{where}: '{forge.AuthorName}' cannot be the name commits are by.";
+        }
+
+        if (!string.IsNullOrEmpty(forge.AuthorEmail) && !Email().IsMatch(forge.AuthorEmail))
+        {
+            yield return $"{where}: '{forge.AuthorEmail}' is not an e-mail address.";
+        }
+    }
+
     private static IEnumerable<string> WorkspaceErrors(CatalogContent catalog, string where, CatalogWorkspace workspace)
     {
         if (!catalog.Repositories.ContainsKey(workspace.Root))
@@ -121,4 +142,7 @@ internal static partial class CatalogRules
 
     [GeneratedRegex(@"\A[A-Za-z0-9_][A-Za-z0-9._-]*\z")]
     private static partial Regex Name();
+
+    [GeneratedRegex(@"\A[^\s<>@]+@[^\s<>@]+\z")]
+    private static partial Regex Email();
 }

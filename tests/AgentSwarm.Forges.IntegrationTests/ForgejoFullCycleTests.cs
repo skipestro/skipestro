@@ -89,7 +89,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             Assert.Equal($"agent/{task.Task.Id}", (string)pull["head"]!["ref"]!);
             Assert.Contains($"Closes #{issue}", (string)pull["body"]!, StringComparison.Ordinal);
             var commit = await _forgejo.GetAsync($"repos/{project}/git/commits/{task.Changes.Single().CommitSha}");
-            Assert.Equal("bot [worker-1]", (string)commit["commit"]!["author"]!["name"]!);
+            Assert.Equal("Swarm Bot [worker-1]", (string)commit["commit"]!["author"]!["name"]!);
             Assert.Equal("bot@localhost", (string)commit["commit"]!["author"]!["email"]!);
             await WaitUntilAsync(async () => (await _forgejo.CommentsAsync(project, issue)) is [var taken, var review]
                 && taken.StartsWith("Taken by AgentSwarm", StringComparison.Ordinal)
@@ -146,6 +146,8 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             ["Master:PullRequestPollInterval"] = "00:00:00.300",
             ["Master:Forges:forgejo:Url"] = _forgejo.Url.ToString(),
             ["Master:Forges:forgejo:Token"] = token,
+        ["Master:Forges:forgejo:AuthorName"] = "Swarm Bot",
+        ["Master:Forges:forgejo:AuthorEmail"] = "bot@localhost",
             ["Master:Workspaces:shop:Root"] = "shop",
             ["Master:Workspaces:shop:Members:api"] = "services/api",
         };
@@ -264,6 +266,8 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         ["Master:PullRequestPollInterval"] = "00:00:00.300",
         ["Master:Forges:forgejo:Url"] = _forgejo.Url.ToString(),
         ["Master:Forges:forgejo:Token"] = token,
+        ["Master:Forges:forgejo:AuthorName"] = "Swarm Bot",
+        ["Master:Forges:forgejo:AuthorEmail"] = "bot@localhost",
         ["Master:Repositories:app:Url"] = _forgejo.SshUrl(project),
         ["Master:Repositories:app:BaseBranch"] = "main",
         ["Master:Repositories:app:Forge"] = "forgejo",

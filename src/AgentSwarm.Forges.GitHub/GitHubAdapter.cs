@@ -15,7 +15,6 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
 
     private readonly ForgeHttpClient _api;
     private readonly string _graphQl;
-    private readonly string _noReplyHost;
     private UserDto? _user;
 
     /// <param name="url">Where people open GitHub, e.g. <c>https://github.com</c>.</param>
@@ -28,7 +27,6 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
         var root = new Uri(url.GetLeftPart(UriPartial.Authority) + "/");
         var isGitHubCom = root.Host is "github.com" or "www.github.com";
         _graphQl = isGitHubCom ? "https://api.github.com/graphql" : new Uri(root, "api/graphql").AbsoluteUri;
-        _noReplyHost = isGitHubCom ? "users.noreply.github.com" : $"users.noreply.{root.Host}";
 
         // Followed, the redirect of an issue that was moved to another repository would pass it off as one of this.
         var http = new HttpClient(new RateLimitHandler(handler ?? new HttpClientHandler { AllowAutoRedirect = false }, timeProvider))
@@ -272,14 +270,6 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
             .ToList();
     }
 
-    public async Task<ForgeUser> GetUserAsync(CancellationToken cancellationToken)
-    {
-        var user = await UserAsync(cancellationToken);
-        return new ForgeUser(
-            string.IsNullOrWhiteSpace(user.Name) ? user.Login : user.Name.Trim(),
-            string.IsNullOrWhiteSpace(user.Email) ? $"{user.Id}+{user.Login}@{_noReplyHost}" : user.Email);
-    }
-
     private static IssueAssignee AssigneeOf(List<UserDto>? assignees, string login) => assignees switch
     {
         null or [] => IssueAssignee.Nobody,
@@ -287,13 +277,11 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
         _ => IssueAssignee.SomeoneElse,
     };
 
-    private async Task<string> LoginAsync(CancellationToken cancellationToken) => (await UserAsync(cancellationToken)).Login;
+    /// <summary>The login of the user whose token the adapter holds, asked once.</summary>
+    private async Task<string> LoginAsync(CancellationToken cancellationToken) =>
+        (_user ??= await _api.GetAsync<UserDto>("user", cancellationToken)).Login;
 
-    /// <summary>The user whose token the adapter holds, asked once.</summary>
-    private async Task<UserDto> UserAsync(CancellationToken cancellationToken) =>
-        _user ??= await _api.GetAsync<UserDto>("user", cancellationToken);
-
-    private sealed record UserDto(long Id, string Login, string? Name, string? Email);
+    private sealed record UserDto(long Id, string Login);
 
     private sealed record LabelDto(string Name);
 

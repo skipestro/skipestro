@@ -31,14 +31,18 @@ internal static class CatalogCommandLine
         var type = new Option<string?>("--type") { Description = "The kind of forge, as 'forge list' names it." };
         var url = new Option<string?>("--url") { Description = "Its web address." };
         var tokenFile = new Option<FileInfo?>("--token-file") { Description = "A file with the API token of the master's user there; without it the token is asked for." };
+        var authorName = new Option<string?>("--author-name") { Description = "The name the agents' commits are to be by." };
+        var authorEmail = new Option<string?>("--author-email") { Description = "The e-mail address they are to be by, by which the forge tells whose they are." };
         var yes = Yes();
 
-        var add = new Command("add", "Have the master work with a forge.") { name, type, url, tokenFile };
-        add.SetAction((parsed, ct) => run(parsed, c => c.AddForgeAsync(parsed.GetValue(name)!, parsed.GetValue(type), parsed.GetValue(url), Token(parsed.GetValue(tokenFile)), ct)));
+        var add = new Command("add", "Have the master work with a forge.") { name, type, url, tokenFile, authorName, authorEmail };
+        add.SetAction((parsed, ct) => run(parsed, c => c.AddForgeAsync(
+            parsed.GetValue(name)!, parsed.GetValue(type), parsed.GetValue(url), Token(parsed.GetValue(tokenFile)), parsed.GetValue(authorName), parsed.GetValue(authorEmail), ct)));
         var list = new Command("list", "List the forges, and the kinds the master could work with.");
         list.SetAction((parsed, ct) => run(parsed, c => c.ListForgesAsync(ct)));
-        var edit = new Command("edit", "Change a forge's address or token.") { name, url, tokenFile };
-        edit.SetAction((parsed, ct) => run(parsed, c => c.EditForgeAsync(parsed.GetValue(name)!, parsed.GetValue(url), Token(parsed.GetValue(tokenFile)), ct)));
+        var edit = new Command("edit", "Change a forge's address, its token or whom commits are by.") { name, url, tokenFile, authorName, authorEmail };
+        edit.SetAction((parsed, ct) => run(parsed, c => c.EditForgeAsync(
+            parsed.GetValue(name)!, parsed.GetValue(url), Token(parsed.GetValue(tokenFile)), parsed.GetValue(authorName), parsed.GetValue(authorEmail), ct)));
         var remove = new Command("remove", "Have the master forget a forge no repository is on.") { name, yes };
         remove.SetAction((parsed, ct) => run(parsed, c => c.RemoveForgeAsync(parsed.GetValue(name)!, parsed.GetValue(yes), ct)));
         return new Command("forge", "Forges the master takes issues from and opens pull requests on.") { add, list, edit, remove };
