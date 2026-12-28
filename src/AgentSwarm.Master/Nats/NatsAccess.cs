@@ -109,6 +109,7 @@ public sealed class NatsAccess(IOptions<MasterOptions> options)
             Subjects.WorkerHeartbeat(id),
             Subjects.Registration(id),
             Subjects.Check(id),
+            Subjects.GitSignIn(id),
             $"$JS.API.CONSUMER.INFO.{consumer}",
             $"$JS.API.CONSUMER.MSG.NEXT.{consumer}",
             $"$JS.ACK.{consumer}.>",

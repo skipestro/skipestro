@@ -20,6 +20,9 @@ public sealed class ForgeException : Exception
     {
     }
 
+    /// <summary>The forge can be reached but will not do it, and asking again changes nothing until a person has changed something.</summary>
+    public bool Refused { get; init; }
+
     /// <summary>How long the forge asked to be left alone, or null if it did not say.</summary>
     public TimeSpan? RetryAfter { get; init; }
 }

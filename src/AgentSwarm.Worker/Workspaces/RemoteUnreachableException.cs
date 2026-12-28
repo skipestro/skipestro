@@ -18,7 +18,7 @@ public sealed partial class RemoteUnreachableException(string message) : Invalid
     [GeneratedRegex(
         "connection (refused|reset|was reset|timed out|closed)|connection to .+ closed by remote host|(connect|operation) timed out" +
         "|timeout, server .+ not responding|no route to host|network is (unreachable|down)|broken pipe" +
-        "|could not resolve host|temporary failure in name resolution|failed to connect|could not connect to server",
+        "|could not resolve host|temporary failure in name resolution|failed to connect|could not connect to server|requested URL returned error: 5\\d\\d",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex NoConnection();
 }

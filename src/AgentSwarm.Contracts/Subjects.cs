@@ -23,6 +23,9 @@ public static partial class Subjects
     /// <summary>All core request/reply subjects on which versions of a worker on trial ask whether they would be taken in.</summary>
     public const string AllChecks = "swarm.master.check.*";
 
+    /// <summary>All core request/reply subjects on which workers ask for what git signs in with.</summary>
+    public const string AllGitSignIns = "swarm.master.git.*";
+
     /// <summary>All heartbeat subjects, which core NATS carries.</summary>
     public const string AllHeartbeats = "swarm.worker.*.hb";
 
@@ -37,15 +40,17 @@ public static partial class Subjects
 
     public static string Check(string workerId) => $"swarm.master.check.{Token(workerId)}";
 
+    public static string GitSignIn(string workerId) => $"swarm.master.git.{Token(workerId)}";
+
     /// <summary>What the subjects of the replies to a worker start with, in place of the prefix all clients share: no worker is to read another's.</summary>
     public static string WorkerInbox(string workerId) => $"_INBOX_{Token(workerId)}";
 
-    /// <summary>The worker a registration or a check comes from, or null if the subject is neither.</summary>
+    /// <summary>The worker a registration, a check or a request for git comes from, or null if the subject is none of these.</summary>
     public static string? RequestSender(string subject)
     {
         ArgumentNullException.ThrowIfNull(subject);
         var parts = subject.Split('.');
-        return parts is ["swarm", "master", "register" or "check", var id] && IsValidToken(id) ? id : null;
+        return parts is ["swarm", "master", "register" or "check" or "git", var id] && IsValidToken(id) ? id : null;
     }
 
     /// <summary>The worker an event comes from, or null if the subject is not one of events.</summary>

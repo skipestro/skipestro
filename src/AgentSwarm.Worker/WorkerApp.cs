@@ -45,6 +45,7 @@ public static class WorkerApp
             options.NatsUrl,
             WorkerSchema.Migrations,
             connect: nats => NatsKey.Load(options.ResolvedNatsKeyPath).SignIn(nats) with { InboxPrefix = Subjects.WorkerInbox(options.Id) });
+        builder.Services.AddSingleton<IGitSignIns, MasterGitSignIns>();
         builder.Services.AddSingleton<GitWorkspaceManager>();
         builder.Services.AddSingleton<ComponentChecker>();
         builder.Services.AddSingleton<RepositoryHooks>();

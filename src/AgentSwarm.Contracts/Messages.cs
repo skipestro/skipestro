@@ -29,6 +29,26 @@ public sealed record Heartbeat(DateTimeOffset SentAt);
 public sealed record RegisterReply(bool Accepted, string? Reason = null);
 
 /// <summary>
+/// Worker to master, as a core NATS request: git is about to clone, fetch or push the repository, by its name in the catalog, for a task the worker has.
+/// </summary>
+public sealed record GitSignInRequest(string TaskId, string Repository);
+
+/// <summary>
+/// The master's reply to <see cref="GitSignInRequest"/>, sent to the worker's own inbox only and kept nowhere. Without anything in it git signs in with
+/// what the worker has itself. A <paramref name="Refusal"/> is final, with <paramref name="Unavailable"/> the worker asks again later.
+/// </summary>
+/// <param name="Site">Start of the addresses it is good for, such as <c>https://github.com</c>.</param>
+/// <param name="UserName">The user name.</param>
+/// <param name="Password">The password: a token that ends soon.</param>
+/// <param name="Refusal">Why the worker gets none.</param>
+/// <param name="Unavailable">Why there is none now.</param>
+public sealed record GitSignInReply(string? Site = null, string? UserName = null, string? Password = null, string? Refusal = null, string? Unavailable = null)
+{
+    /// <summary>Without the password, so that it gets into no log.</summary>
+    public override string ToString() => $"{nameof(GitSignInReply)} {{ {Site} {UserName} {Refusal} {Unavailable} }}";
+}
+
+/// <summary>
 /// A repository a task works on. <paramref name="Path"/> is its folder inside the task's working copy;
 /// empty for the root, which is where the agent runs. <paramref name="Author"/> signs the agent's commits
 /// in it: whom the master's catalog names for its forge, or <see cref="CommitAuthor.Default"/> when null. <paramref name="Branch"/>

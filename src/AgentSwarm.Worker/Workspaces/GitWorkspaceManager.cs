@@ -12,7 +12,9 @@ namespace AgentSwarm.Worker.Workspaces;
 /// <param name="Path">Folder of the worktree.</param>
 /// <param name="Branch">The task branch, as the master named it.</param>
 /// <param name="BaseRef">The remote-tracking ref the task branch started from.</param>
-public sealed record Workspace(string Repository, string Path, string Branch, string BaseRef);
+/// <param name="TaskId">The task.</param>
+/// <param name="RemoteUrl">Where the repository is cloned from and pushed to.</param>
+public sealed record Workspace(string Repository, string Path, string Branch, string BaseRef, string TaskId, string RemoteUrl);
 
 /// <summary>
 /// Builds a task's working copy from cached clones and pushes what the agent committed.
@@ -22,8 +24,10 @@ public sealed record Workspace(string Repository, string Path, string Branch, st
 /// worktree from it under <c>tasks/&lt;task id&gt;</c>, on the task branch the master named. Base
 /// branches are only ever used through their remote-tracking refs, never checked out.
 /// </remarks>
-public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
+public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options, IGitSignIns signIns)
 {
+    private const string PasswordVariable = "AGENTSWARM_GIT_PASSWORD";
+
     // Clone, fetch and worktree changes touch the cache's own files; one at a time per repository.
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _cacheLocks = new(StringComparer.Ordinal);
 
@@ -38,7 +42,7 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
     public async Task<Workspace> PrepareAsync(TaskRepository repository, string taskId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        var sshKey = SshKeyFor(repository.Name);
+        var access = await AccessAsync(taskId, repository.Name, repository.RemoteUrl, cancellationToken);
         var path = Path.GetFullPath(Path.Combine(TaskPath(taskId), repository.Path));
         var branch = repository.Branch;
         var baseRef = $"origin/{repository.BaseBranch}";
@@ -48,24 +52,24 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
         await cacheLock.WaitAsync(cancellationToken);
         try
         {
-            await UpdateCacheAsync(repository, sshKey, cache, cancellationToken);
+            await UpdateCacheAsync(repository, access, cache, cancellationToken);
             await SetAuthorAsync(cache, repository.Author ?? CommitAuthor.Default, cancellationToken);
             if (File.Exists(Path.Combine(path, ".git")))
             {
-                return new Workspace(repository.Name, path, branch, baseRef);
+                return new Workspace(repository.Name, path, branch, baseRef, taskId, repository.RemoteUrl);
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             if (await RefExistsAsync(cache, $"refs/heads/{branch}", cancellationToken))
             {
-                await GitAsync(cache, sshKey, ["worktree", "add", "--quiet", path, branch], cancellationToken);
+                await GitAsync(cache, access, ["worktree", "add", "--quiet", path, branch], cancellationToken);
             }
             else
             {
                 var start = await RefExistsAsync(cache, $"refs/remotes/origin/{branch}", cancellationToken)
                     ? $"origin/{branch}"
                     : baseRef;
-                await GitAsync(cache, sshKey, ["worktree", "add", "--quiet", "--no-track", "-b", branch, path, start], cancellationToken);
+                await GitAsync(cache, access, ["worktree", "add", "--quiet", "--no-track", "-b", branch, path, start], cancellationToken);
             }
         }
         finally
@@ -73,7 +77,7 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
             cacheLock.Release();
         }
 
-        return new Workspace(repository.Name, path, branch, baseRef);
+        return new Workspace(repository.Name, path, branch, baseRef, taskId, repository.RemoteUrl);
     }
 
     /// <summary>
@@ -132,7 +136,7 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
     public async Task<bool> HasUncommittedChangesAsync(Workspace workspace, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(workspace);
-        var status = await GitAsync(workspace.Path, SshKeyFor(workspace.Repository), ["status", "--porcelain"], cancellationToken);
+        var status = await GitAsync(workspace.Path, null, ["status", "--porcelain"], cancellationToken);
         return !string.IsNullOrWhiteSpace(status.Output);
     }
 
@@ -146,8 +150,7 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
     public async Task<RepositoryChange?> PushAsync(Workspace workspace, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(workspace);
-        var sshKey = SshKeyFor(workspace.Repository);
-        var ahead = await GitAsync(workspace.Path, sshKey, ["rev-list", "--count", $"{workspace.BaseRef}..HEAD"], cancellationToken);
+        var ahead = await GitAsync(workspace.Path, null, ["rev-list", "--count", $"{workspace.BaseRef}..HEAD"], cancellationToken);
         if (int.Parse(ahead.Output.Trim(), CultureInfo.InvariantCulture) == 0)
         {
             return null;
@@ -160,10 +163,10 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
             : "";
         await GitAsync(
             workspace.Path,
-            sshKey,
+            await AccessAsync(workspace.TaskId, workspace.Repository, workspace.RemoteUrl, cancellationToken),
             ["push", "--quiet", $"--force-with-lease=refs/heads/{workspace.Branch}:{expected}", "origin", $"HEAD:refs/heads/{workspace.Branch}"],
             cancellationToken);
-        var head = await GitAsync(workspace.Path, sshKey, ["rev-parse", "HEAD"], cancellationToken);
+        var head = await GitAsync(workspace.Path, null, ["rev-parse", "HEAD"], cancellationToken);
         return new RepositoryChange(workspace.Repository, workspace.Branch, head.Output.Trim());
     }
 
@@ -182,7 +185,6 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
                 continue;
             }
 
-            var sshKey = SshKeyFor(repository.Name);
             var path = Path.GetFullPath(Path.Combine(TaskPath(taskId), repository.Path));
             var cacheLock = _cacheLocks.GetOrAdd(repository.Name, _ => new SemaphoreSlim(1, 1));
             await cacheLock.WaitAsync(cancellationToken);
@@ -190,11 +192,11 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
             {
                 if (Directory.Exists(path))
                 {
-                    await GitAsync(cache, sshKey, ["worktree", "remove", "--force", path], cancellationToken, allowFailure: true);
+                    await GitAsync(cache, null, ["worktree", "remove", "--force", path], cancellationToken, allowFailure: true);
                 }
 
-                await GitAsync(cache, sshKey, ["worktree", "prune"], cancellationToken);
-                await GitAsync(cache, sshKey, ["branch", "-D", repository.Branch], cancellationToken, allowFailure: true);
+                await GitAsync(cache, null, ["worktree", "prune"], cancellationToken);
+                await GitAsync(cache, null, ["branch", "-D", repository.Branch], cancellationToken, allowFailure: true);
             }
             finally
             {
@@ -209,7 +211,9 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
 
     private string CachePath(string repository) => Path.GetFullPath(Path.Combine(Root, "cache", $"{repository}.git"));
 
-    private string? SshKeyFor(string repository) => options.Value.SshKeyFor(repository);
+    /// <summary>How a command that talks to the remote signs in, found anew each time: a run may outlast what the master gives.</summary>
+    private async Task<Access> AccessAsync(string taskId, string repository, string remoteUrl, CancellationToken cancellationToken) =>
+        new(options.Value.SshKeyFor(repository), await signIns.FindAsync(taskId, repository, remoteUrl, cancellationToken));
 
     /// <summary>
     /// Makes the given author, with this worker's id added to the name, sign the agent's commits in every
@@ -221,19 +225,19 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
         await GitAsync(cache, null, ["config", "user.email", author.Email], cancellationToken);
     }
 
-    private async Task UpdateCacheAsync(TaskRepository repository, string? sshKey, string cache, CancellationToken cancellationToken)
+    private async Task UpdateCacheAsync(TaskRepository repository, Access access, string cache, CancellationToken cancellationToken)
     {
         if (!Directory.Exists(cache))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(cache)!);
-            await GitAsync(Root, sshKey, ["clone", "--bare", "--quiet", repository.RemoteUrl, cache], cancellationToken);
+            await GitAsync(Root, access, ["clone", "--bare", "--quiet", repository.RemoteUrl, cache], cancellationToken);
         }
 
         // A bare clone maps the remote's branches onto its own; remote-tracking refs keep them apart
         // from the task branches, which live here as local branches.
-        await GitAsync(cache, sshKey, ["config", "remote.origin.url", repository.RemoteUrl], cancellationToken);
-        await GitAsync(cache, sshKey, ["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"], cancellationToken);
-        await GitAsync(cache, sshKey, ["fetch", "--quiet", "--prune", "origin"], cancellationToken);
+        await GitAsync(cache, null, ["config", "remote.origin.url", repository.RemoteUrl], cancellationToken);
+        await GitAsync(cache, null, ["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"], cancellationToken);
+        await GitAsync(cache, access, ["fetch", "--quiet", "--prune", "origin"], cancellationToken);
     }
 
     private async Task<bool> RefExistsAsync(string repository, string reference, CancellationToken cancellationToken) =>
@@ -249,6 +253,15 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
         return $"ssh -i {Quote(keyPath)} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile={Quote(knownHosts)}" +
             " -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4";
     }
+
+    /// <summary>
+    /// Has git take the password from its environment, for the site it is good for only. A command line can be read by others, and what is
+    /// in the config stays; the first setting takes out the helpers of the machine, which would keep the password.
+    /// </summary>
+    private static string[] SignInArguments(GitSignIn? signIn) =>
+        signIn is null
+            ? []
+            : ["-c", "credential.helper=", "-c", $"credential.{signIn.Site}.helper=!f() {{ test \"$1\" = get && echo 'username={signIn.UserName}' && echo \"password=${PasswordVariable}\"; }}; f"];
 
     private static void DeleteDirectory(string path)
     {
@@ -267,7 +280,7 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
 
     private async Task<(int ExitCode, string Output)> GitAsync(
         string workingDirectory,
-        string? sshKey,
+        Access? access,
         string[] arguments,
         CancellationToken cancellationToken,
         bool allowFailure = false)
@@ -282,16 +295,21 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var argument in arguments)
+        foreach (var argument in (string[])[.. SignInArguments(access?.SignIn), .. arguments])
         {
             start.ArgumentList.Add(argument);
         }
 
         // Never wait for a password or a host-key prompt.
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
-        if (sshKey is not null)
+        if (access?.SshKey is { } sshKey)
         {
             start.Environment["GIT_SSH_COMMAND"] = SshCommand(sshKey);
+        }
+
+        if (access?.SignIn is { } signIn)
+        {
+            start.Environment[PasswordVariable] = signIn.Password;
         }
 
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Could not start git.");
@@ -308,4 +326,6 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options)
 
         return (process.ExitCode, await output);
     }
+
+    private sealed record Access(string? SshKey, GitSignIn? SignIn);
 }

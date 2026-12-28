@@ -96,4 +96,17 @@ public interface IForge
 
     /// <summary>The repositories the user the master acts as can push to, without archived ones.</summary>
     Task<IReadOnlyList<ForgeProject>> GetProjectsAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// What git can sign in with to read and push this one project over HTTPS, for a short time, or null if the forge makes nothing
+    /// that may leave the master: the token the master itself signs in with never does.
+    /// </summary>
+    Task<GitSignIn?> SignInToGitAsync(string project, CancellationToken cancellationToken) => Task.FromResult<GitSignIn?>(null);
+}
+
+/// <summary>A user name and a password for git, good at the addresses under <paramref name="Site"/> only.</summary>
+public sealed record GitSignIn(string Site, string UserName, string Password)
+{
+    /// <summary>Without the password, so that it gets into no log.</summary>
+    public override string ToString() => $"{UserName} at {Site}";
 }

@@ -2,7 +2,12 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json.Nodes;
+using AgentSwarm.Contracts;
 using AgentSwarm.Forges.GitHub;
+using AgentSwarm.Tests.Shared;
+using AgentSwarm.Worker;
+using AgentSwarm.Worker.Workspaces;
+using Microsoft.Extensions.Options;
 
 namespace AgentSwarm.Forges.IntegrationTests;
 
@@ -134,6 +139,45 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
         await Adapter.CommentPullRequestAsync(Project, conflicting.Number, "Declined.", Ct);
         await Adapter.ClosePullRequestAsync(Project, conflicting.Number, Ct);
         Assert.Equal(PullRequestState.ClosedWithoutMerge, (await Adapter.GetPullRequestAsync(Project, conflicting.Number, Ct)).State);
+    }
+
+    [Fact]
+    public async Task Worker_clones_and_pushes_with_a_token_of_the_app_that_does_nothing_else()
+    {
+        Assert.SkipWhen(_app is null, $"Only an app gives out tokens for git: set {AppVariable} and {AppKeyVariable}.");
+        using var folder = new TempGitRepository();
+        var signIns = new SignIns(Adapter, Project);
+        var manager = new GitWorkspaceManager(
+            Options.Create(new WorkerOptions { Id = "w1", WorkspaceRoot = folder.WorkspaceRoot, Repositories = { ["app"] = new RepositoryAccess { SshKeyPath = "" } } }), signIns);
+        var branch = $"{_prefix}/git";
+        var repository = new TaskRepository("app", $"https://github.com/{Project}.git", _project!.DefaultBranch, branch);
+
+        var workspace = await manager.PrepareAsync(repository, "t1", Ct);
+        await File.WriteAllTextAsync(Path.Combine(workspace.Path, "agentswarm-test.txt"), "test\n", Ct);
+        TempGitRepository.Run(workspace.Path, "add", "--all");
+        TempGitRepository.Run(workspace.Path, "commit", "--quiet", "-m", "test: push with a token");
+        _branches.Add(branch);
+        var change = await manager.PushAsync(workspace, Ct);
+
+        using var pushed = await Http.GetAsync(Api($"git/ref/heads/{branch}"), Ct);
+        Assert.Equal(change!.CommitSha, (string?)(await ReadAsync(pushed))["object"]!["sha"]);
+
+        using var other = Client(new HttpClientHandler());
+        other.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", signIns.Last!.Password);
+        using var issue = await other.PostAsJsonAsync(Api("issues"), new { }, Ct);
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, issue.StatusCode);
+    }
+
+    /// <summary>What the master does for the worker, without NATS between them.</summary>
+    private sealed class SignIns(GitHubAdapter adapter, string project) : IGitSignIns
+    {
+        public Worker.Workspaces.GitSignIn? Last { get; private set; }
+
+        public async Task<Worker.Workspaces.GitSignIn?> FindAsync(string taskId, string repository, string remoteUrl, CancellationToken cancellationToken)
+        {
+            var given = (await adapter.SignInToGitAsync(project, cancellationToken))!;
+            return Last = new Worker.Workspaces.GitSignIn(given.Site, given.UserName, given.Password);
+        }
     }
 
     private static HttpClient Client(HttpMessageHandler handler)

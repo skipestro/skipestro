@@ -17,6 +17,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using AgentSwarm.Worker;
+using AgentSwarm.Worker.Workspaces;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 
@@ -121,6 +123,28 @@ public sealed class NatsAccessTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task What_git_is_to_sign_in_with_is_told_to_the_worker_that_asks_only()
+    {
+        await LetInAsync("w1");
+        await LetInAsync("w2");
+        await using var worker = Worker("w1");
+        await using var other = Worker("w2");
+        Assert.True((await RegisterAsync(worker, "w1")).Accepted);
+        await using var others = await other.SubscribeCoreAsync<byte[]>($"{Subjects.WorkerInbox("w2")}.>", cancellationToken: Ct);
+        await other.PingAsync(Ct);
+
+        // An answer sent astray would come before that to the request after it.
+        await worker.PublishAsync(
+            Subjects.GitSignIn("w1"), ProtocolJson.Serialize(new GitSignInRequest("t1", "app")), replyTo: $"{Subjects.WorkerInbox("w2")}.x", serializer: NatsRawSerializer<byte[]>.Default, cancellationToken: Ct);
+        var signIns = new MasterGitSignIns(worker, Options.Create(new WorkerOptions { Id = "w1" }));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => signIns.FindAsync("t1", "app", "https://forge.example/app.git", Ct));
+
+        Assert.Contains("not at work on a task t1", refused.Message, StringComparison.Ordinal);
+        await other.PingAsync(Ct);
+        Assert.False(others.Msgs.TryRead(out _));
+    }
+
+    [Fact]
     public async Task Worker_reaches_only_what_is_its_own()
     {
         await LetInAsync("w1");
@@ -136,12 +160,12 @@ public sealed class NatsAccessTests : IAsyncLifetime
         await master.PingAsync(Ct);
         string[] allowed =
         [
-            Subjects.TaskEvents("w1", "t1"), Subjects.WorkerHeartbeat("w1"), Subjects.Registration("w1"), Subjects.Check("w1"),
+            Subjects.TaskEvents("w1", "t1"), Subjects.WorkerHeartbeat("w1"), Subjects.Registration("w1"), Subjects.Check("w1"), Subjects.GitSignIn("w1"),
         ];
         string[] refused =
         [
             Subjects.WorkerCommands("w1"), Subjects.WorkerCommands("w2"), Subjects.TaskEvents("w2", "t1"), Subjects.WorkerHeartbeat("w2"),
-            Subjects.Registration("w2"), Subjects.Check("w2"), "_INBOX.x", $"{Subjects.WorkerInbox("w2")}.x",
+            Subjects.Registration("w2"), Subjects.Check("w2"), Subjects.GitSignIn("w2"), "_INBOX.x", $"{Subjects.WorkerInbox("w2")}.x",
             $"$JS.API.STREAM.DELETE.{Subjects.CommandsStream}", $"$JS.API.STREAM.INFO.{Subjects.CommandsStream}", $"$JS.API.STREAM.MSG.GET.{Subjects.EventsStream}",
             $"$JS.API.CONSUMER.CREATE.{Subjects.CommandsStream}.mine", $"$JS.API.CONSUMER.MSG.NEXT.{Subjects.CommandsStream}.worker-w2",
             $"$JS.API.CONSUMER.DELETE.{Subjects.CommandsStream}.worker-w1", $"$JS.API.STREAM.INFO.OBJ_agentswarm-components",

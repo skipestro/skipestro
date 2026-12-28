@@ -166,6 +166,46 @@ public sealed class GitWorkspaceManagerTests : IDisposable
     }
 
     [Fact]
+    public async Task Password_is_there_for_the_command_and_its_site_only_and_stays_nowhere()
+    {
+        var signIns = new FakeSignIns(new GitSignIn("https://forge.example", "bot", "very-secret"));
+        var manager = Manager(_remote.WorkspaceRoot, signIns);
+        var workspace = await manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+        Commit(workspace, "new.txt");
+
+        // What git runs as it pushes sees what git itself does; the settings of its command line are in the last of these.
+        var cache = Path.Combine(_remote.WorkspaceRoot, "cache", "app.git");
+        var hook = Path.Combine(cache, "hooks", "pre-push");
+        Directory.CreateDirectory(Path.GetDirectoryName(hook)!);
+        var seen = _remote.Root.Replace('\\', '/');
+        await File.WriteAllTextAsync(
+            hook,
+            $"""
+            #!/bin/sh
+            printf 'protocol=https\nhost=forge.example\n\n' | git credential fill > '{seen}/own'
+            printf 'protocol=https\nhost=other.example\n\n' | git credential fill > '{seen}/other' 2>&1
+            printf '%s' "$GIT_CONFIG_PARAMETERS" > '{seen}/settings'
+            """.ReplaceLineEndings("\n") + "\n",
+            Ct);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        Assert.NotNull(await manager.PushAsync(workspace, Ct));
+
+        var own = await File.ReadAllTextAsync(Path.Combine(_remote.Root, "own"), Ct);
+        Assert.Contains("username=bot\npassword=very-secret\n", own.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.DoesNotContain("very-secret", await File.ReadAllTextAsync(Path.Combine(_remote.Root, "other"), Ct), StringComparison.Ordinal);
+        var settings = await File.ReadAllTextAsync(Path.Combine(_remote.Root, "settings"), Ct);
+        Assert.Contains("credential", settings, StringComparison.Ordinal);
+        Assert.DoesNotContain("very-secret", settings + await File.ReadAllTextAsync(Path.Combine(cache, "config"), Ct), StringComparison.Ordinal);
+
+        // Once as the run begins and once as it ends.
+        Assert.Equal(Enumerable.Repeat(("t1", "app", _remote.RepositoryPath), 2), signIns.Asked);
+    }
+
+    [Fact]
     public async Task Release_removes_the_working_copy_but_keeps_the_pushed_branch()
     {
         var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
@@ -192,13 +232,13 @@ public sealed class GitWorkspaceManagerTests : IDisposable
 
     public void Dispose() => _remote.Dispose();
 
-    private static GitWorkspaceManager Manager(string workspaceRoot) =>
+    private static GitWorkspaceManager Manager(string workspaceRoot, IGitSignIns? signIns = null) =>
         new(Options.Create(new WorkerOptions
         {
             Id = "w1",
             WorkspaceRoot = workspaceRoot,
             Repositories = { ["app"] = new RepositoryAccess() },
-        }));
+        }), signIns ?? new FakeSignIns());
 
     private static string AuthorOfNewCommit(Workspace workspace)
     {

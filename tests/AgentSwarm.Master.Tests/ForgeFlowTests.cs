@@ -1283,6 +1283,36 @@ public sealed class ForgeFlowTests : IAsyncLifetime
             _events.HandleAsync,
             Ct);
 
+    [Fact]
+    public async Task Worker_gets_what_git_signs_in_with_only_for_a_repository_of_the_task_it_is_at_work_on()
+    {
+        var signIns = new GitSignIns(_db.Database, _connected, NullLogger<GitSignIns>.Instance);
+        _forge.SignIn = new GitSignIn("https://forge", "bot", "secret");
+        var task = await _tasks.CreateAsync("app", "Add a file", "Please.", Ct);
+        Assert.NotNull((await AskAsync("w1")).Refusal);
+
+        await _scheduler.AssignQueuedAsync(Ct);
+        Assert.Equal(new GitSignInReply("https://forge", "bot", "secret"), await AskAsync("w1"));
+        Assert.All(
+            [await AskAsync("w2"), await AskAsync("w1", repository: "shop"), await AskAsync("w1", id: "other")],
+            reply => Assert.Equal((null, true), (reply.Password, reply.Refusal is not null)));
+
+        _forge.SignIn = null;
+        Assert.Equal(new GitSignInReply(), await AskAsync("w1"));
+        _forge.Unreachable = true;
+        Assert.Equal(new GitSignInReply(Unavailable: "no token"), await AskAsync("w1"));
+        (_forge.Unreachable, _forge.RefusesGit) = (false, true);
+        Assert.Equal(new GitSignInReply(Refusal: "no token"), await AskAsync("w1"));
+
+        // In review it has nothing to fetch or push.
+        (_forge.RefusesGit, _forge.SignIn) = (false, new GitSignIn("https://forge", "bot", "secret"));
+        await ResultAsync(task.Id, 1, new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", "agent/x", "abc")], "s1"));
+        Assert.NotNull((await AskAsync("w1")).Refusal);
+
+        Task<GitSignInReply> AskAsync(string worker, string? id = null, string repository = "app") =>
+            signIns.GiveAsync(worker, new GitSignInRequest(id ?? task.Id, repository), Ct);
+    }
+
     private static (string Kind, string? Summary) Last(IReadOnlyList<TaskEventView> events) => (events[^1].Kind, events[^1].Summary);
 
     private async Task ExecuteAsync(string sql, object parameters)
@@ -1475,6 +1505,15 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         /// <summary>Set to make merges and asking for an issue or a pull request fail as an unreachable forge does.</summary>
         public bool Unreachable { get; set; }
+
+        /// <summary>What git gets to sign in with; null for a forge that makes nothing for it.</summary>
+        public GitSignIn? SignIn { get; set; }
+
+        /// <summary>Whether the forge refuses to have git sign in.</summary>
+        public bool RefusesGit { get; set; }
+
+        public Task<GitSignIn?> SignInToGitAsync(string project, CancellationToken cancellationToken) =>
+            Unreachable || RefusesGit ? throw new ForgeException("no token") { Refused = RefusesGit } : Task.FromResult(SignIn);
 
         public Task<string?> MergePullRequestAsync(string project, long number, string headCommit, CancellationToken cancellationToken)
         {

@@ -283,6 +283,9 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
             .ToList();
     }
 
+    public async Task<GitSignIn?> SignInToGitAsync(string project, CancellationToken cancellationToken) =>
+        _app is null ? null : new GitSignIn(_site.GetLeftPart(UriPartial.Authority), "x-access-token", await _app.RepositoryTokenAsync(project, cancellationToken));
+
     /// <summary>The repositories the app is installed for. Of each GitHub says that the app may not push, whatever its rights.</summary>
     private async Task<List<ProjectDto>> InstalledAsync(GitHubApp app, CancellationToken cancellationToken)
     {

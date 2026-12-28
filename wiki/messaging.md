@@ -22,6 +22,8 @@ ack before the commit.
 - Registration is a core NATS request on `swarm.master.register.<workerId>`, sent at start-up and again each time the worker's
   NATS connection is restored. It lists the tasks the worker holds a row for, each with its assignment number, and
   the master reconciles that list with its own records ([tasks.md](tasks.md)).
+- What git on a worker signs in with is a core NATS request on `swarm.master.git.<workerId>`, not a message of a stream: a stream, the outbox and the
+  inbox would keep the token. The master answers into the worker's own inbox only and drops a request that names another place.
 - Heartbeats are core publishes on `swarm.worker.<workerId>.hb` (`Worker:HeartbeatInterval`), which the master
   notes in `workers.last_seen_at`, ignoring workers it does not know, and shows a worker online for
   `Master:WorkerOfflineAfter`.

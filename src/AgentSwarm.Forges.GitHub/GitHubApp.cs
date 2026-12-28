@@ -90,22 +90,55 @@ internal sealed class GitHubApp : IDisposable
         }
     }
 
-    private async Task<InstallationToken> NewTokenAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// A new token that reads and pushes one repository and does nothing else. It is good for an hour: GitHub goes on taking a token for a
+    /// while after it was withdrawn, so its end is all that can be relied on.
+    /// </summary>
+    public async Task<string> RepositoryTokenAsync(string project, CancellationToken cancellationToken)
+    {
+        var installation = await InstallationAsync(cancellationToken);
+        var (owner, name) = project.Split('/') is [var first, var second] ? (first, second) : ("", project);
+        if (!string.Equals(owner, installation.Account.Login, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ForgeException($"The GitHub App is installed for {installation.Account.Login}, which {project} is not of.") { Refused = true };
+        }
+
+        if (installation.Permissions?.GetValueOrDefault("contents") != "write")
+        {
+            throw new ForgeException($"The GitHub App lacks the right to write contents, so nothing can be pushed to {project}.") { Refused = true };
+        }
+
+        // GitHub takes a push that changes a workflow only with that right, and refuses a token that asks for one the app lacks.
+        var permissions = new Dictionary<string, string> { ["contents"] = "write" };
+        if (installation.Permissions.GetValueOrDefault("workflows") == "write")
+        {
+            permissions["workflows"] = "write";
+        }
+
+        return (await _api.SendAsync<InstallationToken>(
+            HttpMethod.Post, $"app/installations/{installation.Id}/access_tokens", new { repositories = new[] { name }, permissions }, cancellationToken)).Token;
+    }
+
+    private async Task<InstallationToken> NewTokenAsync(CancellationToken cancellationToken) =>
+        await _api.SendAsync<InstallationToken>(
+            HttpMethod.Post, $"app/installations/{(await InstallationAsync(cancellationToken)).Id}/access_tokens", null, cancellationToken);
+
+    private async Task<Installation> InstallationAsync(CancellationToken cancellationToken)
     {
         var installations = await _api.GetAsync<List<Installation>>("app/installations?per_page=100", cancellationToken);
         return installations switch
         {
-            [] => throw new ForgeException("The GitHub App is installed nowhere; install it for the repositories it is to work on."),
-            [{ SuspendedAt: not null } suspended] => throw new ForgeException($"The installation of the GitHub App for {suspended.Account.Login} is suspended."),
-            [var one] => await _api.SendAsync<InstallationToken>(HttpMethod.Post, $"app/installations/{one.Id}/access_tokens", null, cancellationToken),
+            [] => throw new ForgeException("The GitHub App is installed nowhere; install it for the repositories it is to work on.") { Refused = true },
+            [{ SuspendedAt: not null } suspended] => throw new ForgeException($"The installation of the GitHub App for {suspended.Account.Login} is suspended.") { Refused = true },
+            [var one] => one,
             _ => throw new ForgeException(
-                $"The GitHub App is installed for several accounts, of which AgentSwarm can use one only: {string.Join(", ", installations.Select(i => i.Account.Login))}."),
+                $"The GitHub App is installed for several accounts, of which AgentSwarm can use one only: {string.Join(", ", installations.Select(i => i.Account.Login))}.") { Refused = true },
         };
     }
 
     private sealed record AccountDto(string Login);
 
-    private sealed record Installation(long Id, AccountDto Account, DateTimeOffset? SuspendedAt);
+    private sealed record Installation(long Id, AccountDto Account, DateTimeOffset? SuspendedAt, Dictionary<string, string>? Permissions);
 
     private sealed record InstallationToken(string Token, DateTimeOffset ExpiresAt, Dictionary<string, string>? Permissions);
 

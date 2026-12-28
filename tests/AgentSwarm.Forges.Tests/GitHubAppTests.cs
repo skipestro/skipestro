@@ -114,6 +114,56 @@ public sealed class GitHubAppTests : IDisposable
         Assert.Single(_gitHub.Requests);
     }
 
+    [Theory]
+    [InlineData("""{"contents":"write","issues":"write"}""", """{"repositories":["app"],"permissions":{"contents":"write"}}""")]
+    [InlineData("""{"contents":"write","workflows":"write"}""", """{"repositories":["app"],"permissions":{"contents":"write","workflows":"write"}}""")]
+    public async Task Git_signs_in_with_a_token_for_one_repository_and_its_code_alone(string permissions, string asked)
+    {
+        _gitHub.On(Installations, Installed(permissions));
+
+        var signIn = await _adapter.SignInToGitAsync("Team/app", Ct);
+
+        Assert.Equal(new GitSignIn("https://github.com", "x-access-token", "first"), signIn);
+        Assert.Equal(asked, _gitHub.Requests[^1].Body);
+        Assert.DoesNotContain("first", $"{signIn}", StringComparison.Ordinal);
+
+        // The next command gets one of its own.
+        Assert.Equal("second", (await _adapter.SignInToGitAsync("team/app", Ct))!.Password);
+    }
+
+    [Theory]
+    [InlineData("""{"contents":"write"}""", "other/app", "which other/app is not of")]
+    [InlineData("""{"contents":"read"}""", "team/app", "lacks the right to write contents")]
+    public async Task Git_gets_no_token_for_what_the_app_may_not_push_to(string permissions, string project, string reason)
+    {
+        _gitHub.On(Installations, Installed(permissions));
+
+        var failure = await Assert.ThrowsAsync<ForgeException>(() => _adapter.SignInToGitAsync(project, Ct));
+
+        Assert.True(failure.Refused);
+        Assert.Contains(reason, failure.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.UnprocessableEntity, true)]
+    [InlineData(HttpStatusCode.BadGateway, false)]
+    public async Task Refusal_is_told_from_a_failure_that_passes(HttpStatusCode status, bool refused)
+    {
+        _gitHub.On(Installations, Installed("""{"contents":"write"}"""));
+        _gitHub.On(Tokens, "{}", status);
+
+        Assert.Equal(refused, (await Assert.ThrowsAsync<ForgeException>(() => _adapter.SignInToGitAsync("team/app", Ct))).Refused);
+    }
+
+    [Fact]
+    public async Task User_s_token_is_not_given_to_git()
+    {
+        using var adapter = new GitHubAdapter(new Uri("https://github.com"), "ghp_token", _clock, handler: _gitHub);
+
+        Assert.Null(await adapter.SignInToGitAsync("team/app", Ct));
+        Assert.Empty(_gitHub.Requests);
+    }
+
     [Fact]
     public async Task Limit_on_requests_holds_for_asking_for_tokens_too()
     {
@@ -163,6 +213,8 @@ public sealed class GitHubAppTests : IDisposable
             ["expires_at"] = _clock.Now.AddMinutes(minutes).ToString("O"),
             ["permissions"] = JsonNode.Parse(permissions),
         }.ToJsonString();
+
+    private static string Installed(string permissions) => $$"""[{"id":7,"account":{"login":"team"},"permissions":{{permissions}}}]""";
 
     private static JsonObject Project(string name, bool archived = false) => new()
     {

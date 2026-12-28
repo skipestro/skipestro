@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AgentSwarm.Contracts;
 using AgentSwarm.Master.Events;
+using AgentSwarm.Master.Forges;
 using AgentSwarm.Master.Workers;
 using AgentSwarm.Messaging;
 using AgentSwarm.Messaging.Nats;
@@ -19,9 +20,13 @@ public sealed class MasterMessagingService(
     WorkerEventApplier eventHandler,
     WorkerRegistry registry,
     WorkerReconciler reconciler,
+    GitSignIns signIns,
     ILogger<MasterMessagingService> logger) : BackgroundService
 {
     private static readonly TimeSpan ConnectRetryDelay = TimeSpan.FromSeconds(1);
+
+    /// <summary>Shorter than a worker waits for the answer.</summary>
+    private static readonly TimeSpan GitSignInTimeout = TimeSpan.FromSeconds(20);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -33,6 +38,7 @@ public sealed class MasterMessagingService(
         await Task.WhenAll(
             AnswerRegistrationsAsync(stoppingToken),
             AnswerChecksAsync(stoppingToken),
+            AnswerGitSignInsAsync(stoppingToken),
             RecordHeartbeatsAsync(stoppingToken),
             EnvelopeConsumer.RunAsync(consumer, inboxProcessor, eventHandler.HandleAsync, logger, stoppingToken, senderOf: Subjects.EventSender));
     }
@@ -89,6 +95,47 @@ public sealed class MasterMessagingService(
 
             await AnswerAsync(message, reply, stoppingToken);
         }
+    }
+
+    /// <summary>Answers workers whose git is about to sign in, several at once: a forge that is slow for one is not to keep the others waiting.</summary>
+    private Task AnswerGitSignInsAsync(CancellationToken stoppingToken) =>
+        Parallel.ForEachAsync(
+            nats.SubscribeAsync(Subjects.AllGitSignIns, serializer: NatsRawSerializer<byte[]>.Default, cancellationToken: stoppingToken),
+            new ParallelOptions { MaxDegreeOfParallelism = 16, CancellationToken = stoppingToken },
+            AnswerGitSignInAsync);
+
+    /// <summary>NATS does not check where a client has its answers sent, so one that names another place than its own inbox gets none.</summary>
+    private async ValueTask AnswerGitSignInAsync(NatsMsg<byte[]> message, CancellationToken stoppingToken)
+    {
+        if (Subjects.RequestSender(message.Subject) is not { } workerId || message.ReplyTo?.StartsWith($"{Subjects.WorkerInbox(workerId)}.", StringComparison.Ordinal) != true)
+        {
+            logger.LogWarning("A request on {Subject} wants its answer elsewhere than in the worker's inbox; dropped.", message.Subject);
+            return;
+        }
+
+        GitSignInReply reply;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        timeout.CancelAfter(GitSignInTimeout);
+        try
+        {
+            reply = await signIns.GiveAsync(workerId, ProtocolJson.Deserialize<GitSignInRequest>(message.Data ?? []), timeout.Token);
+        }
+        catch (JsonException)
+        {
+            reply = new GitSignInReply(Refusal: "Malformed request.");
+        }
+        catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
+        {
+            logger.LogWarning("The forge did not answer in time when worker {WorkerId} asked for a token.", workerId);
+            reply = new GitSignInReply(Unavailable: "The forge did not answer in time.");
+        }
+        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Could not answer worker {WorkerId}, whose git is to sign in.", workerId);
+            reply = new GitSignInReply(Unavailable: "The master failed to look it up.");
+        }
+
+        await message.ReplyAsync(ProtocolJson.Serialize(reply), serializer: NatsRawSerializer<byte[]>.Default, cancellationToken: stoppingToken);
     }
 
     /// <summary>

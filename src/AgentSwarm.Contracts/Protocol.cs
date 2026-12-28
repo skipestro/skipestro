@@ -5,7 +5,7 @@ namespace AgentSwarm.Contracts;
 /// </summary>
 public static class Protocol
 {
-    public const int Version = 6;
+    public const int Version = 7;
 }
 
 /// <summary>

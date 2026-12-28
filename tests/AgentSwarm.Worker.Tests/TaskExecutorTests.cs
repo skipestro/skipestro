@@ -586,7 +586,7 @@ public sealed class TaskExecutorTests : IDisposable
         {
             options.Value.Repositories[repository] = new RepositoryAccess();
         }
-        var workspaces = new GitWorkspaceManager(options);
+        var workspaces = new GitWorkspaceManager(options, new FakeSignIns());
         return new TaskExecutor(
             db.Database,
             new Outbox("worker-1", TimeProvider.System),

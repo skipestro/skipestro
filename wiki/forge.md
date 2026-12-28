@@ -24,6 +24,9 @@ is easily missed.
 - A GitHub App (`GitHubApp`) has a token for an hour, by its private key, and is told nothing of `user/repos`. Of the repositories it is installed for GitHub
   says `push: false` whatever its rights, so these are read from the token's `permissions`. A token is of one installation, that is of one
   account; an app installed for several is refused rather than one of them picked.
+- An app also makes tokens for git on the workers (`IForge.SignInToGitAsync`, [worker.md](worker.md)), each for one repository and its code alone. The right
+  to change workflows is asked for only where the app has it: GitHub refuses a token that asks for more than that, and without it a push that touches
+  `.github/workflows`. GitHub goes on taking a withdrawn token for a while, so none is withdrawn; it ends after an hour.
 
 ## Watching a forge
 

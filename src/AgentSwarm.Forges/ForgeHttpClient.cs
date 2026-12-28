@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -98,6 +99,7 @@ public sealed class ForgeHttpClient(string forge, HttpClient http) : IDisposable
             throw new ForgeException($"{forge} answered {(int)response.StatusCode} to {response.RequestMessage?.Method} {response.RequestMessage?.RequestUri}: {text}")
             {
                 RetryAfter = response.Headers.RetryAfter?.Delta,
+                Refused = response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.UnprocessableEntity,
             };
         }
     }

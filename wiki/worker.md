@@ -37,6 +37,15 @@ Components name their icons by hash, and the registration carries the icons once
 seconds, for an icon only when somebody lacks it. All icons of a worker together are kept well below NATS' limit for a message, since a
 registration above it would keep the worker out of the swarm for the sake of a picture.
 
+## Signing in to the remote
+
+The scheme of the clone URL in the catalog decides. Over SSH git uses the worker's key. For an `https://` URL the worker asks the master (`MasterGitSignIns`)
+before each command that talks to the remote, since a session may outlast a token, and the master gives a token only for a repository of a task the
+worker is at work on. A forge that makes none, Forgejo or GitHub with a user's token, leaves git to what the machine has.
+
+Git gets the password from a variable of its own process, through a credential helper given on its command line, for the forge's address only. It is
+never in a URL or a config: those stay, and the agent's session runs in the same repository. The machine's own credential helpers are taken out, as they would keep it.
+
 ## Provisioning hooks
 
 Each repository's `provision-worker` hook (`RepositoryHooks`) is read from the base branch in the cache and run by
@@ -66,7 +75,7 @@ remote-tracking ref, so only a branch nobody else moved is replaced) and reports
 changes — all via the outbox.
 
 A remote that cannot be reached, at the push or while the working copy is prepared, fails nothing: the run waits and
-tries again without a limit, and the task's log says so once. A failed task's working copy is released, so commits not
+tries again without a limit, and the task's log says so once. So it does while the master has no token to give (below); one it refuses fails the task. A failed task's working copy is released, so commits not
 yet pushed would go with it. Whether git failed for want of a connection is read from its words
 (`RemoteUnreachableException`), as its exit code does not tell; a refusal still fails the task.
 
@@ -91,4 +100,5 @@ Every task on a worker runs as its one account, in a mode that lets the agent ed
 Code) and run any command, since nobody may be there to approve a request. So only the prompt keeps an agent out of
 other tasks' working copies and the repository caches, and the agent can read the worker's settings and with them the
 credentials of every agent on it. Forge and
-tracker API tokens therefore stay on the master; a worker holds only its SSH key and its agents' credentials.
+tracker API tokens therefore stay on the master; a worker holds only its SSH key and its agents' credentials. A token for git is there only while a
+command runs, but an agent set on it could still get at one, by a git hook for example; it is then good for one repository's code and for an hour.
