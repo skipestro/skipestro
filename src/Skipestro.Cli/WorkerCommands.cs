@@ -11,7 +11,8 @@ internal sealed record AddWorker(
     IReadOnlyList<int>? Ports = null,
     bool Yes = false,
     IReadOnlyList<string>? Components = null,
-    IReadOnlyList<string>? Workspaces = null);
+    IReadOnlyList<string>? Workspaces = null,
+    bool Autostart = false);
 
 /// <summary>The build of the worker that comes with this program, and the script that installs it.</summary>
 internal sealed record WorkerPackage(string Script, string Source, string? Version)
@@ -339,9 +340,9 @@ internal sealed partial class WorkerCommands(
 
     private async Task StartAsync(AddWorker request, string id, RemoteMachine machine, HerdrMachine herdrMachine, CancellationToken cancellationToken)
     {
-        if (!machine.WorkerRunning && !request.Yes && !terminal.Confirm($"Have the master start the worker, in a terminal of {herdrMachine.Name} in Herdr, and keep it running?"))
+        if (!machine.WorkerRunning && !request.Autostart)
         {
-            terminal.Write($"Have it started with: skipestro worker start {id}");
+            terminal.Write($"Added {id}, not started.");
             return;
         }
 

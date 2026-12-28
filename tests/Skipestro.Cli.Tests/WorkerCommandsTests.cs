@@ -32,7 +32,7 @@ public sealed class WorkerCommandsTests : IDisposable
     [Fact]
     public async Task New_worker_is_set_up_from_herdr_to_the_running_worker()
     {
-        await _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app", "docs"]), Ct);
+        await _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app", "docs"], Autostart: true), Ct);
 
         Assert.Equal(
             [
@@ -107,7 +107,7 @@ public sealed class WorkerCommandsTests : IDisposable
         _machine.InstallerFailure = null;
         _machine.Steps.Clear();
 
-        await _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app"]), Ct);
+        await _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app"], Autostart: true), Ct);
 
         // The key and the tunnel are given again, which changes nothing; the port given before stays.
         Assert.Equal(
@@ -192,15 +192,15 @@ public sealed class WorkerCommandsTests : IDisposable
     }
 
     [Fact]
-    public async Task Worker_is_not_started_when_nobody_can_say_so()
+    public async Task Worker_is_started_only_when_asked_to()
     {
-        _terminal.Interactive = false;
         (_machine.InHerdr, _machine.Installed) = (true, true);
 
-        await _commands.AddAsync(new AddWorker("agent@laptop"), Ct);
-        Assert.DoesNotContain("start laptop-7", _machine.Steps);
-
         await _commands.AddAsync(new AddWorker("agent@laptop", Yes: true), Ct);
+        Assert.DoesNotContain("start laptop-7", _machine.Steps);
+        Assert.Equal("Added laptop-7, not started.", _terminal.Lines[^1]);
+
+        await _commands.AddAsync(new AddWorker("agent@laptop", Autostart: true), Ct);
         Assert.Contains("start laptop-7", _machine.Steps);
     }
 

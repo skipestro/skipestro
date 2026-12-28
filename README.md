@@ -235,7 +235,7 @@ An installation whose NATS lets everybody in yet, or whose workers have no keys,
 2. Run `skipestro worker add user@host` for every worker, which may go on running. It says that NATS lets the worker in with its own key.
 3. Run `skipestro master install`. From then on NATS asks for keys.
 
-A worker that was off meanwhile comes too late to update itself: `skipestro worker stop <id>`, then `skipestro worker add user@host`, which installs the
+A worker that was off meanwhile comes too late to update itself: `skipestro worker stop <id>`, then `skipestro worker add user@host --autostart`, which installs the
 new version and hands over its key. If a worker's key may be known to others, close the worker, remove `data\nats.key` in its folder, start it, which makes
 another that NATS does not know yet, and run `skipestro worker add` again.
 
@@ -648,18 +648,20 @@ by SSH with a key, `skipestro worker add` does all of it:
 ```powershell
 skipestro worker add agent@laptop --repository test-repo --component claude   # as the user whose Herdr shows the worker, no administrator
 skipestro worker apply <id>                                # brings it to its description, see Components
+skipestro worker start <id>                                # has the master start it and keep it running
 skipestro worker list                                      # the workers, and the master's tunnels to their machines
-skipestro worker stop <id>                                 # closes it until `skipestro worker start <id>`
+skipestro worker stop <id>                                 # closes it until it is started again
 skipestro worker remove <id>                               # closes the tunnel; the worker stays installed there
 ```
 
 It adds the machine to Herdr, lets the master's key in there for port forwarding and for starting and stopping the worker,
-has the master open its tunnel to NATS and the forge (`--port` adds ports), installs the worker, has [NATS let it in](#keys-for-nats) and has the master start it.
+has the master open its tunnel to NATS and the forge (`--port` adds ports), installs the worker, and has [NATS let it in](#keys-for-nats).
 A new worker's repositories, workspaces and components are chosen from lists unless they are given; `skipestro worker edit <id>` changes them later.
 Every step is skipped where it is done already, so run it again after a failure, or, with the worker stopped, to change its
 settings. The worker's user must not be an administrator there.
 
-From then on the master keeps the worker running, in a terminal of that user's Herdr: it starts it again after a crash or a
+The worker is left closed, as its key may have to go to the forge first. `skipestro worker start <id>` has the master start it, `worker add` with `--autostart` does so at once.
+From then on the master keeps it running, in a terminal of that user's Herdr: it starts it again after a crash or a
 restart of its machine, though not after `worker stop` or Stop on its card. Closed with `Ctrl+C` it comes back as well. One
 that does not stay up after five starts is left alone, and its card says so. A task the worker was running goes on when it
 starts again.

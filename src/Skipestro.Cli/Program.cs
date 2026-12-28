@@ -43,9 +43,10 @@ var repositories = new Option<string[]>("--repository", "-r") { Description = "A
 var workspaces = new Option<string[]>("--workspace", "-w") { Description = "A workspace of the master's catalog it is to take tasks on; may be repeated." };
 var ports = new Option<int[]>("--port") { Description = "A further port of this machine's localhost its machine is to reach; may be repeated." };
 var components = new Option<string[]>("--component") { Description = "A published component to equip it with, such as an agent or a tool; may be repeated." };
+var autostart = new Option<bool>("--autostart") { Description = "Have the master start the worker now and keep it running, also after a crash or a restart of its machine." };
 var add = new Command("add", "Set up a worker on a machine: Herdr, the master's way there and the worker itself. Safe to run again.")
 {
-    target, id, repositories, workspaces, components, ports, yesOption,
+    target, id, repositories, workspaces, components, ports, autostart, yesOption,
 };
 add.SetAction((parsed, ct) => RunAsync(
     parsed,
@@ -57,7 +58,8 @@ add.SetAction((parsed, ct) => RunAsync(
             parsed.GetValue(ports),
             parsed.GetValue(yesOption),
             parsed.GetValue(components),
-            parsed.GetValue(workspaces)),
+            parsed.GetValue(workspaces),
+            parsed.GetValue(autostart)),
         ct)));
 
 var list = new Command("list", "List the workers and the master's tunnels to their machines.");
@@ -72,7 +74,7 @@ var remove = new Command("remove", "Close the tunnel to a worker's machine and t
 remove.SetAction((parsed, ct) => RunAsync(
     parsed, commands => commands.RemoveAsync(parsed.GetValue(name)!, parsed.GetValue(yesOption), parsed.GetValue(force), ct)));
 
-var start = new Command("start", "Have the master start a worker, and start it again whenever it goes down.") { name };
+var start = new Command("start", "Have the master start a worker and keep it running until worker stop.") { name };
 start.SetAction((parsed, ct) => RunAsync(parsed, commands => commands.StartAsync(parsed.GetValue(name)!, ct)));
 var stop = new Command("stop", "Have the master close a worker and leave it so. A task it was running goes on when it starts again.") { name };
 stop.SetAction((parsed, ct) => RunAsync(parsed, commands => commands.StopAsync(parsed.GetValue(name)!, ct)));
