@@ -120,6 +120,7 @@ public static class MasterApp
         builder.Services.AddForgejo();
         builder.Services.AddGitHub();
         builder.Services.AddSingleton<IForgeRegistry, ForgeRegistry>();
+        builder.Services.AddSingleton<RepositoryLookup>();
         builder.Services.AddSingleton<IssueImport>();
         builder.Services.AddSingleton<ForgeObserver>();
         builder.Services.AddSingleton<ForgePublisher>();

@@ -64,6 +64,11 @@ public sealed class CatalogApiTests : IAsyncLifetime, IDisposable
             Assert.Equal(["app"], catalog.GetProperty("projects").GetProperty("Online shop").GetProperty("repositories").EnumerateArray().Select(r => r.GetString()));
             Assert.Equal(["forgejo", "github"], catalog.GetProperty("forgeTypes").EnumerateArray().Select(t => t.GetString()));
 
+            var clone = await http.GetFromJsonAsync<RepositoryFound>($"/catalog/repository?url={Uri.EscapeDataString(_repo.RepositoryPath)}", ct);
+            Assert.Equal("app", clone?.Name);
+            using var nameless = await http.GetAsync("/catalog/repository", ct);
+            Assert.Equal(HttpStatusCode.BadRequest, nameless.StatusCode);
+
             // Nothing listens where the forge is said to be.
             using var projects = await http.GetAsync("/forges/main/projects", ct);
             Assert.Equal(HttpStatusCode.BadGateway, projects.StatusCode);

@@ -39,6 +39,10 @@ internal static class CatalogApi
     {
         app.MapGet("/catalog", (CatalogService catalog) => View(catalog));
 
+        // What repository a clone at a person's is of; the address is all that tells.
+        app.MapGet("/catalog/repository", async (string? url, RepositoryLookup lookup, CancellationToken ct) =>
+            Given(url) is { } given ? Results.Ok(await lookup.FindAsync(given, ct)) : Results.BadRequest(new { error = "Give the address as url." }));
+
         app.MapGet("/repositories", (ICatalog catalog) => catalog.Current.Repositories.Keys.Order(StringComparer.Ordinal));
         app.MapPut("/repositories/{name}", async (string name, RepositoryRequest request, CatalogService catalog, CancellationToken ct) =>
             Answer(await catalog.SaveRepositoryAsync(
