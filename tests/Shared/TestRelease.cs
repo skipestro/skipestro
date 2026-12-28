@@ -42,7 +42,7 @@ internal sealed class TestRelease : IDisposable
 
     public static IReadOnlyList<string> Files { get; } = [ReleaseManifest.Worker, ReleaseManifest.SignatureName, ReleaseManifest.FileName];
 
-    public string Folder { get; } = Path.Combine(Path.GetTempPath(), $"agentswarm-release-{Guid.NewGuid():N}");
+    public string Folder { get; } = Path.Combine(Path.GetTempPath(), $"skipestro-release-{Guid.NewGuid():N}");
 
     public ReleaseTrust Trust { get; }
 

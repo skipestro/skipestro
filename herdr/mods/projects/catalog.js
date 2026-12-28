@@ -49,13 +49,13 @@ export function nameFromTitle(tabName, title) {
 }
 
 /**
- * The commands that name the spaces and tabs AgentSwarm's workers run their sessions in, on any machine: a worker can
+ * The commands that name the spaces and tabs Skipestro's workers run their sessions in, on any machine: a worker can
  * only give ids, in its terminals' labels, and Herdr makes unnamed ones of them. What has a name keeps it.
  */
 export function namesForTasks(spaces, terminals) {
   const commands = [];
   for (const { address, state, labels } of terminals) {
-    const task = labels?.["agentswarm.task"]?.trim();
+    const task = labels?.["skipestro.task"]?.trim();
     if (!task || state !== "live") continue;
     // The app's ids carry the machine a terminal's address does; the labels do not.
     const machine = address.slice(0, address.lastIndexOf("/") + 1);

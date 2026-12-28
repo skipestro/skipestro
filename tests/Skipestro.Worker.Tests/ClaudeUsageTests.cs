@@ -6,7 +6,7 @@ namespace Skipestro.Worker.Tests;
 
 public sealed class ClaudeUsageTests : IDisposable
 {
-    private readonly string _root = Directory.CreateTempSubdirectory("agentswarm-usage-").FullName;
+    private readonly string _root = Directory.CreateTempSubdirectory("skipestro-usage-").FullName;
     private readonly string _transcript;
     private readonly ClaudeUsage _usage = new(NullLogger.Instance);
 

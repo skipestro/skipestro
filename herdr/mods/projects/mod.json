@@ -1,1 +1,1 @@
-{ "place": "none", "title": "Projects", "palette": [{ "title": "AgentSwarm Dashboard", "command": "projects.overview", "words": "overview board tasks" }] }
+{ "place": "none", "title": "Projects", "palette": [{ "title": "Skipestro Dashboard", "command": "projects.overview", "words": "overview board tasks" }] }

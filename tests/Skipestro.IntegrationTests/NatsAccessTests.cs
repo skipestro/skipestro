@@ -169,7 +169,7 @@ public sealed class NatsAccessTests : IAsyncLifetime
             Subjects.Registration("w2"), Subjects.Check("w2"), Subjects.GitSignIn("w2"), "_INBOX.x", $"{Subjects.WorkerInbox("w2")}.x",
             $"$JS.API.STREAM.DELETE.{Subjects.CommandsStream}", $"$JS.API.STREAM.INFO.{Subjects.CommandsStream}", $"$JS.API.STREAM.MSG.GET.{Subjects.EventsStream}",
             $"$JS.API.CONSUMER.CREATE.{Subjects.CommandsStream}.mine", $"$JS.API.CONSUMER.MSG.NEXT.{Subjects.CommandsStream}.worker-w2",
-            $"$JS.API.CONSUMER.DELETE.{Subjects.CommandsStream}.worker-w1", $"$JS.API.STREAM.INFO.OBJ_agentswarm-components",
+            $"$JS.API.CONSUMER.DELETE.{Subjects.CommandsStream}.worker-w1", $"$JS.API.STREAM.INFO.OBJ_skipestro-components",
             $"$JS.API.STREAM.DELETE.OBJ_{ReleaseStore.Bucket}", $"$O.{ReleaseStore.Bucket}.C.x", "$SYS.REQ.SERVER.PING", "anything",
         ];
         foreach (var subject in refused.Concat(allowed))
@@ -225,7 +225,7 @@ public sealed class NatsAccessTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Agentswarm_command_keeps_components_there_and_nothing_else()
+    public async Task Skipestro_command_keeps_components_there_and_nothing_else()
     {
         var content = LargeObject();
         await using (var store = new NatsComponentStore(new Uri(_nats.Url), ComponentsKey))

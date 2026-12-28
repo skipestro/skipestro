@@ -41,7 +41,7 @@
 - [forge.md](forge.md) — Forgejo and GitHub: issues imported as tasks, pull requests, reviews, issue comments
 - [mcp.md](mcp.md) — the `/mcp` server for agents such as Claude Code, `wait_for_task`
 - [deployment.md](deployment.md) — the master's service, workers on other machines and the tunnels to them, the
-  `agentswarm` command, node configuration, versions from GitVersion, publish and install scripts
+  `skipestro` command, node configuration, versions from GitVersion, publish and install scripts
 
 Work still to do is in the Forgejo issues; ideas not yet decided are on the
-[Roadmap](http://localhost:3300/Its-my-diy/AgentSwarm/wiki/Roadmap) page of the Forgejo wiki.
+[Roadmap](http://localhost:3300/Its-my-diy/Skipestro/wiki/Roadmap) page of the Forgejo wiki.

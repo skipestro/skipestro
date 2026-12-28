@@ -21,11 +21,11 @@ internal sealed class MasterKey(string path)
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            Problem = $"The master needs a key, and there is none in {path}: run agentswarm master install, or name the file with --key-file.";
+            Problem = $"The master needs a key, and there is none in {path}: run skipestro master install, or name the file with --key-file.";
         }
         catch (UnauthorizedAccessException)
         {
-            Problem = $"You may not read the master's key, {path}: have an administrator run agentswarm master install --user {Environment.UserName}.";
+            Problem = $"You may not read the master's key, {path}: have an administrator run skipestro master install --user {Environment.UserName}.";
         }
 
         return null;

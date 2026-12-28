@@ -10,7 +10,7 @@ namespace Skipestro.Worker.Tests;
 
 public sealed class HcAgentRuntimeTests : IDisposable
 {
-    private readonly string _root = Directory.CreateTempSubdirectory("agentswarm-hc-").FullName;
+    private readonly string _root = Directory.CreateTempSubdirectory("skipestro-hc-").FullName;
     private readonly TestComponents _components = new();
     private readonly string _workDir;
     private readonly string _log;
@@ -71,9 +71,9 @@ public sealed class HcAgentRuntimeTests : IDisposable
         Assert.Equal(("tcp://docker", "success"), ((string?)run["env"]!["DOCKER_HOST"], (string?)run["env"]!["FAKE_HC_MODE"]));
         Assert.Equal("5433", (string?)run["env"]!["PGPORT"]);
         Assert.Equal("task-1", (string?)run["labels"]!["herdr.tab"]);
-        Assert.Equal("agentswarm", (string?)run["labels"]!["herdr.space"]);
-        Assert.Equal("w1", (string?)run["labels"]!["agentswarm.worker"]);
-        Assert.Equal("A bug", (string?)run["labels"]!["agentswarm.task"]);
+        Assert.Equal("skipestro", (string?)run["labels"]!["herdr.space"]);
+        Assert.Equal("w1", (string?)run["labels"]!["skipestro.worker"]);
+        Assert.Equal("A bug", (string?)run["labels"]!["skipestro.task"]);
     }
 
     [Fact]

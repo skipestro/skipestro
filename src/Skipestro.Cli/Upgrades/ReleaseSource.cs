@@ -6,7 +6,7 @@ using Skipestro.Messaging.Releases;
 namespace Skipestro.Cli.Upgrades;
 
 /// <summary>
-/// Where versions of AgentSwarm are found: a generic package of Forgejo, which has several, or a folder or another address with
+/// Where versions of Skipestro are found: a generic package of Forgejo, which has several, or a folder or another address with
 /// the one release deploy/publish.ps1 wrote. What a list of versions says is not signed; the release that is fetched is.
 /// </summary>
 internal sealed partial class ReleaseSource

@@ -48,7 +48,7 @@ internal sealed class FakeTerminal : ITerminal
 /// <summary>A master that connects a tunnel, and sees a worker, once the worker's machine is ready for it.</summary>
 internal sealed class FakeMaster(FakeMachine machine) : IMaster
 {
-    public const string Key = "ssh-ed25519 AAAAmaster agentswarm-master";
+    public const string Key = "ssh-ed25519 AAAAmaster skipestro-master";
 
     public Dictionary<string, TunnelInfo> Tunnels { get; } = [];
 
@@ -162,7 +162,7 @@ internal sealed class FakeMachine : IPrograms
         if (LocalAppData is null)
         {
             // A worker with nothing but its repositories.
-            onLine("""##agentswarm {"workerId":"laptop-7","running":false,"repositories":["app"],"workspaces":[],"components":[],"values":{},"present":[]}""");
+            onLine("""##skipestro {"workerId":"laptop-7","running":false,"repositories":["app"],"workspaces":[],"components":[],"values":{},"present":[]}""");
             return Task.FromResult(Ok(""));
         }
 

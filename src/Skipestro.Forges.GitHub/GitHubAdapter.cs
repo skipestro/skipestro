@@ -54,7 +54,7 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
             client.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
 
             // GitHub refuses requests without one.
-            client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("AgentSwarm", null));
+            client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Skipestro", null));
             return client;
         }
     }
@@ -228,7 +228,7 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
 
         var refusal = (await _api.ReadAsync<RefusalDto>(response, cancellationToken)).Message ?? "it gave no reason.";
         return refusal.Contains("merge queue", StringComparison.OrdinalIgnoreCase)
-            ? "its base branch takes changes from a merge queue only, which AgentSwarm does not use; merge it on GitHub."
+            ? "its base branch takes changes from a merge queue only, which Skipestro does not use; merge it on GitHub."
             : $"GitHub refused: {refusal}";
     }
 

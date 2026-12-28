@@ -8,7 +8,7 @@ namespace Skipestro.Master.Tunnels;
 public sealed class TunnelConnection(TunnelKey key, IOptions<MasterOptions> options, ILogger<TunnelConnection> logger)
 {
     /// <summary>The name the host keys are filed under, so that the machine's address may change without them.</summary>
-    private const string HostKeyAlias = "agentswarm-worker";
+    private const string HostKeyAlias = "skipestro-worker";
 
     /// <summary>What <c>ssh -v</c> says besides its debug lines when nothing is wrong.</summary>
     private static readonly string[] Chatter = ["debug", "OpenSSH_", "Authenticated to ", "Transferred: ", "Bytes per second: "];

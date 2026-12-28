@@ -5,8 +5,8 @@
 
 .DESCRIPTION
     Runs all tests, builds and signs with publish.ps1, and uploads the files of the release as the generic package
-    'agentswarm': once under its version, which is never changed again, and once as 'latest', where
-    agentswarm upgrade finds it and an installed master looks for newer versions to tell of (Master:Releases:Source).
+    'skipestro': once under its version, which is never changed again, and once as 'latest', where
+    skipestro upgrade finds it and an installed master looks for newer versions to tell of (Master:Releases:Source).
 
     Only what is on Forgejo's master is released. Run again after a failure, it goes on: an upload that was cut off is
     made anew, a version that is complete is left alone and only 'latest' is brought to it.
@@ -24,16 +24,16 @@ param(
     [string]$Owner = 'Its-my-diy',
 
     # Holds the token, and nothing else.
-    [string]$TokenFile = (Join-Path $HOME '.agentswarm' 'forgejo-token'),
+    [string]$TokenFile = (Join-Path $HOME '.skipestro' 'forgejo-token'),
 
     # The private key that signs the release.
-    [string]$SigningKey = (Join-Path $HOME '.agentswarm' 'release-key.pem')
+    [string]$SigningKey = (Join-Path $HOME '.skipestro' 'release-key.pem')
 )
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$package = "$($Url.TrimEnd('/'))/api/packages/$Owner/generic/agentswarm"
+$package = "$($Url.TrimEnd('/'))/api/packages/$Owner/generic/skipestro"
 $manifestName = 'manifest.json'
 $signatureName = 'manifest.json.sig'
 
@@ -96,7 +96,7 @@ foreach ($file in $TokenFile, $SigningKey) {
 $token = (Get-Content $TokenFile -Raw)?.Trim()
 if (-not $token) { throw "$TokenFile is empty." }
 
-$download = Join-Path ([IO.Path]::GetTempPath()) "agentswarm-release-$([guid]::NewGuid().ToString('n'))"
+$download = Join-Path ([IO.Path]::GetTempPath()) "skipestro-release-$([guid]::NewGuid().ToString('n'))"
 Push-Location $root
 try {
     $branch = git branch --show-current

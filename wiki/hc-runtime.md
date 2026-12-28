@@ -5,7 +5,7 @@ title: Sessions in herdr Terminals
 A worker runs its sessions in terminals of herdr-core (`hc`), so that a person can watch one in the Herdr
 app, answer it and take over (`Agents/Hc`). It always
 uses the `hc` of its own machine and account, so only that account's Herdr (or one connected to it as a machine) shows
-the terminals. The label `agentswarm.task` carries the task's title for the [panel](herdr-panel.md) to name the tab by.
+the terminals. The label `skipestro.task` carries the task's title for the [panel](herdr-panel.md) to name the tab by.
 
 ## Agents
 
@@ -20,7 +20,7 @@ not the worker's.
 
 Each turn gets a terminal of its own, closed when the turn ends; the next one resumes the session in a new one. A
 terminal kept open would let a person change the working copy while its commits are pushed, and would hold its
-folder on Windows. Terminals carry the label `agentswarm.worker`; those a crashed worker left are closed at its start and
+folder on Windows. Terminals carry the label `skipestro.worker`; those a crashed worker left are closed at its start and
 before each run, never picked up again.
 
 The turn ends with the session's `Stop` hook.

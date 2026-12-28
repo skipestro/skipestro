@@ -242,7 +242,7 @@ public sealed class WorkerSupervisor(
         {
             { Error: not null } or { State: not null } => answer,
             _ when result.ExitCode == 255 => new MachineAnswer(null, $"Its machine cannot be reached: {LastLine(result.Error)}", Again: true),
-            _ => new MachineAnswer(null, "Its machine does not let the master start and stop it yet: run 'agentswarm worker add' for it again, with the worker closed."),
+            _ => new MachineAnswer(null, "Its machine does not let the master start and stop it yet: run 'skipestro worker add' for it again, with the worker closed."),
         };
     }
 

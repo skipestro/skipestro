@@ -13,7 +13,7 @@ namespace Skipestro.Cli.Tests;
 /// <summary>Installs a master made of text files, whose service and script are made up.</summary>
 public sealed class MasterInstallationTests : IDisposable
 {
-    private readonly string _root = Directory.CreateTempSubdirectory("agentswarm master ").FullName;
+    private readonly string _root = Directory.CreateTempSubdirectory("skipestro master ").FullName;
     private readonly List<string> _calls = [];
     private readonly HttpClient _http = new();
     private readonly FakeSetup _setup;
@@ -169,7 +169,7 @@ public sealed class MasterInstallationTests : IDisposable
     [Fact]
     public async Task What_is_done_as_an_administrator_is_told_through_the_pipe()
     {
-        var name = $"agentswarm-test-{Guid.NewGuid():n}";
+        var name = $"skipestro-test-{Guid.NewGuid():n}";
         await using var pipe = new System.IO.Pipes.NamedPipeServerStream(name, System.IO.Pipes.PipeDirection.In);
         var told = new List<string>();
         var answer = Elevation.AnswerAsync(name, report =>

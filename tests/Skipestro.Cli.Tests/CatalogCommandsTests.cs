@@ -282,7 +282,7 @@ public sealed class CatalogCommandsTests : IDisposable
         await GitAsync("init", "--quiet", remote);
         await GitAsync("-C", remote, "symbolic-ref", "HEAD", "refs/heads/main");
         await GitAsync("-C", remote, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "--quiet", "--allow-empty", "-m", "x");
-        var worker = Directory.CreateDirectory(Path.Combine(_folder, "AgentSwarm", "Worker")).FullName;
+        var worker = Directory.CreateDirectory(Path.Combine(_folder, "Skipestro", "Worker")).FullName;
         var key = Path.Combine(_folder, "key");
         await File.WriteAllTextAsync(key + ".pub", "ssh-ed25519 AAAAworker\n", Ct);
         await File.WriteAllTextAsync(

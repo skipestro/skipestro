@@ -6,10 +6,10 @@ using NATS.NKeys;
 
 namespace Skipestro.Cli.Components;
 
-/// <summary>The bucket <c>agentswarm-components</c> in the object store of the master's NATS.</summary>
+/// <summary>The bucket <c>skipestro-components</c> in the object store of the master's NATS.</summary>
 internal sealed class NatsComponentStore(Uri address, string keyPath) : IComponentStore, IAsyncDisposable
 {
-    private const string Bucket = "agentswarm-components";
+    private const string Bucket = "skipestro-components";
 
     private NatsConnection? _connection;
 
@@ -77,7 +77,7 @@ internal sealed class NatsComponentStore(Uri address, string keyPath) : ICompone
 
     private NatsConnection Connect()
     {
-        var options = new NatsOpts { Url = address.ToString(), Name = "agentswarm", InboxPrefix = "_INBOX.components" };
+        var options = new NatsOpts { Url = address.ToString(), Name = "skipestro", InboxPrefix = "_INBOX.components" };
         try
         {
             var seed = File.ReadAllText(keyPath).Trim();
@@ -91,7 +91,7 @@ internal sealed class NatsComponentStore(Uri address, string keyPath) : ICompone
         }
         catch (UnauthorizedAccessException)
         {
-            throw new CliException($"You may not read the key for NATS, {keyPath}: have an administrator run agentswarm master install --user {Environment.UserName}.");
+            throw new CliException($"You may not read the key for NATS, {keyPath}: have an administrator run skipestro master install --user {Environment.UserName}.");
         }
     }
 

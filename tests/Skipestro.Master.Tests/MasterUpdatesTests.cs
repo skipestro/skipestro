@@ -40,7 +40,7 @@ public sealed class MasterUpdatesTests : IDisposable
         using var other = new TestRelease("2.0.0");
         Assert.Contains("not signed", await ProblemAsync("1.0.0", other.Trust), StringComparison.Ordinal);
 
-        _options.Releases.Source = "http://releases.example/agentswarm";
+        _options.Releases.Source = "http://releases.example/skipestro";
         Assert.Contains("over https", await ProblemAsync("1.0.0"), StringComparison.Ordinal);
 
         _options.Releases.Source = "";

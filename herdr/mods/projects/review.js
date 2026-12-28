@@ -53,7 +53,7 @@ export class Review {
   reload(cx) {
     if (this.loading || Date.now() < (this.retryAt ?? 0)) return;
     this.loading = true;
-    this.changed = shared("agentswarm.changed");
+    this.changed = shared("skipestro.changed");
     cx.spawn(async (cx) => {
       try {
         const card = (await cards()).find((c) => c.id === this.p.task) ?? null;
@@ -305,7 +305,7 @@ export class Review {
   }
 
   render(cx) {
-    if (shared("agentswarm.changed") !== this.changed) this.reload(cx);
+    if (shared("skipestro.changed") !== this.changed) this.reload(cx);
     const t = theme();
     const files = this.files ?? [];
     const listed = this.listed();

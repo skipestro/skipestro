@@ -7,7 +7,7 @@ namespace Skipestro.Worker.Tests;
 /// <summary>A folder of components for tests, empty at first.</summary>
 internal sealed class TestComponents : IDisposable
 {
-    public string Folder { get; } = Directory.CreateTempSubdirectory("agentswarm-components-").FullName;
+    public string Folder { get; } = Directory.CreateTempSubdirectory("skipestro-components-").FullName;
 
     /// <summary>Puts a component there, with the lines of its check if it has one.</summary>
     public void Add(string name, params string[] check)

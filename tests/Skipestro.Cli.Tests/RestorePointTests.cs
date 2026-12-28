@@ -12,7 +12,7 @@ namespace Skipestro.Cli.Tests;
 /// <summary>A swarm of folders: the workers' script runs for real, and what an administrator does is done here.</summary>
 public sealed class RestorePointTests : IDisposable
 {
-    private readonly string _root = Directory.CreateTempSubdirectory("agentswarm restore ").FullName;
+    private readonly string _root = Directory.CreateTempSubdirectory("skipestro restore ").FullName;
     private readonly FakeTerminal _terminal = new();
     private readonly Swarm _swarm;
 
@@ -21,7 +21,7 @@ public sealed class RestorePointTests : IDisposable
     public RestorePointTests()
     {
         _swarm = new Swarm(_root);
-        Write("Cli/agentswarm.exe", "1.0.0");
+        Write("Cli/skipestro.exe", "1.0.0");
         Write("herdr/mods/projects/revision.txt", "old");
         Write("herdr/layouts/projects.json", """{ "view": "workers" }""");
         Write("programs/Master/Skipestro.Master.exe", "1.0.0");
@@ -59,22 +59,22 @@ public sealed class RestorePointTests : IDisposable
             Assert.Equal(0, await commands.RollbackAsync(yes: true, [], Ct));
 
             commands.CheckFinished();
-            Assert.Equal("1.0.0", Read("Cli/agentswarm.exe"));
+            Assert.Equal("1.0.0", Read("Cli/skipestro.exe"));
             Assert.False(File.Exists(At("Cli/new.txt")));
             Assert.Equal("1.0.0", Read("programs/Master/Skipestro.Master.exe"));
             Assert.Contains("1.0.0", Read("data/Master/appsettings.json"), StringComparison.Ordinal);
             Assert.Equal("tasks of 1.0.0", Read("data/Master/data/master.db"));
             Assert.Equal("log of 1.0.0", Read("data/Master/data/master.db-wal"));
-            Assert.Equal("worker of 1.0.0", Read("w1/AgentSwarm/Worker/data/worker.db"));
-            Assert.Equal(["1.0.0"], Names("w1/AgentSwarm/Worker/versions"));
-            Assert.Equal("start of 1.0.0", Read("w1/AgentSwarm/Worker/start.ps1"));
+            Assert.Equal("worker of 1.0.0", Read("w1/Skipestro/Worker/data/worker.db"));
+            Assert.Equal(["1.0.0"], Names("w1/Skipestro/Worker/versions"));
+            Assert.Equal("start of 1.0.0", Read("w1/Skipestro/Worker/start.ps1"));
             Assert.Equal(HerdrMod.Revision, Read("herdr/mods/projects/revision.txt").Trim());
             Assert.Equal("start w1", _swarm.Steps[^1]);
             Assert.Contains("empty NATS", _swarm.Steps);
 
             // What going back replaced is kept once, not what a second try found.
             Assert.Equal("tasks of 2.0.0", Read($"data/Master/restore-point/{Undone("data/Master/restore-point")}/master.db"));
-            Assert.Equal("worker of 2.0.0", Read($"w1/AgentSwarm/Worker/restore-point/{Undone("w1/AgentSwarm/Worker/restore-point")}/worker.db"));
+            Assert.Equal("worker of 2.0.0", Read($"w1/Skipestro/Worker/restore-point/{Undone("w1/Skipestro/Worker/restore-point")}/worker.db"));
         }
     }
 
@@ -124,19 +124,19 @@ public sealed class RestorePointTests : IDisposable
         Assert.Equal(["stop w1", "close", "open", "start w1"], _swarm.Steps);
         Assert.Equal(first, Store.Read()!.Id);
         Assert.Equal([first], Names("data/Master/restore-point"));
-        Assert.Contains(first, Names("w1/AgentSwarm/Worker/restore-point"));
+        Assert.Contains(first, Names("w1/Skipestro/Worker/restore-point"));
 
         _swarm.Waiting = null;
         await Create().SaveAsync(yes: true, Ct);
         var second = Store.Read()!.Id;
         Assert.NotEqual(first, second);
         Assert.Equal([second], Names("data/Master/restore-point"));
-        Assert.Equal([second], Names("w1/AgentSwarm/Worker/restore-point"));
+        Assert.Equal([second], Names("w1/Skipestro/Worker/restore-point"));
         Assert.Equal([second, "point.json"], Names("person/restore-point").OrderBy(n => n == "point.json"));
 
         await Create().RemoveAsync(yes: true, Ct);
         Assert.False(Directory.Exists(At("data/Master/restore-point")));
-        Assert.False(Directory.Exists(At("w1/AgentSwarm/Worker/restore-point")));
+        Assert.False(Directory.Exists(At("w1/Skipestro/Worker/restore-point")));
         Assert.False(Directory.Exists(At("person/restore-point")));
     }
 
@@ -172,7 +172,7 @@ public sealed class RestorePointTests : IDisposable
 
         _swarm.Declines = false;
         await commands.RollbackAsync(yes: true, [], Ct);
-        Assert.False(File.Exists(At("w9/AgentSwarm/Worker/data/worker.db")));
+        Assert.False(File.Exists(At("w9/Skipestro/Worker/data/worker.db")));
         Assert.Equal("start w1", _swarm.Steps[^1]);
     }
 
@@ -194,7 +194,7 @@ public sealed class RestorePointTests : IDisposable
         await Create(Path.GetDirectoryName(program)!).RollbackAsync(yes: true, [], Ct);
         Assert.Equal("tasks of 1.0.0", Read("data/Master/data/master.db"));
         Assert.Equal(["close for good", "empty NATS", "script", "start w1"], _swarm.Steps);
-        Assert.Equal("stop", Read("w1/AgentSwarm/Worker/told").Trim());
+        Assert.Equal("stop", Read("w1/Skipestro/Worker/told").Trim());
     }
 
     [Fact]
@@ -235,16 +235,16 @@ public sealed class RestorePointTests : IDisposable
     private void Upgrade()
     {
         _swarm.Steps.Clear();
-        Write("Cli/agentswarm.exe", "2.0.0");
+        Write("Cli/skipestro.exe", "2.0.0");
         Write("Cli/new.txt", "x");
         Write("herdr/mods/projects/revision.txt", "newer");
         Write("programs/Master/Skipestro.Master.exe", "2.0.0");
         Write("data/Master/appsettings.json", Read("data/Master/appsettings.json").Replace("1.0.0", "2.0.0", StringComparison.Ordinal));
         Write("data/Master/data/master.db", "tasks of 2.0.0");
         File.Delete(At("data/Master/data/master.db-wal"));
-        Write("w1/AgentSwarm/Worker/data/worker.db", "worker of 2.0.0");
-        Write("w1/AgentSwarm/Worker/start.ps1", "start of 2.0.0");
-        Directory.Move(At("w1/AgentSwarm/Worker/versions/1.0.0"), At("w1/AgentSwarm/Worker/versions/2.0.0"));
+        Write("w1/Skipestro/Worker/data/worker.db", "worker of 2.0.0");
+        Write("w1/Skipestro/Worker/start.ps1", "start of 2.0.0");
+        Directory.Move(At("w1/Skipestro/Worker/versions/1.0.0"), At("w1/Skipestro/Worker/versions/2.0.0"));
     }
 
     private string Undone(string points) => Assert.Single(Names(points), n => n.StartsWith("undone-", StringComparison.Ordinal));
@@ -299,7 +299,7 @@ public sealed class RestorePointTests : IDisposable
         {
             _workers.Add(name);
             _running.Add(name);
-            var folder = Path.Combine(root, name, "AgentSwarm", "Worker");
+            var folder = Path.Combine(root, name, "Skipestro", "Worker");
             Directory.CreateDirectory(Path.Combine(folder, "data"));
             Directory.CreateDirectory(Path.Combine(folder, "versions", "1.0.0"));
             var database = Path.Combine(folder, "data", "worker.db");

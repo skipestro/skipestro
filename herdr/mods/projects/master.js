@@ -1,8 +1,8 @@
 import { readTextFile } from "herdr";
 
-// The AgentSwarm master on this computer, and the key of its API, which the installer lets the person read.
+// The Skipestro master on this computer, and the key of its API, which the installer lets the person read.
 const MASTER = "http://localhost:5080";
-const KEY_FILE = "C:/ProgramData/AgentSwarm/Access/api-key";
+const KEY_FILE = "C:/ProgramData/Skipestro/Access/api-key";
 
 let key = null;
 
@@ -15,7 +15,7 @@ async function ask(path, init = {}) {
     if (fresh) key = (await readTextFile(KEY_FILE).catch(() => null))?.trim() || null;
     const response = await fetch(MASTER + path, { ...init, headers: { ...init.headers, ...(key ? { Authorization: `Bearer ${key}` } : {}) } });
     if (response.status !== 401) return response;
-    if (fresh) throw new NotLetIn("The master does not let this panel in: run agentswarm master install.");
+    if (fresh) throw new NotLetIn("The master does not let this panel in: run skipestro master install.");
   }
 }
 

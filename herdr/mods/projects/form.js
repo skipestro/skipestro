@@ -61,7 +61,7 @@ export class Form {
       try {
         await post(`/tasks/${id}/${form}`, text ? { message: text } : {});
         dropComments(id, this.comments.map((c) => c.id));
-        setShared("agentswarm.changed", Date.now());
+        setShared("skipestro.changed", Date.now());
         closeOverlay(this.p.overlay);
         if (form === "accept") notify({ title: "Task accepted", body: this.p.title, level: "success" });
       } catch (e) {

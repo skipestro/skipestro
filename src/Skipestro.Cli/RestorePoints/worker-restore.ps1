@@ -1,4 +1,4 @@
-# Runs on a worker's machine, as the worker's user, for `agentswarm upgrade --restore-point` and `agentswarm rollback`. It
+# Runs on a worker's machine, as the worker's user, for `skipestro upgrade --restore-point` and `skipestro rollback`. It
 # gets everything through its input and lies nowhere there. Its last line is the answer as JSON, behind a mark.
 #
 # What it keeps lies in the worker's folder, in restore-point\<id>: program\ has the version, data\ the database, point.json
@@ -6,13 +6,13 @@
 param($Request)
 
 $ErrorActionPreference = 'Stop'
-$root = Join-Path $env:LOCALAPPDATA 'AgentSwarm' 'Worker'
+$root = Join-Path $env:LOCALAPPDATA 'Skipestro' 'Worker'
 $settingsPath = Join-Path $root 'appsettings.json'
 $versions = Join-Path $root 'versions'
 $points = Join-Path $root 'restore-point'
 $isId = '^[0-9a-f]{32}$'
 
-function Write-Answer($Answer) { [Console]::Out.WriteLine("##agentswarm $($Answer | ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii)") }
+function Write-Answer($Answer) { [Console]::Out.WriteLine("##skipestro $($Answer | ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii)") }
 
 function Get-Running {
     Get-Process Skipestro.Worker -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Path } |

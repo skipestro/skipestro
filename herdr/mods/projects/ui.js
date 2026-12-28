@@ -17,7 +17,7 @@ export function action(id, text, act) {
   return act ? button.hover((s) => s.bg(t.selected)) : button.opacity(0.45);
 }
 
-const SEND = "agentswarm.send";
+const SEND = "skipestro.send";
 
 /**
  * Has Ctrl+Enter in a text of several lines call `act`. The text takes every Enter for a new line and tells nobody

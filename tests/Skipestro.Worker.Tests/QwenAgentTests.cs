@@ -10,7 +10,7 @@ namespace Skipestro.Worker.Tests;
 
 public sealed class QwenAgentTests : IDisposable
 {
-    private readonly string _root = Directory.CreateTempSubdirectory("agentswarm-qwen-").FullName;
+    private readonly string _root = Directory.CreateTempSubdirectory("skipestro-qwen-").FullName;
     private readonly string _script;
     private readonly AgentOptions _options;
 

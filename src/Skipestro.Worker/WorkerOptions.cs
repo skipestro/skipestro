@@ -14,7 +14,7 @@ public sealed class WorkerOptions
 
     /// <summary>
     /// The worker's own key for NATS (<see cref="Messaging.Nats.NatsKey"/>), which it makes itself; unset, <c>nats.key</c> next to the
-    /// database. <c>agentswarm worker add</c> looks for its public half there too.
+    /// database. <c>skipestro worker add</c> looks for its public half there too.
     /// </summary>
     public string? NatsKeyPath { get; set; }
 
@@ -104,7 +104,7 @@ public sealed class HcOptions
     public Dictionary<string, string> Environment { get; set; } = [];
 
     /// <summary>Id of the herdr space the terminals appear in, a tab per task.</summary>
-    public string Space { get; set; } = "agentswarm";
+    public string Space { get; set; } = "skipestro";
 
     /// <summary>How long a session may take to start before its task fails with what the terminal shows.</summary>
     public TimeSpan StartTimeout { get; set; } = TimeSpan.FromMinutes(1);

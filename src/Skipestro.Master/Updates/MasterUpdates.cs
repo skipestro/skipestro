@@ -6,7 +6,7 @@ using Skipestro.Messaging.Releases;
 namespace Skipestro.Master.Updates;
 
 /// <summary>
-/// Looks for releases newer than this master, to tell of them. Installing one is for <c>agentswarm upgrade</c>: whoever got hold
+/// Looks for releases newer than this master, to tell of them. Installing one is for <c>skipestro upgrade</c>: whoever got hold
 /// of the master must not be able to replace programs of the machine.
 /// </summary>
 public sealed class MasterUpdates(

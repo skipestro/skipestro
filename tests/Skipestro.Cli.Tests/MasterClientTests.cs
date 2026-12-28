@@ -44,7 +44,7 @@ public sealed class MasterClientTests : IDisposable
 
         File.Delete(file);
         var missing = await Assert.ThrowsAsync<CliException>(() => AnswerAsync(master.GetWorkersAsync(Ct)));
-        Assert.Contains("agentswarm master install", missing.Message, StringComparison.Ordinal);
+        Assert.Contains("skipestro master install", missing.Message, StringComparison.Ordinal);
         Assert.Throws<CliException>(key.Headers);
     }
 

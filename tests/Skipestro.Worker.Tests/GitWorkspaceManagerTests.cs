@@ -227,7 +227,7 @@ public sealed class GitWorkspaceManagerTests : IDisposable
         Assert.Equal("Swarm Bot [w1] <bot@forge>", AuthorOfNewCommit(workspace));
 
         var other = await _manager.PrepareAsync(_remote.AsTaskRepository() with { Branch = "agent/t2" }, "t2", Ct);
-        Assert.Equal("AgentSwarm [w1] <agentswarm@localhost>", AuthorOfNewCommit(other));
+        Assert.Equal("Skipestro [w1] <skipestro@localhost>", AuthorOfNewCommit(other));
     }
 
     public void Dispose() => _remote.Dispose();

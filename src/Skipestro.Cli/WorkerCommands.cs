@@ -298,7 +298,7 @@ internal sealed partial class WorkerCommands(
         {
             // Never closed from here: it may be in the middle of a task.
             var running = $"The worker is running, {Brief(machine.WorkerVersion)}, so it was not changed";
-            var close = machine.Controlled ? $"Close it with 'agentswarm worker stop {id}'" : "Close it with Ctrl+C in its terminal";
+            var close = machine.Controlled ? $"Close it with 'skipestro worker stop {id}'" : "Close it with Ctrl+C in its terminal";
             terminal.Write(current || (machine.Controlled && further)
                 ? $"{running}. {close} and run this again to change its settings."
                 : machine.Controlled
@@ -341,7 +341,7 @@ internal sealed partial class WorkerCommands(
     {
         if (!machine.WorkerRunning && !request.Yes && !terminal.Confirm($"Have the master start the worker, in a terminal of {herdrMachine.Name} in Herdr, and keep it running?"))
         {
-            terminal.Write($"Have it started with: agentswarm worker start {id}");
+            terminal.Write($"Have it started with: skipestro worker start {id}");
             return;
         }
 

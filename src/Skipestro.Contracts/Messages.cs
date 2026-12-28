@@ -66,7 +66,7 @@ public sealed record TaskRepository(
 public sealed record CommitAuthor(string Name, string Email)
 {
     /// <summary>The author of commits in a repository that is on no forge, or on one that names nobody.</summary>
-    public static CommitAuthor Default { get; } = new("AgentSwarm", "agentswarm@localhost");
+    public static CommitAuthor Default { get; } = new("Skipestro", "skipestro@localhost");
 }
 
 /// <summary>

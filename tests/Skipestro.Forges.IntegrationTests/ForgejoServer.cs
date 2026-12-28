@@ -64,7 +64,7 @@ public sealed class ForgejoServer : IAsyncLifetime
     {
         await PostAsync(_admin, "admin/users", new { username = name, email = $"{name}@localhost", password = UserPassword, must_change_password = false });
         using var asUser = Client(name, UserPassword);
-        var token = await PostAsync(asUser, $"users/{name}/tokens", new { name = "agentswarm", scopes = AllScopes });
+        var token = await PostAsync(asUser, $"users/{name}/tokens", new { name = "skipestro", scopes = AllScopes });
         return (string)token!["sha1"]!;
     }
 

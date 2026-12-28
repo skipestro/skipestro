@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Skipestro.Cli.Components;
 
 /// <summary>A component on a worker's machine, as recorded when it was installed.</summary>
-/// <param name="Adopted">Whether it was there before AgentSwarm installed it, so that it is not AgentSwarm's to remove.</param>
+/// <param name="Adopted">Whether it was there before Skipestro installed it, so that it is not Skipestro's to remove.</param>
 /// <param name="Pending">Whether its installation did not come to its end.</param>
 internal sealed record InstalledComponent(string Name, string Hash, bool Adopted, bool Pending, IReadOnlyDictionary<string, string> Parameters);
 

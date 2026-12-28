@@ -138,7 +138,7 @@ public sealed class NatsAccessOptions
     public string? File { get; set; }
 
     /// <summary>
-    /// The key <c>agentswarm components</c> connects with, which the master makes; by default beside the database. The installer names a
+    /// The key <c>skipestro components</c> connects with, which the master makes; by default beside the database. The installer names a
     /// file that the person at the machine can read too.
     /// </summary>
     public string? ComponentsKeyPath { get; set; }

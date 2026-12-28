@@ -19,11 +19,11 @@ namespace Skipestro.Forges.IntegrationTests;
 [Trait("Forge", "GitHub")]
 public sealed class GitHubAdapterTests : IAsyncLifetime
 {
-    private const string TokenVariable = "AGENTSWARM_GITHUB_TOKEN";
-    private const string AppVariable = "AGENTSWARM_GITHUB_APP_ID";
-    private const string AppKeyVariable = "AGENTSWARM_GITHUB_APP_KEY_FILE";
+    private const string TokenVariable = "SKIPESTRO_GITHUB_TOKEN";
+    private const string AppVariable = "SKIPESTRO_GITHUB_APP_ID";
+    private const string AppKeyVariable = "SKIPESTRO_GITHUB_APP_KEY_FILE";
 
-    private readonly string _prefix = $"agentswarm-test/{Guid.NewGuid():N}";
+    private readonly string _prefix = $"skipestro-test/{Guid.NewGuid():N}";
     private readonly List<string> _branches = [];
     private readonly List<long> _issues = [];
     private readonly List<long> _pulls = [];
@@ -88,11 +88,11 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
     [Fact]
     public async Task Issue_is_found_told_and_closed()
     {
-        var number = (long)(await PostAsync("issues", new { title = "AgentSwarm test", body = "Closed by the test." }))["number"]!;
+        var number = (long)(await PostAsync("issues", new { title = "Skipestro test", body = "Closed by the test." }))["number"]!;
         _issues.Add(number);
 
         var found = await ListedAsync(number);
-        Assert.Equal(("AgentSwarm test", "Closed by the test."), (found.Title, found.Body));
+        Assert.Equal(("Skipestro test", "Closed by the test."), (found.Title, found.Body));
         Assert.Equal(new IssueAddress(Project, number), Adapter.FindAddress(found.Url));
 
         await Adapter.CommentAsync(Project, number, "Taken.", Ct);
@@ -153,7 +153,7 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
         var repository = new TaskRepository("app", $"https://github.com/{Project}.git", _project!.DefaultBranch, branch);
 
         var workspace = await manager.PrepareAsync(repository, "t1", Ct);
-        await File.WriteAllTextAsync(Path.Combine(workspace.Path, "agentswarm-test.txt"), "test\n", Ct);
+        await File.WriteAllTextAsync(Path.Combine(workspace.Path, "skipestro-test.txt"), "test\n", Ct);
         TempGitRepository.Run(workspace.Path, "add", "--all");
         TempGitRepository.Run(workspace.Path, "commit", "--quiet", "-m", "test: push with a token");
         _branches.Add(branch);
@@ -183,7 +183,7 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
     private static HttpClient Client(HttpMessageHandler handler)
     {
         var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.github.com/") };
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("AgentSwarm", null));
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Skipestro", null));
         return client;
     }
 
@@ -197,7 +197,7 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
 
     private async Task<PullRequest> OpenAsync(string branch, string target)
     {
-        var pull = await Adapter.FindOrCreatePullRequestAsync(Project, branch, target, "AgentSwarm test", "Closed by the test.", Ct);
+        var pull = await Adapter.FindOrCreatePullRequestAsync(Project, branch, target, "Skipestro test", "Closed by the test.", Ct);
         _pulls.Add(pull.Number);
         return pull;
     }
@@ -231,7 +231,7 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
     private async Task<(string Branch, string Commit)> CommitAsync(string name, string content)
     {
         var branch = await BranchAsync(name);
-        var body = new { message = "AgentSwarm test", content = Convert.ToBase64String(Encoding.UTF8.GetBytes(content)), branch };
+        var body = new { message = "Skipestro test", content = Convert.ToBase64String(Encoding.UTF8.GetBytes(content)), branch };
         using var response = await Http.PutAsJsonAsync(Api($"contents/{_prefix}.txt"), body, Ct);
         return (branch, (string)(await ReadAsync(response))["commit"]!["sha"]!);
     }

@@ -10,7 +10,7 @@ namespace Skipestro.Messaging;
 public static class NodeConfiguration
 {
     /// <summary>The environment variable naming the file.</summary>
-    public const string Variable = "AGENTSWARM_CONFIG";
+    public const string Variable = "SKIPESTRO_CONFIG";
 
     /// <summary>
     /// Adds the JSON file at <paramref name="path"/> right after the configuration's other JSON files: it

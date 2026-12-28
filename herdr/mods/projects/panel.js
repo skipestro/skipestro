@@ -7,7 +7,7 @@ import { namesForTasks, nameFromTitle, nextSessionName, parseProjects } from "./
 import { update } from "./master.js";
 
 /** The space and the tab the overview has to itself. */
-const OVERVIEW = "AgentSwarm Dashboard";
+const OVERVIEW = "Skipestro Dashboard";
 
 export class Projects {
   init(_props, cx) {

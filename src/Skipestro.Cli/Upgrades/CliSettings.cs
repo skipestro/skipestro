@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Skipestro.Cli.Upgrades;
 
-/// <summary>What the command remembers for this person, in <c>~/.agentswarm/cli.json</c>.</summary>
+/// <summary>What the command remembers for this person, in <c>~/.skipestro/cli.json</c>.</summary>
 internal sealed class CliSettings(string folder)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };

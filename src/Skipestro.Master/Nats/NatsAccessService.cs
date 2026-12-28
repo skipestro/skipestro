@@ -54,7 +54,7 @@ public sealed class NatsAccessService(
 
     private async Task ReloadAsync(CancellationToken cancellationToken)
     {
-        await using var connection = new NatsConnection(access.System.SignIn(new NatsOpts { Url = options.Value.NatsUrl, Name = "agentswarm-access" }));
+        await using var connection = new NatsConnection(access.System.SignIn(new NatsOpts { Url = options.Value.NatsUrl, Name = "skipestro-access" }));
         await connection.ConnectAsync().AsTask().WaitAsync(AnswerTimeout, timeProvider, cancellationToken);
         var reply = await connection.RequestAsync<byte[], byte[]>(
             $"$SYS.REQ.SERVER.{connection.ServerInfo!.Id}.RELOAD",

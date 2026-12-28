@@ -12,7 +12,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$PrivateKey = (Join-Path $HOME '.agentswarm' 'release-key.pem'),
+    [string]$PrivateKey = (Join-Path $HOME '.skipestro' 'release-key.pem'),
 
     [string]$PublicKey = (Join-Path $PSScriptRoot '..' 'src' 'Skipestro.Messaging' 'release-key.pub.pem')
 )

@@ -71,7 +71,7 @@ export function stepsOf(card) {
 /** The tab an agent works on a task in, on any machine, or null while no agent does. */
 export function tabOf(task, panes, terminals) {
   // A worker calls the tab of a task's terminal after the working copy's folder, which is the task's id.
-  const addresses = new Set(terminals.filter((t) => t.labels?.["agentswarm.worker"] && t.labels["herdr.tab"] === task).map((t) => t.address));
+  const addresses = new Set(terminals.filter((t) => t.labels?.["skipestro.worker"] && t.labels["herdr.tab"] === task).map((t) => t.address));
   return panes.find((pane) => addresses.has(pane.terminal) && (pane.status || pane.program?.agent))?.tab ?? null;
 }
 
@@ -155,8 +155,8 @@ export function versionLine(update, revision) {
   const modBehind = Boolean(update.modRevision) && update.modRevision !== revision;
   return {
     version: versionOf(update.current),
-    note: update.available ? `${versionOf(update.available)} is available: run agentswarm upgrade`
-      : modBehind ? "This panel is of another version than the master: run agentswarm upgrade" : null,
+    note: update.available ? `${versionOf(update.available)} is available: run skipestro upgrade`
+      : modBehind ? "This panel is of another version than the master: run skipestro upgrade" : null,
     problem: update.problem ?? null,
   };
 }

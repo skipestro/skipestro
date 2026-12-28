@@ -58,7 +58,7 @@ internal sealed class DashboardInstaller(ITerminal terminal, IPrograms programs,
             var projects = Path.Combine(home, "projects.json");
             if (!File.Exists(projects))
             {
-                terminal.Write($"List your projects in {projects}; AgentSwarm's README shows its form.");
+                terminal.Write($"List your projects in {projects}; Skipestro's README shows its form.");
             }
 
             await ArrangeAsync(cancellationToken);

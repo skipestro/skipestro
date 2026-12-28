@@ -141,7 +141,7 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
             var forge = options.Forge ?? One(
                 "On which forge",
                 [.. catalog.Forges.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => new Choice(f.Key, f.Value.Url))],
-                catalog.Forges.Count == 0 ? "No forge is configured: 'agentswarm forge add' does that." : "Name the forge with --forge.");
+                catalog.Forges.Count == 0 ? "No forge is configured: 'skipestro forge add' does that." : "Name the forge with --forge.");
             Present(catalog.Forges, forge, "forge");
             foreach (var project in await ProjectsAsync(catalog, forge, name, options, cancellationToken))
             {
@@ -167,7 +167,7 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
 
         if (added.Count > 0)
         {
-            terminal.Write("A worker takes tasks on it once it is among the worker's: agentswarm worker edit <id>.");
+            terminal.Write("A worker takes tasks on it once it is among the worker's: skipestro worker edit <id>.");
         }
     }
 
@@ -232,7 +232,7 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
             ? ChooseWorkspace(catalog, null, options, "Name the root repository with --root.")
             : new WorkspaceInfo(options.Root, Members(options.Members), Required(options.Requires, null));
         await master.SaveWorkspaceAsync(name, workspace, cancellationToken);
-        terminal.Write($"Added the workspace '{name}'. A worker takes tasks on it once it is among the worker's: agentswarm worker edit <id>.");
+        terminal.Write($"Added the workspace '{name}'. A worker takes tasks on it once it is among the worker's: skipestro worker edit <id>.");
     }
 
     public async Task EditWorkspaceAsync(string name, WorkspaceOptions options, CancellationToken cancellationToken)
@@ -282,7 +282,7 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
         var names = catalog.Repositories.Keys.Order(StringComparer.Ordinal).ToList();
         if (names.Count == 0)
         {
-            throw new CliException("There are no repositories to make a workspace of: 'agentswarm repository add' adds them.");
+            throw new CliException("There are no repositories to make a workspace of: 'skipestro repository add' adds them.");
         }
 
         // The root there is comes first, where Enter takes it.
@@ -303,7 +303,7 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
         try
         {
             var projects = await master.GetProjectsAsync(name, cancellationToken);
-            terminal.Write($"The master can write to {projects.Count} repositories there; 'agentswarm repository add' puts them into the catalog.");
+            terminal.Write($"The master can write to {projects.Count} repositories there; 'skipestro repository add' puts them into the catalog.");
         }
         catch (CliException ex)
         {
@@ -382,7 +382,7 @@ internal sealed class CatalogCommands(ITerminal terminal, ICatalogMaster master,
     {
         if (entries.ContainsKey(name))
         {
-            throw new CliException($"There is a {kind} '{name}' already: 'agentswarm {kind} edit {name}' changes it.");
+            throw new CliException($"There is a {kind} '{name}' already: 'skipestro {kind} edit {name}' changes it.");
         }
     }
 

@@ -19,7 +19,7 @@ export class Report {
   reload(cx) {
     if (this.loading) return;
     this.loading = true;
-    this.changed = shared("agentswarm.changed");
+    this.changed = shared("skipestro.changed");
     cx.spawn(async (cx) => {
       try {
         const card = (await cards()).find((c) => c.id === this.p.task) ?? null;
@@ -37,7 +37,7 @@ export class Report {
   }
 
   render(cx) {
-    if (shared("agentswarm.changed") !== this.changed) this.reload(cx);
+    if (shared("skipestro.changed") !== this.changed) this.reload(cx);
     const t = theme();
     const { card, text } = this;
     const review = card?.status === "InReview" && !this.gone;

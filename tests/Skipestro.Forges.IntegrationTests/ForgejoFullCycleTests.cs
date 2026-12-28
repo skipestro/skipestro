@@ -28,7 +28,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
 {
     private readonly NatsServer _nats = new();
     private readonly ForgejoServer _forgejo = new();
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "agentswarm-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "skipestro-tests", Guid.NewGuid().ToString("N"));
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -93,7 +93,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             Assert.Equal("Swarm Bot [worker-1]", (string)commit["commit"]!["author"]!["name"]!);
             Assert.Equal("bot@localhost", (string)commit["commit"]!["author"]!["email"]!);
             await WaitUntilAsync(async () => (await _forgejo.CommentsAsync(project, issue)) is [var taken, var review]
-                && taken.StartsWith("Taken by AgentSwarm", StringComparison.Ordinal)
+                && taken.StartsWith("Taken by Skipestro", StringComparison.Ordinal)
                 && review.Contains((string)pull["html_url"]!, StringComparison.Ordinal), "issue told it is taken and in review");
 
             // A review asking for changes resumes the same session, whose new commit lands in the same pull request.

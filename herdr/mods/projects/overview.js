@@ -1,4 +1,4 @@
-// A board of AgentSwarm's tasks.
+// A board of Skipestro's tasks.
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, notify, panes, readTextFile, run, setShared, shared, spaces, terminals, theme } from "herdr";
@@ -28,7 +28,7 @@ export class Overview {
     this.namePane();
     if (this.loading) return;
     this.loading = true;
-    this.changed = shared("agentswarm.changed");
+    this.changed = shared("skipestro.changed");
     cx.spawn(async (cx) => {
       try { this.projects = parseProjects(await readTextFile(`${appHome()}/projects.json`) ?? ""); } catch { /* the panel says what is wrong */ }
       try { this.revision = (await readTextFile(`${appHome()}/mods/projects/revision.txt`))?.trim() ?? null; } catch { this.revision = null; }
@@ -107,7 +107,7 @@ export class Overview {
         notify({ title: `"${label}" failed: ${card.title}`, body: String(e?.message ?? e), level: "warning" });
       }
       this.busy.delete(card.id);
-      setShared("agentswarm.changed", Date.now());
+      setShared("skipestro.changed", Date.now());
       cx.notify();
     });
   }
@@ -239,7 +239,7 @@ export class Overview {
   }
 
   render(cx) {
-    if (shared("agentswarm.changed") !== this.changed) this.reload(cx);
+    if (shared("skipestro.changed") !== this.changed) this.reload(cx);
     const t = theme();
     const project = this.projects.find((p) => p.name === this.filter);
     const attention = attentionOf(this.cards);

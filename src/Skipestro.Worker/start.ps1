@@ -17,8 +17,8 @@ if (-not $Version) {
     $Version = $there[0]
 }
 
-$env:AGENTSWARM_CONFIG = Join-Path $root 'appsettings.json'
-$settings = Get-Content $env:AGENTSWARM_CONFIG -Raw | ConvertFrom-Json
+$env:SKIPESTRO_CONFIG = Join-Path $root 'appsettings.json'
+$settings = Get-Content $env:SKIPESTRO_CONFIG -Raw | ConvertFrom-Json
 
 # The sessions get this from the settings, the repositories' hooks from the worker.
 $dockerHost = $settings.Hc.Environment.DOCKER_HOST

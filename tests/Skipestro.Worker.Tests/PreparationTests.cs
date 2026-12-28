@@ -16,7 +16,7 @@ public sealed class PreparationTests : IAsyncLifetime
     private const string NoWorkerExe = "A release holds the worker for Windows only.";
 
     private readonly NatsServer _nats = new();
-    private readonly string _root = Directory.CreateTempSubdirectory("agentswarm prepare ").FullName;
+    private readonly string _root = Directory.CreateTempSubdirectory("skipestro prepare ").FullName;
     private NatsConnection _connection = null!;
     private SqliteDatabase _database = null!;
 

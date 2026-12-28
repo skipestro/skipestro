@@ -110,7 +110,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.Equal((draft.Id, SwarmTaskStatus.Queued), (task.Id, task.Status));
-        Assert.Equal($"Taken by AgentSwarm as task `{task.Id}`.", Assert.Single(_forge.Issues[0].Comments));
+        Assert.Equal($"Taken by Skipestro as task `{task.Id}`.", Assert.Single(_forge.Issues[0].Comments));
     }
 
     [Theory]
@@ -712,7 +712,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         Assert.Equal(SwarmTaskStatus.Queued, view.Status);
         Assert.Null(view.WorkerId);
         Assert.Null(view.Error);
-        Assert.StartsWith("Taken by AgentSwarm", _forge.Issues[0].Comments[^1], StringComparison.Ordinal);
+        Assert.StartsWith("Taken by Skipestro", _forge.Issues[0].Comments[^1], StringComparison.Ordinal);
         Assert.Equal(RetryOutcome.NotEnded, await _tasks.RetryAsync(task.Id, Ct));
         Assert.Equal(RetryOutcome.NotFound, await _tasks.RetryAsync("nope", Ct));
     }
@@ -775,7 +775,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         Assert.StartsWith("Part of https://forge/team/shop/issues/3", pull.Body, StringComparison.Ordinal);
         Assert.Equal(SwarmTaskStatus.Done, (await _tasks.GetAsync(task.Id, Ct))!.Status);
         Assert.True(_forges["shop"].Issues[0].Closed);
-        Assert.StartsWith("Taken by AgentSwarm", _forges["shop"].Issues[0].Comments[0], StringComparison.Ordinal);
+        Assert.StartsWith("Taken by Skipestro", _forges["shop"].Issues[0].Comments[0], StringComparison.Ordinal);
     }
 
     [Theory]
@@ -966,7 +966,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         await _drafts.QueueAsync((await _tasks.ListAsync(Ct))[0].Id, null, Ct);
         await UntilAsync(() => Task.FromResult(_forge.Issues[0].Comments.Count > 0));
         await service.StopAsync(Ct);
-        Assert.StartsWith("Taken by AgentSwarm", Assert.Single(_forge.Issues[0].Comments), StringComparison.Ordinal);
+        Assert.StartsWith("Taken by Skipestro", Assert.Single(_forge.Issues[0].Comments), StringComparison.Ordinal);
     }
 
     [Fact]

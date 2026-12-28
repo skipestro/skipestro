@@ -12,7 +12,7 @@ internal sealed record AgentCommand(IReadOnlyList<string> Arguments, IReadOnlyDi
 /// </summary>
 internal sealed record TurnFolders(string Files, string Events, string SystemPrompt, string? Prompt = null)
 {
-    public const string SystemPromptName = "agentswarm-system-prompt.md";
+    public const string SystemPromptName = "skipestro-system-prompt.md";
 
     public string SystemPromptFile => Path.Combine(SystemPrompt, SystemPromptName);
 }

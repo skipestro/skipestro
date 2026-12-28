@@ -67,7 +67,7 @@ internal sealed class SwarmMessages(string url, string keyPath) : ISwarmMessages
 
     private async Task<T> AskAsync<T>(Func<INatsJSContext, CancellationToken, Task<T>> ask)
     {
-        var options = new NatsOpts { Url = url, Name = "agentswarm" };
+        var options = new NatsOpts { Url = url, Name = "skipestro" };
         await using var connection = new NatsConnection(File.Exists(keyPath) ? NatsKey.Load(keyPath).SignIn(options) : options);
         using var limit = new CancellationTokenSource(Timeout);
         try

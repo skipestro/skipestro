@@ -1,7 +1,7 @@
 namespace Skipestro.Messaging.Releases;
 
 /// <summary>
-/// Where releases of the whole of AgentSwarm are found: a folder, as deploy/publish.ps1 writes it, or an address that serves
+/// Where releases of the whole of Skipestro are found: a folder, as deploy/publish.ps1 writes it, or an address that serves
 /// the same files. What comes from there is trusted for its signature alone.
 /// </summary>
 public sealed class ReleaseFeed(string source, HttpClient http)

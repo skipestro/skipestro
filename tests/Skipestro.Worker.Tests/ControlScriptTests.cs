@@ -7,9 +7,9 @@ namespace Skipestro.Worker.Tests;
 public sealed class ControlScriptTests : IDisposable
 {
     private const string NoBatchFiles = "The batch file standing in for hc runs on Windows only.";
-    private const string Live = """{"terminals":[{"address":"t4","name":"agentswarm-worker","state":"live"}]}""";
+    private const string Live = """{"terminals":[{"address":"t4","name":"skipestro-worker","state":"live"}]}""";
 
-    private readonly string _root = Directory.CreateTempSubdirectory("agentswarm control ").FullName;
+    private readonly string _root = Directory.CreateTempSubdirectory("skipestro control ").FullName;
 
     // Whether the last answer said that the worker was left as it was.
     private bool _unchanged;
@@ -49,14 +49,14 @@ public sealed class ControlScriptTests : IDisposable
         Assert.SkipUnless(OperatingSystem.IsWindows(), NoBatchFiles);
         Assert.Equal((0, "Started"), await RunAsync("start", "state"));
         var run = Assert.Single(Calls(), c => c.StartsWith("run ", StringComparison.Ordinal));
-        Assert.StartsWith("run --bg --no-parent --json --name agentswarm-worker --label agentswarm.version=1.0.0 -- pwsh -NoProfile -File ", run, StringComparison.Ordinal);
+        Assert.StartsWith("run --bg --no-parent --json --name skipestro-worker --label skipestro.version=1.0.0 -- pwsh -NoProfile -File ", run, StringComparison.Ordinal);
         Assert.Contains(Path.Combine(_root, "start.ps1"), run, StringComparison.Ordinal);
 
         Assert.Equal((0, "Running"), await RunAsync("start", "state"));
         Assert.Single(Calls(), c => c.StartsWith("run ", StringComparison.Ordinal));
 
         Assert.Equal((0, "Stopped"), await RunAsync("stop", "state"));
-        Assert.Contains("keys agentswarm-worker ctrl+c", Calls());
+        Assert.Contains("keys skipestro-worker ctrl+c", Calls());
         Assert.Equal((0, "Stopped"), await RunAsync("stop", "state"));
     }
 
@@ -92,7 +92,7 @@ public sealed class ControlScriptTests : IDisposable
 
         Assert.Equal((1, "Version 2.0.0 is not installed."), await RunAsync("switch 2.0.0", "error"));
         Assert.True(_unchanged);
-        Assert.DoesNotContain("keys agentswarm-worker ctrl+c", Calls());
+        Assert.DoesNotContain("keys skipestro-worker ctrl+c", Calls());
         Version("2.0.0");
         await RunAsync("stop", "state");
         var (exitCode, error) = await RunAsync("start 3.0.0", "error");

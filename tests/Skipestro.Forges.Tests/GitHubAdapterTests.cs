@@ -42,7 +42,7 @@ public sealed class GitHubAdapterTests : IDisposable
 
         var request = Assert.Single(_gitHub.Requests);
         Assert.Equal($"{api}/issues/5", request.Url);
-        Assert.Equal(("Bearer token", "AgentSwarm"), (request.Authorization, request.UserAgent));
+        Assert.Equal(("Bearer token", "Skipestro"), (request.Authorization, request.UserAgent));
     }
 
     [Fact]

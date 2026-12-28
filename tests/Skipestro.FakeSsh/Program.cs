@@ -6,7 +6,7 @@ if (args.Contains("-t"))
 {
     var path = args[Array.IndexOf(args, "-f") + 1];
     File.WriteAllText(path, "private");
-    File.WriteAllText(path + ".pub", "ssh-ed25519 AAAAfake agentswarm-master\n");
+    File.WriteAllText(path + ".pub", "ssh-ed25519 AAAAfake skipestro-master\n");
     return 0;
 }
 

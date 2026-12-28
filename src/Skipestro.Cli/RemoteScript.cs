@@ -10,7 +10,7 @@ namespace Skipestro.Cli;
 /// <param name="name">The script, which gets the request as its argument and answers with a line of JSON behind a mark.</param>
 internal sealed class RemoteScript(IPrograms programs, ITerminal terminal, string name)
 {
-    private const string AnswerMark = "##agentswarm ";
+    private const string AnswerMark = "##skipestro ";
 
     private const string Bootstrap =
         """

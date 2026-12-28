@@ -11,7 +11,7 @@ namespace Skipestro.Cli.Upgrades;
 /// <param name="Version">Its version.</param>
 internal sealed record InstalledCommand(string Folder, string Version)
 {
-    public string Program => Path.Combine(Folder, OperatingSystem.IsWindows() ? "agentswarm.exe" : "agentswarm");
+    public string Program => Path.Combine(Folder, OperatingSystem.IsWindows() ? "skipestro.exe" : "skipestro");
 }
 
 /// <summary>
@@ -52,12 +52,12 @@ internal sealed class UpgradeCommands(
             settings.SaveSource(new ReleaseSource(source, http).Location);
         }
 
-        terminal.Write($"Installed agentswarm {Brief(command.Version)} into {full}.");
+        terminal.Write($"Installed skipestro {Brief(command.Version)} into {full}.");
     }
 
     public async Task ListAsync(string? source, CancellationToken cancellationToken)
     {
-        terminal.Write($"agentswarm  {Brief(command.Version)}");
+        terminal.Write($"skipestro  {Brief(command.Version)}");
         terminal.Write($"master      {(await masterVersion(cancellationToken) is { } answered ? Brief(answered) : "does not answer")}");
         terminal.Write($"dashboard   {(dashboard.Revision is not { } revision ? "not installed" : revision == HerdrMod.Revision ? "up to date" : "of another version")}");
 
@@ -136,7 +136,7 @@ internal sealed class UpgradeCommands(
         var folder = new ProgramFolder(command.Folder);
         using (folder.Lock())
         {
-            var download = Directory.CreateTempSubdirectory("agentswarm-").FullName;
+            var download = Directory.CreateTempSubdirectory("skipestro-").FullName;
             try
             {
                 terminal.Write($"Fetching version {manifest.Version.Split('+')[0]} of the command.");

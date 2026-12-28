@@ -7,7 +7,7 @@ title: Architecture
 `Contracts` (envelope, message records, subjects) ← `Messaging` (SQLite, outbox/inbox, NATS) ← `Master`
 (ASP.NET minimal API) and `Worker` (generic host). `Forges` holds what the master asks of a forge; each kind of forge has
 an adapter in a project of its own (`Forges.Forgejo`, `Forges.GitHub`), which knows neither the master nor another adapter. Only `MasterApp` names the adapters, to
-register them. `Forges` leaves `Contracts` alone, so that the protocol between nodes and the adapters change apart. `Cli`, the `agentswarm` command, knows the master by its HTTP API
+register them. `Forges` leaves `Contracts` alone, so that the protocol between nodes and the adapters change apart. `Cli`, the `skipestro` command, knows the master by its HTTP API
 and, for components, the object store of its NATS; it also replaces the installed master ([deployment.md](deployment.md)), for which it
 uses the releases of `Messaging` and reads the master's database file.
 

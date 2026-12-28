@@ -26,7 +26,7 @@ public sealed record Workspace(string Repository, string Path, string Branch, st
 /// </remarks>
 public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options, IGitSignIns signIns)
 {
-    private const string PasswordVariable = "AGENTSWARM_GIT_PASSWORD";
+    private const string PasswordVariable = "SKIPESTRO_GIT_PASSWORD";
 
     // Clone, fetch and worktree changes touch the cache's own files; one at a time per repository.
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _cacheLocks = new(StringComparer.Ordinal);

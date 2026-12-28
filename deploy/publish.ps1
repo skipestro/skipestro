@@ -4,7 +4,7 @@
     Builds the nodes into a folder the installers take them from.
 
 .DESCRIPTION
-    A self-contained build of the master, of the worker and of the agentswarm command for 64-bit Windows, so that a node
+    A self-contained build of the master, of the worker and of the skipestro command for 64-bit Windows, so that a node
     needs no .NET installed. The installers' -Source points at what it writes.
     The command's folder holds the worker's build and installer too, which it sets up workers from, and its own installer.
 
@@ -13,7 +13,7 @@
     committed, the version also says when it was built, as in 0.114.0-feat-x.3.wip-20261227-201530.
 
     The worker's build also goes into the master's as a signed release, which the master updates the workers from, and all
-    of it into 'release', which agentswarm upgrade --source takes. That takes the key deploy/new-release-key.ps1 makes;
+    of it into 'release', which skipestro upgrade --source takes. That takes the key deploy/new-release-key.ps1 makes;
     without it, the master is installed by hand, with install-master.ps1.
 #>
 [CmdletBinding()]
@@ -22,7 +22,7 @@ param(
     [string]$Output = (Join-Path $PSScriptRoot '..' 'artifacts' 'publish'),
 
     # The private key that signs the release.
-    [string]$SigningKey = (Join-Path $HOME '.agentswarm' 'release-key.pem')
+    [string]$SigningKey = (Join-Path $HOME '.skipestro' 'release-key.pem')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -117,7 +117,7 @@ if ((Test-Path $SigningKey) -and (Test-Path $publicKey)) {
     Write-Host "Signed the release: $(Resolve-Path $release)."
 }
 else {
-    Write-Warning "Not signed, so agentswarm upgrade does not take it, nor do workers: it takes $SigningKey and $publicKey, which deploy/new-release-key.ps1 makes."
+    Write-Warning "Not signed, so skipestro upgrade does not take it, nor do workers: it takes $SigningKey and $publicKey, which deploy/new-release-key.ps1 makes."
 }
 
 Write-Host "Version $version built into $(Resolve-Path $Output)."

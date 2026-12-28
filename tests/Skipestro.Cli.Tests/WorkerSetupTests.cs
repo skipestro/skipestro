@@ -43,7 +43,7 @@ public sealed class WorkerSetupTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private string Installed => Path.Combine(_root, "AgentSwarm", "Worker");
+    private string Installed => Path.Combine(_root, "Skipestro", "Worker");
 
     private string Log => Path.Combine(_root, "log.txt");
 
@@ -153,7 +153,7 @@ public sealed class WorkerSetupTests : IDisposable
 
         var failed = await Assert.ThrowsAsync<CliException>(() => ApplyAsync());
 
-        Assert.Contains($"agentswarm components prepare tool --worker {Id}", failed.Message, StringComparison.Ordinal);
+        Assert.Contains($"skipestro components prepare tool --worker {Id}", failed.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -273,7 +273,7 @@ public sealed class WorkerSetupTests : IDisposable
             Path.Combine(folder, "install.ps1"),
             $"$p = Get-Content parameters.json -Raw | ConvertFrom-Json\nAdd-Content {log} \"install $($p.name) $($p.size)\"\n{install}",
             Ct);
-        await File.WriteAllTextAsync(Path.Combine(folder, "uninstall.ps1"), $"Add-Content {log} \"uninstall $env:AGENTSWARM_PURGE\"", Ct);
+        await File.WriteAllTextAsync(Path.Combine(folder, "uninstall.ps1"), $"Add-Content {log} \"uninstall $env:SKIPESTRO_PURGE\"", Ct);
         if (check is not null)
         {
             await File.WriteAllTextAsync(Path.Combine(folder, "check.ps1"), check, Ct);

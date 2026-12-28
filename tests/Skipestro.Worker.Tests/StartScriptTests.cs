@@ -8,7 +8,7 @@ public sealed class StartScriptTests : IDisposable
 {
     private const string NoBatchFiles = "The batch files standing in for workers run on Windows only.";
 
-    private readonly string _root = Directory.CreateTempSubdirectory("agentswarm start ").FullName;
+    private readonly string _root = Directory.CreateTempSubdirectory("skipestro start ").FullName;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -84,6 +84,6 @@ public sealed class StartScriptTests : IDisposable
     private void Version(string version, int exitCode)
     {
         var folder = Directory.CreateDirectory(Path.Combine(_root, "versions", version)).FullName;
-        File.WriteAllText(Path.Combine(folder, "worker.cmd"), $"@echo {version} %AGENTSWARM_CONFIG% %DOCKER_HOST%\r\n@exit {exitCode}\r\n");
+        File.WriteAllText(Path.Combine(folder, "worker.cmd"), $"@echo {version} %SKIPESTRO_CONFIG% %DOCKER_HOST%\r\n@exit {exitCode}\r\n");
     }
 }

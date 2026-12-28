@@ -210,7 +210,7 @@ public sealed class ForgePublisher(SqliteDatabase database, TimeProvider timePro
             body.Append('\n');
         }
 
-        return body.Append("Opened by AgentSwarm for task `").Append(row.TaskId).Append("`.").ToString();
+        return body.Append("Opened by Skipestro for task `").Append(row.TaskId).Append("`.").ToString();
     }
 
     private async Task SavePullRequestAsync(ChangeRow row, CancellationToken cancellationToken)
@@ -240,7 +240,7 @@ public sealed class ForgePublisher(SqliteDatabase database, TimeProvider timePro
         Reported.Review when row.Reported == Reported.Rework => $"Review worked in: {row.PullRequestUrls}",
         Reported.Review => $"Ready for review: {row.PullRequestUrls}",
         Reported.Failed => $"The agent could not finish this: {row.Error}",
-        Reported.InProgress when row.Reported is null => $"Taken by AgentSwarm as task `{row.TaskId}`.",
+        Reported.InProgress when row.Reported is null => $"Taken by Skipestro as task `{row.TaskId}`.",
         Reported.Cancelled => $"The task is cancelled. {row.Error}".Trim(),
         Reported.Stopped => "The task was stopped by a person; its work waits on the worker until it is continued, queued again or cancelled.",
         Reported.InProgress when row.Reported == Reported.Stopped => "The task goes on.",

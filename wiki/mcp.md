@@ -19,4 +19,4 @@ HTTP, stateless, with the API's key ([deployment.md](deployment.md)) (`Master:Mc
 A refusal is an `McpException` carrying the API's reason.
 
 It is registered for interactive sessions in user scope outside this repository, never in a committed `.mcp.json`,
-which AgentSwarm's own agents would load.
+which Skipestro's own agents would load.

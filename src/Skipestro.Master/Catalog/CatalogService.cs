@@ -334,7 +334,7 @@ public sealed class CatalogService(
             if (row.AuthorName is null)
             {
                 logger.LogWarning(
-                    "Forge {Forge} does not say whom commits are by, so they are by {Author}: 'agentswarm forge edit {Name}' sets it.",
+                    "Forge {Forge} does not say whom commits are by, so they are by {Author}: 'skipestro forge edit {Name}' sets it.",
                     row.Name,
                     CommitAuthor.Default.Email,
                     row.Name);

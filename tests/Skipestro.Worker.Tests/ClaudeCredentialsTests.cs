@@ -5,7 +5,7 @@ namespace Skipestro.Worker.Tests;
 
 public sealed class ClaudeCredentialsTests : IDisposable
 {
-    private readonly string _profile = Path.Combine(Path.GetTempPath(), "agentswarm-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _profile = Path.Combine(Path.GetTempPath(), "skipestro-tests", Guid.NewGuid().ToString("N"));
     private readonly Dictionary<string, string?> _environment = [];
 
     public ClaudeCredentialsTests() => Directory.CreateDirectory(_profile);

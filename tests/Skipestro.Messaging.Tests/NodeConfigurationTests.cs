@@ -4,7 +4,7 @@ namespace Skipestro.Messaging.Tests;
 
 public sealed class NodeConfigurationTests : IDisposable
 {
-    private readonly string _folder = Path.Combine(Path.GetTempPath(), "agentswarm-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "skipestro-tests", Guid.NewGuid().ToString("N"));
 
     public NodeConfigurationTests() => Directory.CreateDirectory(_folder);
 

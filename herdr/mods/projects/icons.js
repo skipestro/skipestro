@@ -4,7 +4,7 @@ import { appHome } from "herdr";
 import { componentIcon } from "./master.js";
 
 // Not in the mod's folder: a file saved there starts every copy of the mod anew.
-const FOLDER = "agentswarm-icons";
+const FOLDER = "skipestro-icons";
 
 /** What an icon is known by; it becomes a file's name, so nothing else a worker may have sent will do. */
 const HASH = /^[0-9a-f]{64}$/;

@@ -33,7 +33,7 @@ internal sealed class RestorePointCommands(
     {
         if (store.Read()?.Rollback is not null)
         {
-            throw new CliException("A rollback was begun and is not through: run agentswarm rollback to go on with it.");
+            throw new CliException("A rollback was begun and is not through: run skipestro rollback to go on with it.");
         }
     }
 
@@ -51,7 +51,7 @@ internal sealed class RestorePointCommands(
 
         if (!SemVersion.AreSame(installed, version))
         {
-            throw new CliException($"The master is at version {Brief(installed)} and this command at {version}: run agentswarm upgrade without a restore point first.");
+            throw new CliException($"The master is at version {Brief(installed)} and this command at {version}: run skipestro upgrade without a restore point first.");
         }
 
         var workers = await FindWorkersAsync(version, cancellationToken);
@@ -115,7 +115,7 @@ internal sealed class RestorePointCommands(
             await TryAsync(() => machines.PruneAsync(worker.Target, id, CancellationToken.None), "An earlier restore point is still there");
         }
 
-        terminal.Write($"Made a restore point of version {version}; agentswarm rollback goes back to it.");
+        terminal.Write($"Made a restore point of version {version}; skipestro rollback goes back to it.");
         return ran;
     }
 
@@ -136,7 +136,7 @@ internal sealed class RestorePointCommands(
         foreach (var name in workers)
         {
             terminal.Write($"Starting the worker '{name}'.");
-            await TryAsync(() => master.ControlWorkerAsync(name, run: true, CancellationToken.None), $"Start it later with agentswarm worker start {name}");
+            await TryAsync(() => master.ControlWorkerAsync(name, run: true, CancellationToken.None), $"Start it later with skipestro worker start {name}");
         }
     }
 
@@ -144,7 +144,7 @@ internal sealed class RestorePointCommands(
     /// <param name="further">The options for the restore point's own command, which does it: it knows what it kept, and how.</param>
     public async Task<int> RollbackAsync(bool yes, IReadOnlyList<string> further, CancellationToken cancellationToken)
     {
-        var point = store.Read() ?? throw new CliException("There is no restore point: agentswarm upgrade --restore-point makes one.");
+        var point = store.Read() ?? throw new CliException("There is no restore point: skipestro upgrade --restore-point makes one.");
         var kept = command with { Folder = store.CommandOf(point.Id) };
         if (!SamePath(kept.Folder, command.Folder))
         {
@@ -192,7 +192,7 @@ internal sealed class RestorePointCommands(
             foreach (var (name, target) in point.Rollback.Added)
             {
                 await machines.ResetAsync(target, point.Rollback.Id, cancellationToken);
-                terminal.Write($"The master does not know '{name}' any more; it stays closed until agentswarm worker add {target}.");
+                terminal.Write($"The master does not know '{name}' any more; it stays closed until skipestro worker add {target}.");
             }
 
             point = Done(point, RollbackStep.WorkersBack);
@@ -212,7 +212,7 @@ internal sealed class RestorePointCommands(
         }
 
         store.Write(point with { Rollback = null });
-        terminal.Write($"All is back at version {point.Version}. The restore point stays until agentswarm restore-point remove, or until another is made.");
+        terminal.Write($"All is back at version {point.Version}. The restore point stays until skipestro restore-point remove, or until another is made.");
         return 0;
     }
 
@@ -232,7 +232,7 @@ internal sealed class RestorePointCommands(
 
         if (point.Rollback is not null)
         {
-            terminal.Write("A rollback to it was begun and is not through: run agentswarm rollback to go on with it.");
+            terminal.Write("A rollback to it was begun and is not through: run skipestro rollback to go on with it.");
         }
     }
 
@@ -264,14 +264,14 @@ internal sealed class RestorePointCommands(
         var found = new List<SavedWorker>();
         var problems = new List<string>();
         var workers = await master.GetWorkersAsync(cancellationToken);
-        problems.AddRange(tunnels.Keys.Except(workers.Select(w => w.Id)).Select(name => $"{name}: it has never been at the master; start it, or remove it with agentswarm worker remove"));
+        problems.AddRange(tunnels.Keys.Except(workers.Select(w => w.Id)).Select(name => $"{name}: it has never been at the master; start it, or remove it with skipestro worker remove"));
         foreach (var worker in workers)
         {
             if (!tunnels.TryGetValue(worker.Id, out var tunnel))
             {
                 if (worker.Online)
                 {
-                    problems.Add($"{worker.Id}: the master does not run it, so it cannot go back; close it, or add it with agentswarm worker add");
+                    problems.Add($"{worker.Id}: the master does not run it, so it cannot go back; close it, or add it with skipestro worker add");
                 }
 
                 continue;

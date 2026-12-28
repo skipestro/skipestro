@@ -15,12 +15,12 @@ internal static class RemoteScripts
     /// </summary>
     public const string KeyOptions =
         "restrict,port-forwarding,permitlisten=\"127.0.0.1:*\",permitopen=\"127.0.0.1:1\","
-        + "command=\"pwsh -NoProfile -NonInteractive -File AppData/Local/AgentSwarm/Worker/control.ps1\"";
+        + "command=\"pwsh -NoProfile -NonInteractive -File AppData/Local/Skipestro/Worker/control.ps1\"";
 
     /// <summary>Writes a <see cref="RemoteMachine"/> as JSON.</summary>
     public const string Inspect =
         """
-        $root = Join-Path $env:LOCALAPPDATA 'AgentSwarm' 'Worker'
+        $root = Join-Path $env:LOCALAPPDATA 'Skipestro' 'Worker'
         $running = Get-Process Skipestro.Worker -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Path } |
             Where-Object { $_.StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) } | Select-Object -First 1
         # Beside the version in use there may be one before it, or one that is ready for a change.

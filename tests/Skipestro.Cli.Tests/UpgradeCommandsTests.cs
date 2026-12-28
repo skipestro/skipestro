@@ -12,9 +12,9 @@ namespace Skipestro.Cli.Tests;
 /// <summary>Upgrades a command made of text files.</summary>
 public sealed class UpgradeCommandsTests : IDisposable
 {
-    private const string Package = "http://localhost:3300/api/packages/Its-my-diy/generic/agentswarm";
+    private const string Package = "http://localhost:3300/api/packages/Its-my-diy/generic/skipestro";
 
-    private readonly string _root = Directory.CreateTempSubdirectory("agentswarm upgrade ").FullName;
+    private readonly string _root = Directory.CreateTempSubdirectory("skipestro upgrade ").FullName;
     private readonly FakeTerminal _terminal = new();
     private readonly NextCommand _next = new();
     private readonly FakeForge _forge = new();
@@ -147,7 +147,7 @@ public sealed class UpgradeCommandsTests : IDisposable
     {
         using var release = Release("2.0.0");
         var other = await Assert.ThrowsAsync<CliException>(() => Create(release.Trust).InstallMasterAsync(release.Folder, null, Ct));
-        Assert.Contains("agentswarm upgrade", other.Message, StringComparison.Ordinal);
+        Assert.Contains("skipestro upgrade", other.Message, StringComparison.Ordinal);
 
         Write("programs/Master/Skipestro.Master.exe", "3.0.0");
         var older = await Assert.ThrowsAsync<CliException>(() => Create(release.Trust, "2.0.0").InstallMasterAsync(release.Folder, null, Ct));
@@ -170,7 +170,7 @@ public sealed class UpgradeCommandsTests : IDisposable
 
         var point = new RestorePoint("id", DateTimeOffset.UtcNow, "0.9.0", Folder, [], [], "{}");
         Store.Write(point with { Rollback = new Rollback("r", RollbackStep.Begun, new Dictionary<string, string>()) });
-        Assert.Contains("agentswarm rollback", (await RefusedAsync(release, release.Trust)).Message, StringComparison.Ordinal);
+        Assert.Contains("skipestro rollback", (await RefusedAsync(release, release.Trust)).Message, StringComparison.Ordinal);
 
         Store.Write(point);
         await Create(release.Trust).UpgradeAsync(null, release.Folder, [], Ct);
@@ -313,8 +313,8 @@ public sealed class UpgradeCommandsTests : IDisposable
                 {
                     Content = new StringContent(
                         """
-                        [{"name":"agentswarm","version":"1.0.0"},{"name":"agentswarm","version":"latest"},{"name":"agentswarm-more","version":"9.0.0"},
-                         {"name":"agentswarm","version":"0.9.0"},{"name":"agentswarm","version":"1.10.0"},{"name":"agentswarm","version":"2.0.0"}]
+                        [{"name":"skipestro","version":"1.0.0"},{"name":"skipestro","version":"latest"},{"name":"skipestro-more","version":"9.0.0"},
+                         {"name":"skipestro","version":"0.9.0"},{"name":"skipestro","version":"1.10.0"},{"name":"skipestro","version":"2.0.0"}]
                         """,
                         System.Text.Encoding.UTF8,
                         "application/json"),

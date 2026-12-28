@@ -10,7 +10,7 @@ internal sealed class TempGitRepository : IDisposable
 {
     public TempGitRepository()
     {
-        Root = Path.Combine(Path.GetTempPath(), "agentswarm-tests", Guid.NewGuid().ToString("N"));
+        Root = Path.Combine(Path.GetTempPath(), "skipestro-tests", Guid.NewGuid().ToString("N"));
         RepositoryPath = Path.Combine(Root, "repo");
         WorkspaceRoot = Path.Combine(Root, "workspaces");
         Directory.CreateDirectory(RepositoryPath);

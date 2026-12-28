@@ -18,8 +18,8 @@ public sealed class NatsAccess(IOptions<MasterOptions> options)
     /// <summary>The argument that makes the file and the keys in it before NATS first starts with them.</summary>
     public const string Command = "nats-access";
 
-    /// <summary>The object store of the components workers can be equipped with, which <c>agentswarm components</c> writes.</summary>
-    private const string ComponentsBucket = "agentswarm-components";
+    /// <summary>The object store of the components workers can be equipped with, which <c>skipestro components</c> writes.</summary>
+    private const string ComponentsBucket = "skipestro-components";
 
     private readonly NatsAccessOptions _options = options.Value.NatsAccess;
     private readonly string _data = Path.GetDirectoryName(Path.GetFullPath(options.Value.DatabasePath))!;
@@ -71,7 +71,7 @@ public sealed class NatsAccess(IOptions<MasterOptions> options)
         // The swarm's streams belong to the account everybody is in who is not said to be in another, so it is not named here.
         var text = new StringBuilder(
             $$"""
-            # Written by the AgentSwarm master, which has the server read it again whenever it changes.
+            # Written by the Skipestro master, which has the server read it again whenever it changes.
             system_account: SYS
             accounts { SYS { users: [ { nkey: {{system.PublicKey}} } ] } }
             authorization {
@@ -80,7 +80,7 @@ public sealed class NatsAccess(IOptions<MasterOptions> options)
                 { nkey: {{master.PublicKey}} }
 
             """.ReplaceLineEndings("\n"));
-        Append(text, "The agentswarm command, for the components.", components.PublicKey, PublishedByComponents(), "_INBOX.components.>");
+        Append(text, "The skipestro command, for the components.", components.PublicKey, PublishedByComponents(), "_INBOX.components.>");
 
         // The server takes no file that names a key twice, and would then not start.
         string[] own = [master.PublicKey, system.PublicKey, components.PublicKey];

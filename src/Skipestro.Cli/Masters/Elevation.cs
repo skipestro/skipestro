@@ -31,7 +31,7 @@ internal sealed class Elevation(string program) : IElevation
 
     public async Task RunAsync(IReadOnlyList<string> arguments, Action<string> report, CancellationToken cancellationToken)
     {
-        var name = $"agentswarm-{Guid.NewGuid():n}";
+        var name = $"skipestro-{Guid.NewGuid():n}";
         await using var pipe = new NamedPipeServerStream(name, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         var start = new ProcessStartInfo(program)
         {
@@ -61,7 +61,7 @@ internal sealed class Elevation(string program) : IElevation
         }
         catch (OperationCanceledException)
         {
-            throw new CliException("What was started as an administrator goes on by itself; `agentswarm versions` shows what came of it.");
+            throw new CliException("What was started as an administrator goes on by itself; `skipestro versions` shows what came of it.");
         }
     }
 

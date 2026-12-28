@@ -12,7 +12,7 @@ public sealed class DashboardInstallerTests : IDisposable
           { "id": "work", "children": [] }] }
         """;
 
-    private readonly string _home = Directory.CreateTempSubdirectory("agentswarm-herdr-").FullName;
+    private readonly string _home = Directory.CreateTempSubdirectory("skipestro-herdr-").FullName;
     private readonly FakeTerminal _terminal = new();
     private readonly FakeApp _app;
 

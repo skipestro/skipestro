@@ -17,7 +17,7 @@
     - Lets nobody else in, and nobody with a password: only the accounts this script was run for, with a key. Whoever
       else signs in to this machine over SSH, an administrator included, has to be added the same way.
     - Has sshd close a connection within a minute once the other side is gone. The ports forwarded through it stay taken
-      until then, and an AgentSwarm worker here would reach nobody through them.
+      until then, and a Skipestro worker here would reach nobody through them.
 
     Safe to re-run: use it again to add another client's key or another account.
 
@@ -46,7 +46,7 @@ $ErrorActionPreference = 'Stop'
 $AdministratorsSid = 'S-1-5-32-544'
 $UsersSid = 'S-1-5-32-545'
 
-# The first with permitlisten, by which `agentswarm worker add` restricts the master's key; sshd ignores a key with an
+# The first with permitlisten, by which `skipestro worker add` restricts the master's key; sshd ignores a key with an
 # option it does not know.
 $OldestSshd = [version] '7.8'
 # The feature of Windows builds before this one is OpenSSH 7.7.
@@ -227,7 +227,7 @@ function Test-SshdVersion {
     $Version = ConvertTo-SshVersion $Text
     if ($Version -and $Version -lt $OldestSshd) {
         Write-Warning @"
-The SSH server is $Text. An AgentSwarm worker on this machine needs $OldestSshd or later. To replace it, run these, then this
+The SSH server is $Text. A Skipestro worker on this machine needs $OldestSshd or later. To replace it, run these, then this
 script again; restart Windows after the first if it says so:
   Remove-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
   winget install --id Microsoft.OpenSSH.Preview --exact --source winget

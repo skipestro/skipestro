@@ -7,7 +7,7 @@ import { Icons } from "./icons.js";
 import { post, workers } from "./master.js";
 
 // The menu is gone once a choice is made, so the list sends it to the master and tells what came of it.
-const CHOICE = "agentswarm.worker-choice";
+const CHOICE = "skipestro.worker-choice";
 
 /** What the list says while the master carries out a choice. */
 const BUSY = { start: "Starting…", stop: "Stopping…", update: "Updating…" };

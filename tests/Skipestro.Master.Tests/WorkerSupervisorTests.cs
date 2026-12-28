@@ -142,8 +142,8 @@ public sealed class WorkerSupervisorTests : IAsyncLifetime
     [Theory]
     [InlineData("up", """{"state":"Running"}""", "does not reach the master")]
     [InlineData("up", """{"error":"hc ls failed"}""", "hc ls failed")]
-    [InlineData("up", null, "agentswarm worker add")]
-    [InlineData("up", "Welcome!", "agentswarm worker add")]
+    [InlineData("up", null, "skipestro worker add")]
+    [InlineData("up", "Welcome!", "skipestro worker add")]
     [InlineData("off", null, "Connection timed out")]
     public async Task What_keeps_a_worker_down_is_told_and_does_not_count_as_a_start(string host, string? answer, string problem)
     {

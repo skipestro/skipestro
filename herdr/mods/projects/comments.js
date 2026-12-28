@@ -2,7 +2,7 @@
 import { setShared, shared } from "herdr";
 
 // By task. Herdr keeps a shared value over restarts; localStorage is apart for each tab and dialog.
-const KEY = "agentswarm.comments";
+const KEY = "skipestro.comments";
 
 /** The comments on a task, of all its repositories, in the order they were made. */
 export function readComments(task) {

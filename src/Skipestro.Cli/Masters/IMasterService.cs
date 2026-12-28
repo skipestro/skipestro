@@ -18,7 +18,7 @@ internal interface IMasterService
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsMasterService : IMasterService
 {
-    private const string Name = "AgentSwarm-Master";
+    private const string Name = "Skipestro-Master";
 
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(90);
 

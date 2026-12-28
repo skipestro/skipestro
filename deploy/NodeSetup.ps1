@@ -45,8 +45,8 @@ function Set-NodeService([string]$Name, [string]$DisplayName, [string]$Command, 
 function Set-NodeSettingsVariable([string]$Service, [string]$Settings, [hashtable]$Further = @{}, [string[]]$Gone = @()) {
     $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$Service"
     $others = @((Get-ItemProperty -Path $key -Name Environment -ErrorAction SilentlyContinue).Environment |
-        Where-Object { $_ -and $_.Split('=')[0] -notin (@('AGENTSWARM_CONFIG') + $Further.Keys + $Gone) })
-    $own = @("AGENTSWARM_CONFIG=$Settings") + @($Further.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" })
+        Where-Object { $_ -and $_.Split('=')[0] -notin (@('SKIPESTRO_CONFIG') + $Further.Keys + $Gone) })
+    $own = @("SKIPESTRO_CONFIG=$Settings") + @($Further.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" })
     Set-ItemProperty -Path $key -Name Environment -Type MultiString -Value ($own + $others)
 }
 
@@ -150,26 +150,6 @@ function Copy-Program([string]$Source, [string]$Target, [string[]]$Keep = @()) {
     }
 
     $global:LASTEXITCODE = 0
-}
-
-# Changes the machine's PATH through the registry, where entries such as %SystemRoot% stay as they are written.
-function Edit-MachinePath([scriptblock]$Edit) {
-    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment', $true)
-    try {
-        $before = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
-        $after = @(& $Edit @($before -split ';' | Where-Object { $_ })) -join ';'
-        if (-not $after) { throw 'The PATH of the machine would be empty; it is left as it was.' }
-        if ($after -eq $before) { return }
-        $key.SetValue('Path', $after, 'ExpandString')
-    }
-    finally { $key.Dispose() }
-
-    # Setting any variable tells running programs, such as the desktop, to read them again.
-    [Environment]::SetEnvironmentVariable('AGENTSWARM_PATH_CHANGED', $null, 'Machine')
-}
-
-function Remove-MachinePath([string]$Folder) {
-    Edit-MachinePath { param($entries) $entries | Where-Object { $_ -ne $Folder } }
 }
 
 # The version deploy/publish.ps1 stamped on a program: its product version, the commit after a '+'.

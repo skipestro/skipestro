@@ -37,7 +37,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 if ($Target) {
-    $name = "agentswarm-prerequisites-$([Guid]::NewGuid().ToString('N')).ps1"
+    $name = "skipestro-prerequisites-$([Guid]::NewGuid().ToString('N')).ps1"
     $arguments = if ($Force) { '-Force' } else { '' }
     # The script goes through ssh's input rather than scp, so that a password is asked for once. The command is
     # encoded, so that neither shell on the way takes the quotes apart. The script lies in the administrator's
@@ -113,7 +113,7 @@ function Install-Winget {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $release = Invoke-RestMethod 'https://api.github.com/repos/microsoft/winget-cli/releases/latest' -UseBasicParsing
 
-    $folder = Join-Path ([IO.Path]::GetTempPath()) "agentswarm-winget-$([Guid]::NewGuid().ToString('N'))"
+    $folder = Join-Path ([IO.Path]::GetTempPath()) "skipestro-winget-$([Guid]::NewGuid().ToString('N'))"
     New-Item -ItemType Directory -Path $folder | Out-Null
     try {
         $bundle = Save-ReleaseFile $release "$family.msixbundle" $folder

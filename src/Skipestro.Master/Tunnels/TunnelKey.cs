@@ -49,7 +49,7 @@ public sealed class TunnelKey(SqliteDatabase database, IOptions<MasterOptions> o
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        foreach (var argument in new[] { "-q", "-t", "ed25519", "-N", "", "-C", "agentswarm-master", "-f", PrivateKeyPath })
+        foreach (var argument in new[] { "-q", "-t", "ed25519", "-N", "", "-C", "skipestro-master", "-f", PrivateKeyPath })
         {
             start.ArgumentList.Add(argument);
         }

@@ -2,10 +2,10 @@
 #Requires -RunAsAdministrator
 <#
 .SYNOPSIS
-    Installs, upgrades or removes an AgentSwarm master node on Windows: NATS and the master, as services.
+    Installs, upgrades or removes a Skipestro master node on Windows: NATS and the master, as services.
 
 .DESCRIPTION
-    `agentswarm master install` and `agentswarm upgrade` run it, with a signed release and an administrator's rights, and put the last
+    `skipestro master install` and `skipestro upgrade` run it, with a signed release and an administrator's rights, and put the last
     version back if it fails. By hand, as administrator, it installs a build that is not signed. The first run installs the NATS server (winget package NATSAuthors.NATSServer),
     registers it and the master as Windows services, writes a settings file and starts both.
     Later runs upgrade the programs and keep the data and the settings. -Uninstall removes the services
@@ -18,15 +18,15 @@
       <DataRoot>\Master\appsettings.json         the master's settings of this installation;
                                                  readable only by the service and administrators
       <DataRoot>\Master\data                     the master's database, the catalog with it; copies from before updates are in ..\backup
-      %ProgramData%\AgentSwarm\Access\api-key    the key of the master's API and MCP server, made by the master; readable by the
+      %ProgramData%\Skipestro\Access\api-key    the key of the master's API and MCP server, made by the master; readable by the
                                                  service, administrators and the people the installer was run for
-      %ProgramData%\AgentSwarm\Access\nats-components.key   the key the agentswarm command publishes components with, likewise
+      %ProgramData%\Skipestro\Access\nats-components.key   the key the skipestro command publishes components with, likewise
 
     Everything under <DataRoot> is closed to other users of the machine; to look at the database or the logs, be an administrator.
 
     NATS and the master listen on localhost only: workers on other machines reach them through the master's tunnels, which
-    `agentswarm worker add` sets up. NATS lets in only who has a key: the master, the agentswarm command, and the workers whose key
-    `agentswarm worker add` has given to the master.
+    `skipestro worker add` sets up. NATS lets in only who has a key: the master, the skipestro command, and the workers whose key
+    `skipestro worker add` has given to the master.
 
 .EXAMPLE
     pwsh deploy/publish.ps1
@@ -40,9 +40,9 @@ param(
     # Where a new master is to look for newer versions, to tell of them; the settings of one that is there are left alone.
     [string]$Releases = '',
 
-    [string]$InstallRoot = (Join-Path $env:ProgramFiles 'AgentSwarm'),
+    [string]$InstallRoot = (Join-Path $env:ProgramFiles 'Skipestro'),
 
-    [string]$DataRoot = (Join-Path $env:ProgramData 'AgentSwarm'),
+    [string]$DataRoot = (Join-Path $env:ProgramData 'Skipestro'),
 
     # Address the master answers on; the installer waits for its health check there.
     [string]$Url = 'http://localhost:5080',
@@ -58,38 +58,24 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$natsService = 'AgentSwarm-NATS'
-$masterService = 'AgentSwarm-Master'
+$natsService = 'Skipestro-NATS'
+$masterService = 'Skipestro-Master'
 $natsProgram = Join-Path $InstallRoot 'NATS'
 $masterProgram = Join-Path $InstallRoot 'Master'
-# Of installers from before the command had one of its own, and brought the master to newer versions.
-$cliProgram = Join-Path $InstallRoot 'Cli'
-$updaterService = 'AgentSwarm-Updater'
-$updaterProgram = Join-Path $InstallRoot 'Updater'
-$updaterData = Join-Path $DataRoot 'Updater'
 $natsData = Join-Path $DataRoot 'NATS'
 $masterData = Join-Path $DataRoot 'Master'
 $settings = Join-Path $masterData 'appsettings.json'
 # Whatever the data root: the command and the panel in Herdr look here.
-$access = Join-Path $env:ProgramData 'AgentSwarm' 'Access'
+$access = Join-Path $env:ProgramData 'Skipestro' 'Access'
 # The source the service's log entries carry in the Application event log; only an administrator can create it.
 $eventSource = 'Skipestro.Master'
 
 . (Join-Path $PSScriptRoot 'NodeSetup.ps1')
 
-if ((Get-Service -Name $updaterService -ErrorAction SilentlyContinue).Status -eq 'Running') {
-    throw 'The master is being updated; wait for that to end.'
-}
-
-# What the updater put beside the programs until it was through.
-$leftovers = @("$masterProgram.new"; $cliProgram, "$cliProgram.new", "$cliProgram.old"; $updaterProgram, $updaterData)
-
 if ($Uninstall) {
-    Remove-NodeService $updaterService
     Remove-NodeService $masterService
     Remove-NodeService $natsService
-    Remove-Folders (@($masterProgram, $natsProgram) + $leftovers)
-    Remove-MachinePath $cliProgram
+    Remove-Folders @($masterProgram, $natsProgram)
     Remove-EventSource $eventSource
 
     if ((Test-Path $InstallRoot) -and -not (Get-ChildItem $InstallRoot)) {
@@ -151,7 +137,7 @@ logfile_max_num: 5
 # Who may connect, and what they may do; written by the master.
 include 'access/access.conf'
 "@ | Set-Content -Path $natsConfig -Encoding utf8NoBOM
-Set-NodeService $natsService 'AgentSwarm NATS' "`"$(Join-Path $natsProgram 'nats-server.exe')`" --config `"$natsConfig`"" 'The NATS server with JetStream that carries the AgentSwarm messages.'
+Set-NodeService $natsService 'Skipestro NATS' "`"$(Join-Path $natsProgram 'nats-server.exe')`" --config `"$natsConfig`"" 'The NATS server with JetStream that carries the Skipestro messages.'
 Grant-ServiceAccess $natsData $natsService
 # Of NATS' files the master may change this folder's alone.
 $natsAccess = Join-Path $natsData 'access'
@@ -172,7 +158,7 @@ if (-not (Test-Path $settings)) {
     Write-Host "Wrote the settings: $settings"
 }
 
-Set-NodeService $masterService 'AgentSwarm Master' "`"$(Join-Path $masterProgram 'Skipestro.Master.exe')`"" 'Schedules AgentSwarm tasks onto workers and serves the API.' @($natsService)
+Set-NodeService $masterService 'Skipestro Master' "`"$(Join-Path $masterProgram 'Skipestro.Master.exe')`"" 'Schedules Skipestro tasks onto workers and serves the API.' @($natsService)
 Grant-ServiceAccess (Join-Path $masterData 'data') $masterService
 Protect-Secret $settings $masterService
 Set-KeyFolder $access $masterService $userSid
@@ -186,7 +172,7 @@ Set-NodeSettingsVariable $masterService $settings (@{
 } + $natsSettings) @('Master__Releases__StatusPath')
 
 # NATS starts before the master, so it has to know the master's key by then.
-Invoke-WithEnvironment ($natsSettings + @{ AGENTSWARM_CONFIG = $settings }) {
+Invoke-WithEnvironment ($natsSettings + @{ SKIPESTRO_CONFIG = $settings }) {
     & (Join-Path $masterProgram 'Skipestro.Master.exe') nats-access
     if ($LASTEXITCODE -ne 0) { throw "The keys for NATS could not be made (exit code $LASTEXITCODE)." }
 }
@@ -209,15 +195,6 @@ Start-Service $masterService
 Wait-Until { (Invoke-WebRequest -Uri "$Url/health" -UseBasicParsing -TimeoutSec 5).Content -eq 'Healthy' } 120 `
     "The master did not answer $Url/health within two minutes; see the Application event log."
 
-Remove-NodeService $updaterService
-if (Test-Path $cliProgram) {
-    Write-Host "Removing the agentswarm command from ${cliProgram}: everybody installs it for themselves now, with deploy/install-cli.ps1."
-}
-
-Remove-MachinePath $cliProgram
-try { Remove-Folders $leftovers }
-catch { Write-Warning "What is left of the last installation could not be removed; the next one tries again: $($_.Exception.Message)" }
-
 foreach ($dependent in $dependents) {
     Start-Service $dependent
     Write-Host "Started $dependent again, which stopping NATS had stopped."
@@ -225,7 +202,7 @@ foreach ($dependent in $dependents) {
 
 Write-Host "The master $(Get-ProgramVersion (Join-Path $masterProgram 'Skipestro.Master.exe')) is running: $Url/ (settings: $settings)."
 Write-Host "$User may use it, with the key in $access."
-Write-Host 'NATS lets in only workers whose key the master has; for one that does not come online: agentswarm worker add user@host.'
-Write-Host 'The panel in Herdr has to know the key too: agentswarm dashboard install, in a new terminal, without administrator rights.'
-Write-Host 'What it works on, in a new terminal: agentswarm forge add <name>, then agentswarm repository add.'
-Write-Host 'Workers on other machines: agentswarm worker add user@host, in a new terminal, without administrator rights.'
+Write-Host 'NATS lets in only workers whose key the master has; for one that does not come online: skipestro worker add user@host.'
+Write-Host 'The panel in Herdr has to know the key too: skipestro dashboard install, in a new terminal, without administrator rights.'
+Write-Host 'What it works on, in a new terminal: skipestro forge add <name>, then skipestro repository add.'
+Write-Host 'Workers on other machines: skipestro worker add user@host, in a new terminal, without administrator rights.'

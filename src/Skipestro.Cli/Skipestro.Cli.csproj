@@ -3,7 +3,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <!-- The command people type. -->
-    <AssemblyName>agentswarm</AssemblyName>
+    <AssemblyName>skipestro</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Skipestro.Contracts\Skipestro.Contracts.csproj" />

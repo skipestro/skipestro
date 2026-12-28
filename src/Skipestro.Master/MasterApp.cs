@@ -64,7 +64,7 @@ public sealed record TaskDetails(
 public static class MasterApp
 {
     /// <summary>Name of the master's Windows service.</summary>
-    public const string ServiceName = "AgentSwarm-Master";
+    public const string ServiceName = "Skipestro-Master";
 
     public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configure = null)
     {
@@ -143,7 +143,7 @@ public static class MasterApp
         if (options.Mcp.Enabled)
         {
             // Stateless: every call stands alone, so a client survives a restart of the master.
-            builder.Services.AddMcpServer(server => server.ServerInfo = new() { Name = "agentswarm", Version = NodeVersion.Current })
+            builder.Services.AddMcpServer(server => server.ServerInfo = new() { Name = "skipestro", Version = NodeVersion.Current })
                 .WithHttpTransport(http => http.Stateless = true)
                 .WithTools<SwarmTools>(SwarmTools.Json);
         }

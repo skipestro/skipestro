@@ -1,5 +1,5 @@
-# Runs on a worker's machine, as the worker's user, for `agentswarm worker plan`, `apply` and `export`; and on any machine,
-# as an administrator, for `agentswarm components prepare`. It gets everything through its input and lies nowhere there.
+# Runs on a worker's machine, as the worker's user, for `skipestro worker plan`, `apply` and `export`; and on any machine,
+# as an administrator, for `skipestro components prepare`. It gets everything through its input and lies nowhere there.
 # Its last line is the answer as JSON, behind a mark; what comes before is for the person.
 #
 # A component lies in a folder beside the worker's database, where the worker checks it (ComponentChecker), with
@@ -12,12 +12,12 @@ param($Request)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $needsPreparing = 10
-$root = Join-Path $env:LOCALAPPDATA 'AgentSwarm' 'Worker'
+$root = Join-Path $env:LOCALAPPDATA 'Skipestro' 'Worker'
 $settingsPath = Join-Path $root 'appsettings.json'
 
 function Write-Line([string]$Text) { [Console]::Out.WriteLine($Text) }
 
-function Write-Answer($Answer) { Write-Line "##agentswarm $($Answer | ConvertTo-Json -Depth 20 -Compress -EscapeHandling EscapeNonAscii)" }
+function Write-Answer($Answer) { Write-Line "##skipestro $($Answer | ConvertTo-Json -Depth 20 -Compress -EscapeHandling EscapeNonAscii)" }
 
 function Read-Json([string]$Path) { if (Test-Path -LiteralPath $Path) { Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -AsHashtable } }
 
@@ -132,7 +132,7 @@ function Remove-Component([string]$Name, [bool]$Purge) {
     if ($record.adopted) { Write-Line "Removing ${Name}: it was there before, so only its settings go." }
     else {
         Write-Line "Removing $Name..."
-        $env:AGENTSWARM_PURGE = $Purge ? '1' : $null
+        $env:SKIPESTRO_PURGE = $Purge ? '1' : $null
         $code = Invoke-Script $folder 'uninstall.ps1'
         if ($code -ne 0) { throw "its uninstall.ps1 failed with exit code $code" }
     }
@@ -208,7 +208,7 @@ try {
         }
 
         # In the administrator's profile: TEMP may be a folder of the whole machine, where any user could change the script.
-        $prepared = Join-Path $HOME "agentswarm-$([Guid]::NewGuid().ToString('N'))"
+        $prepared = Join-Path $HOME "skipestro-$([Guid]::NewGuid().ToString('N'))"
         Expand-Package $Request.package $prepared
         Write-Json (Join-Path $prepared 'parameters.json') $Request.parameters
         $code = Invoke-Script $prepared 'install-admin.ps1'

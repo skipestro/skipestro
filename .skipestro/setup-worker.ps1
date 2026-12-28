@@ -11,12 +11,12 @@
     PowerShell 7 and winget, which it needs itself, come from deploy/install-prerequisites.ps1. Docker, for
     the tests that start containers, is a component of the worker (README.md, "Components").
 
-    What needs no administrator rights is done by .agentswarm/hooks/provision-worker.ps1 before the first task.
+    What needs no administrator rights is done by .skipestro/hooks/provision-worker.ps1 before the first task.
     A WinGet configuration would say the same declaratively, but `winget configure` does not run on every machine
     yet.
 
 .EXAMPLE
-    pwsh .agentswarm/setup-worker.ps1
+    pwsh .skipestro/setup-worker.ps1
 #>
 $ErrorActionPreference = 'Stop'
 

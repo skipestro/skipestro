@@ -30,7 +30,7 @@ so one taken out by hand comes back with the next installation.
   such a machine is listed even before its worker has registered.
 - The master updates workers by itself but never tries a failed update again, so only then the menu has "Update", and the
   version is marked. A worker closed for the update has no "Start", as starting it is that very try.
-- Herdr draws only files of its own folder, so the icons that components bring are kept there in `agentswarm-icons`, named by their hash and
+- Herdr draws only files of its own folder, so the icons that components bring are kept there in `skipestro-icons`, named by their hash and
   beside `mods`: any file saved within `mods` starts the mod anew. Herdr draws them in one color, which is what tells a component that
   cannot be used.
 - The menu is a popup, a copy of the mod that ends when it closes, while a machine may take over a minute to answer. So the
@@ -39,7 +39,7 @@ so one taken out by hand comes back with the next installation.
 
 ## The overview
 
-In Herdr it is called "AgentSwarm Dashboard"; here and in the code it is the overview.
+In Herdr it is called "Skipestro Dashboard"; here and in the code it is the overview.
 
 A tab with a board of the master's tasks; sessions are left to the side panels. It is the same mod, opened with
 `props: { view: "overview" }`, since a mod cannot import another one's files; its dialogs and the tabs with
@@ -54,8 +54,8 @@ a task's changes are copies of it too.
   wording the worker and the master share as `TerminalWait`.
 - The master's version and a newer one there is are here, but no button to upgrade: that takes an administrator, and its progress and errors belong
   in a terminal.
-- The mod lies in the app's folder of a person. `agentswarm dashboard install` writes a hash of its files to `revision.txt`, the master's build
-  makes the same (`HerdrMod`), and the overview tells when they differ: `agentswarm upgrade` brings both to one version, but only for the person who runs it.
+- The mod lies in the app's folder of a person. `skipestro dashboard install` writes a hash of its files to `revision.txt`, the master's build
+  makes the same (`HerdrMod`), and the overview tells when they differ: `skipestro upgrade` brings both to one version, but only for the person who runs it.
   Neither the master nor an administrator's process may write to that folder, which any program of the person can turn into a link to elsewhere.
 - A card finds its terminal by the label `herdr.tab`, the name of the working copy's folder, which is the task's id. A
   terminal lives only as long as a turn, so at other times the card opens the pull request or the issue, and

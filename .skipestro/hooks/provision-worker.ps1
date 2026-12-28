@@ -1,11 +1,11 @@
 # Prepares a worker for this repository before its first task, under the worker's own account and without
-# administrator rights. The .NET SDK comes from .agentswarm/setup-worker.ps1, which an administrator runs once
+# administrator rights. The .NET SDK comes from .skipestro/setup-worker.ps1, which an administrator runs once
 # per worker, and Docker as a component of the worker; this hook only checks them
 # and fills the package cache, so that the agent's first build does not spend its time downloading.
 $ErrorActionPreference = 'Stop'
 
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
-    throw "dotnet is not on this worker's PATH: run .agentswarm/setup-worker.ps1 as an administrator (see the README)."
+    throw "dotnet is not on this worker's PATH: run .skipestro/setup-worker.ps1 as an administrator (see the README)."
 }
 
 dotnet restore Skipestro.slnx

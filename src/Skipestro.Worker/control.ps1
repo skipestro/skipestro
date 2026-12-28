@@ -17,8 +17,8 @@ $root = $PSScriptRoot
 $versions = Join-Path $root 'versions'
 $backups = Join-Path $root 'backup'
 $program = 'Skipestro.Worker'
-$terminal = 'agentswarm-worker'
-$label = 'agentswarm.version'
+$terminal = 'skipestro-worker'
+$label = 'skipestro.version'
 $stopSeconds = 45
 $isVersion = '\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?'
 
@@ -102,8 +102,8 @@ function Wait-Turn {
 
 $unchanged = $false
 try {
-    $env:AGENTSWARM_CONFIG = Join-Path $root 'appsettings.json'
-    $settings = Get-Content $env:AGENTSWARM_CONFIG -Raw | ConvertFrom-Json
+    $env:SKIPESTRO_CONFIG = Join-Path $root 'appsettings.json'
+    $settings = Get-Content $env:SKIPESTRO_CONFIG -Raw | ConvertFrom-Json
     $hc = $settings.Hc.Command
     $database = $settings.Worker.DatabasePath
     if ($Command -cnotmatch "^(start( $isVersion)?|stop|prepare $isVersion( $isVersion)?|switch $isVersion)$") {

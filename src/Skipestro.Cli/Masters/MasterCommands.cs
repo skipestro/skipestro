@@ -36,7 +36,7 @@ internal sealed class MasterCommands(ITerminal terminal, IElevation elevation, M
     {
         if (SemVersion.IsOlder(_version, place.Version))
         {
-            throw new CliException($"The master is at version {place.Version!.Split('+')[0]}, newer than this command, {_version}: run agentswarm upgrade.");
+            throw new CliException($"The master is at version {place.Version!.Split('+')[0]}, newer than this command, {_version}: run skipestro upgrade.");
         }
 
         ReleaseManifest manifest;
@@ -51,7 +51,7 @@ internal sealed class MasterCommands(ITerminal terminal, IElevation elevation, M
 
         if (!SemVersion.AreSame(manifest.Version, _version))
         {
-            throw new CliException($"{source.Location} has version {manifest.Version}, and this command is {_version}: run agentswarm upgrade first.");
+            throw new CliException($"{source.Location} has version {manifest.Version}, and this command is {_version}: run skipestro upgrade first.");
         }
 
         terminal.Write($"Installing the master {_version} as an administrator.");

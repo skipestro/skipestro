@@ -233,7 +233,7 @@ public sealed class TaskExecutorTests : IDisposable
         var runtime = new ScriptedRuntime(Run.Committing(), Run.Committing(), Run.Committing());
         var executor = Executor(db, runtime);
         var marker = Path.Combine(_remote.Root, "provisioned.txt");
-        var hook = $"Add-Content -LiteralPath '{marker}' -Value \"$env:AGENTSWARM_REPOSITORY $env:AGENTSWARM_TASK_ID $((Get-Location).Path)\"";
+        var hook = $"Add-Content -LiteralPath '{marker}' -Value \"$env:SKIPESTRO_REPOSITORY $env:SKIPESTRO_TASK_ID $((Get-Location).Path)\"";
         CommitHook(_remote.DefaultBranch, hook);
 
         foreach (var id in new[] { "t1", "t2" })
@@ -567,8 +567,8 @@ public sealed class TaskExecutorTests : IDisposable
     /// <summary>Commits a provisioning hook to the remote branch, leaving that branch checked out.</summary>
     private void CommitHook(string branch, params string[] lines)
     {
-        Directory.CreateDirectory(Path.Combine(_remote.RepositoryPath, ".agentswarm", "hooks"));
-        _remote.CommitFile(branch, ".agentswarm/hooks/provision-worker.ps1", string.Join(Environment.NewLine, lines));
+        Directory.CreateDirectory(Path.Combine(_remote.RepositoryPath, ".skipestro", "hooks"));
+        _remote.CommitFile(branch, ".skipestro/hooks/provision-worker.ps1", string.Join(Environment.NewLine, lines));
     }
 
     private TaskExecutor Executor(TestDatabase db, IAgentRuntime runtime, params string[] repositories) =>

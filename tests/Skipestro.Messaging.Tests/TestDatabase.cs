@@ -17,7 +17,7 @@ internal sealed class TestDatabase : IAsyncDisposable
 
     public static async Task<TestDatabase> CreateAsync(params Migration[] extra)
     {
-        var directory = Path.Combine(Path.GetTempPath(), "agentswarm-tests", Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(Path.GetTempPath(), "skipestro-tests", Guid.NewGuid().ToString("N"));
         var database = new SqliteDatabase(Path.Combine(directory, "test.db"));
         await SchemaMigrator.MigrateAsync(database, [MessagingSchema.Migration, .. extra]);
         return new TestDatabase(directory, database);

@@ -6,18 +6,18 @@
 
 .DESCRIPTION
     The worker is no service: it belongs to the user whose herdr shows its terminals. The master starts and closes it over
-    SSH once `agentswarm worker add` has set that up; else a person does, best in a herdr terminal of its own
+    SSH once `skipestro worker add` has set that up; else a person does, best in a herdr terminal of its own
     (README.md, "Installing a worker on Windows"). The user needs Git for Windows, PowerShell 7
     and herdr-core (hc).
 
     With -Target it copies the build and itself to that machine and runs there as the user of the SSH connection,
-    which has to work with a key. `agentswarm worker add` runs it so, after it has the master open a tunnel, through
+    which has to work with a key. `skipestro worker add` runs it so, after it has the master open a tunnel, through
     which that machine reaches NATS and the forge.
 
     It installs no agent, without which the worker gets no tasks: agents and what else the worker is to have, such as Docker, are
-    components, which `agentswarm worker apply` brings.
+    components, which `skipestro worker apply` brings.
 
-    What goes where, under %LOCALAPPDATA%\AgentSwarm\Worker of that user:
+    What goes where, under %LOCALAPPDATA%\Skipestro\Worker of that user:
       versions\          the worker, a folder per version; it fetches newer ones from the master by itself
       current            the version in use
       start.ps1          starts it and changes its version; Ctrl+C closes it
@@ -83,7 +83,7 @@ function Invoke-Remote([string]$Script) {
 
 if ($Target) {
     $quote = { "'$($args[0] -replace "'", "''")'" }
-    $staging = "agentswarm-install-$([Guid]::NewGuid().ToString('N'))"
+    $staging = "skipestro-install-$([Guid]::NewGuid().ToString('N'))"
     $package = Join-Path ([IO.Path]::GetTempPath()) $staging
     New-Item -ItemType Directory -Path $package | Out-Null
     try {
@@ -126,7 +126,7 @@ finally { Remove-Item `$folder -Recurse -Force }
     return
 }
 
-$root = Join-Path $env:LOCALAPPDATA 'AgentSwarm' 'Worker'
+$root = Join-Path $env:LOCALAPPDATA 'Skipestro' 'Worker'
 $versions = Join-Path $root 'versions'
 # Where the one version was before there could be several.
 $app = Join-Path $root 'app'
@@ -138,7 +138,7 @@ $sshKey = Join-Path $root 'ssh' 'id_ed25519'
 $running = Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($program)) -ErrorAction SilentlyContinue |
     Where-Object { ([string]$_.Path).StartsWith("$root\", [StringComparison]::OrdinalIgnoreCase) }
 if ($running) {
-    throw 'The worker is running: close it first, with `agentswarm worker stop` or with Ctrl+C in its terminal.'
+    throw 'The worker is running: close it first, with `skipestro worker stop` or with Ctrl+C in its terminal.'
 }
 
 function Remove-Paths([string[]]$Paths) {
@@ -148,7 +148,7 @@ function Remove-Paths([string[]]$Paths) {
 if ($Uninstall) {
     $programs = @($app, $versions, $start, $control, $settings)
     Remove-Paths ($RemoveData ? @($root) : $programs)
-    # Their settings are gone, so the next `agentswarm worker apply` has to install them again.
+    # Their settings are gone, so the next `skipestro worker apply` has to install them again.
     foreach ($file in Get-ChildItem (Join-Path $root 'data' 'components' '*' 'installed.json') -ErrorAction SilentlyContinue) {
         $record = Get-Content $file -Raw | ConvertFrom-Json -AsHashtable
         $record.pending = $true
@@ -200,7 +200,7 @@ Remove-Paths @($app)
 Get-ChildItem $versions -Directory | Where-Object Name -NE $version | ForEach-Object { Remove-Item $_.FullName -Recurse -Force }
 
 if (-not (Test-Path $sshKey)) {
-    ssh-keygen -q -t ed25519 -N '' -C "agentswarm-worker@$($env:COMPUTERNAME.ToLowerInvariant())" -f $sshKey
+    ssh-keygen -q -t ed25519 -N '' -C "skipestro-worker@$($env:COMPUTERNAME.ToLowerInvariant())" -f $sshKey
     if ($LASTEXITCODE -ne 0) {
         throw "ssh-keygen failed with exit code $LASTEXITCODE."
     }
@@ -249,7 +249,7 @@ $values.Worker.Workspaces = @(@($values.Worker.Workspaces) + $Workspaces | Where
 $values | ConvertTo-Json -Depth 10 | Set-Content -Path $settings -Encoding utf8NoBOM
 
 # Its key for NATS, by which the master lets it in; one there is stays.
-$env:AGENTSWARM_CONFIG = $settings
+$env:SKIPESTRO_CONFIG = $settings
 & (Join-Path $folder $program) nats-key
 if ($LASTEXITCODE -ne 0) { throw "The worker could not make its key for NATS (exit code $LASTEXITCODE)." }
 
@@ -260,7 +260,7 @@ if ($values.Worker.Repositories.Count + $values.Worker.Workspaces.Count -eq 0) {
 }
 
 if ($values.Agents.Count -eq 0) {
-    Write-Host "It has no agents, so it gets no tasks: 'agentswarm worker apply' brings them, as components."
+    Write-Host "It has no agents, so it gets no tasks: 'skipestro worker apply' brings them, as components."
 }
 
 Write-Host 'Its public SSH key, for the forge account it pushes as:'

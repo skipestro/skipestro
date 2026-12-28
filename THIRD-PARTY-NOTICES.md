@@ -1,7 +1,7 @@
 # Third-party notices
 
-AgentSwarm's .NET nodes ship with the third-party packages listed here. Each stays under its own license; the
-copyright notices and license texts below come with the copies distributed in AgentSwarm's builds.
+Skipestro's .NET nodes ship with the third-party packages listed here. Each stays under its own license; the
+copyright notices and license texts below come with the copies distributed in Skipestro's builds.
 
 ## MIT License
 
@@ -10,8 +10,8 @@ copyright notices and license texts below come with the copies distributed in Ag
 | Microsoft.Data.Sqlite | Copyright (c) .NET Foundation and Contributors |
 | Microsoft.Extensions.Configuration.Json, Microsoft.Extensions.Hosting, Microsoft.Extensions.Hosting.WindowsServices | Copyright (c) .NET Foundation and Contributors |
 | System.Security.Cryptography.ProtectedData | Copyright (c) .NET Foundation and Contributors |
-| System.CommandLine (used by the `agentswarm` command) | Copyright (c) .NET Foundation and Contributors |
-| Spectre.Console, Spectre.Console.Ansi (used by the `agentswarm` command) | Copyright (c) Patrik Svensson, Phil Scott, Nils Andresen, Cédric Luthi |
+| System.CommandLine (used by the `skipestro` command) | Copyright (c) .NET Foundation and Contributors |
+| Spectre.Console, Spectre.Console.Ansi (used by the `skipestro` command) | Copyright (c) Patrik Svensson, Phil Scott, Nils Andresen, Cédric Luthi |
 | Microsoft.Extensions.AI.Abstractions (used by the MCP SDK) | Copyright (c) .NET Foundation and Contributors |
 
 ```text

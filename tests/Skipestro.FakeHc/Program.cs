@@ -25,7 +25,7 @@ var log = args[0];
 var terminals = new Dictionary<string, JsonObject>();
 if (File.Exists(log + ".leftover"))
 {
-    terminals["t0"] = Terminal("t0", new JsonObject { ["agentswarm.worker"] = File.ReadAllText(log + ".leftover") });
+    terminals["t0"] = Terminal("t0", new JsonObject { ["skipestro.worker"] = File.ReadAllText(log + ".leftover") });
 }
 
 while (Console.ReadLine() is { } line)

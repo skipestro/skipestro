@@ -48,7 +48,7 @@ internal sealed class ComponentCommands(ITerminal terminal, ComponentLibrary lib
     {
         if (await library.ReadAsync(cancellationToken) is not { } index)
         {
-            terminal.Write("No components are published: do so with 'agentswarm components publish <folder>'.");
+            terminal.Write("No components are published: do so with 'skipestro components publish <folder>'.");
             return;
         }
 

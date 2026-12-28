@@ -34,7 +34,7 @@ internal sealed class WorkerDescriptions(string folder)
         var path = PathOf(id);
         if (!File.Exists(path))
         {
-            throw new CliException($"The worker '{id}' has no description in {path}: 'agentswarm worker export {id}' writes one from what it is now.");
+            throw new CliException($"The worker '{id}' has no description in {path}: 'skipestro worker export {id}' writes one from what it is now.");
         }
 
         try

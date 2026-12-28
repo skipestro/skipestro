@@ -77,7 +77,7 @@ start.SetAction((parsed, ct) => RunAsync(parsed, commands => commands.StartAsync
 var stop = new Command("stop", "Have the master close a worker and leave it so. A task it was running goes on when it starts again.") { name };
 stop.SetAction((parsed, ct) => RunAsync(parsed, commands => commands.StopAsync(parsed.GetValue(name)!, ct)));
 
-var plan = new Command("plan", "Show what differs between a worker and its description, ~/.agentswarm/workers/<id>.json.") { name };
+var plan = new Command("plan", "Show what differs between a worker and its description, ~/.skipestro/workers/<id>.json.") { name };
 plan.SetAction((parsed, ct) => RunSetupAsync(parsed, setup => setup.PlanAsync(parsed.GetValue(name)!, ct)));
 var now = new Option<bool>("--now") { Description = "Do not wait for the worker's task to end: it goes on afterwards." };
 var purge = new Option<bool>("--purge") { Description = "Have components that are removed take their data with them." };
@@ -140,7 +140,7 @@ versions.SetAction((parsed, ct) => RunUpgradeAsync(parsed, async upgrades =>
 var version = new Argument<string?>("version") { Description = "The version to go to; by default the latest.", Arity = ArgumentArity.ZeroOrOne };
 var restorePoint = new Option<bool>("--restore-point")
 {
-    Description = "First keep the whole swarm as it is, databases and programs, so that agentswarm rollback can go back to it.",
+    Description = "First keep the whole swarm as it is, databases and programs, so that skipestro rollback can go back to it.",
 };
 var upgrade = new Command("upgrade", "Bring this command, and the master and the dashboard if they are installed, to another version. Safe to run again.")
 {
@@ -216,11 +216,11 @@ removePointsElevated.SetAction((parsed, _) => RunRestoreElevatedAsync(parsed, re
     return Task.CompletedTask;
 }));
 
-var root = new RootCommand("Sets up AgentSwarm: the master, its catalog, its workers and its dashboard. Run it as the user whose Herdr shows them.")
+var root = new RootCommand("Sets up Skipestro: the master, its catalog, its workers and its dashboard. Run it as the user whose Herdr shows them.")
 {
     new Command("worker", "Workers and their machines.") { add, list, edit, plan, apply, export, start, stop, remove },
     new Command("components", "What workers can be equipped with, such as agents and Docker.") { publish, published, prepare, trust },
-    new Command("dashboard", "AgentSwarm in your Herdr app.") { install },
+    new Command("dashboard", "Skipestro in your Herdr app.") { install },
     new Command("master", "The master on this machine.")
     {
         installMaster, uninstallMaster, installElevated, uninstallElevated, savePointElevated, restorePointElevated, removePointsElevated,
@@ -228,7 +228,7 @@ var root = new RootCommand("Sets up AgentSwarm: the master, its catalog, its wor
     versions,
     upgrade,
     rollback,
-    new Command("restore-point", "The state of the whole swarm that agentswarm upgrade --restore-point kept.") { showPoint, removePoint },
+    new Command("restore-point", "The state of the whole swarm that skipestro upgrade --restore-point kept.") { showPoint, removePoint },
     installSelf,
 };
 foreach (var command in CatalogCommandLine.Create(RunCatalogAsync))
@@ -355,7 +355,7 @@ Task<int> AnswerAsync(ParseResult parsed, Func<IMasterService, IInstallScript, A
         await run(new WindowsMasterService(), new InstallScript(new SystemPrograms()), report);
     });
 
-static string UserFolder() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agentswarm");
+static string UserFolder() => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".skipestro");
 
 static async Task<int> GuardAsync(Func<Task> run)
 {

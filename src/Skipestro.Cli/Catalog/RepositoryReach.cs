@@ -61,7 +61,7 @@ internal sealed class RepositoryReach(IPrograms programs, IMaster master)
     private static string Script(string name, RepositoryInfo repository) =>
         $$"""
         $name = {{RemoteScripts.Quote(name)}}
-        $worker = (Get-Content (Join-Path $env:LOCALAPPDATA 'AgentSwarm' 'Worker' 'appsettings.json') -Raw | ConvertFrom-Json -AsHashtable)['Worker']
+        $worker = (Get-Content (Join-Path $env:LOCALAPPDATA 'Skipestro' 'Worker' 'appsettings.json') -Raw | ConvertFrom-Json -AsHashtable)['Worker']
         $own = if ($worker['Repositories']) { $worker['Repositories'][$name] }
         $key = if ($own -and $own.ContainsKey('SshKeyPath')) { $own['SshKeyPath'] } else { $worker['SshKeyPath'] }
         $env:GIT_TERMINAL_PROMPT = '0'

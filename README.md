@@ -1,4 +1,4 @@
-# AgentSwarm
+# Skipestro
 
 A master node schedules coding tasks onto worker nodes; each worker runs a session of a coding agent, such as Claude Code, for the task in a
 git worktree and reports its progress, result and cost back over NATS JetStream. What it does today: a master and
@@ -7,7 +7,7 @@ pull requests followed through review to the merge, questions from the agent ans
 the tasks and starts failed ones again, and scripts that install the master as a Windows service and workers for a user
 of theirs, with repositories provisioning workers through hooks. How it works and why is in [wiki/](wiki/INDEX.md); work
 still to do is in the issues, ideas not yet decided on the
-[Roadmap](http://localhost:3300/Its-my-diy/AgentSwarm/wiki/Roadmap) wiki page.
+[Roadmap](http://localhost:3300/Its-my-diy/Skipestro/wiki/Roadmap) wiki page.
 
 ## Layout
 
@@ -16,7 +16,7 @@ still to do is in the issues, ideas not yet decided on the
 | `src/Skipestro.Contracts` | Message envelope, message types and NATS subjects shared by master and worker |
 | `src/Skipestro.Messaging` | SQLite storage, transactional outbox and inbox, NATS publishing and consuming |
 | `src/Skipestro.Master` | Master: task API, worker registry, scheduler, worker event handling |
-| `src/Skipestro.Cli` | The `agentswarm` command, which sets up the catalog and workers on other machines |
+| `src/Skipestro.Cli` | The `skipestro` command, which sets up the catalog and workers on other machines |
 | `src/Skipestro.Worker` | Worker: git worktrees, sessions in herdr terminals, task execution |
 | `tests/` | .NET tests, including full-cycle tests with a fake herdr-core |
 | `compose.yaml` | Local NATS server with JetStream |
@@ -59,14 +59,14 @@ dotnet run --project src/Skipestro.Cli -- --key-file src/Skipestro.Master/data/a
 Whoever calls the master has to send its [key](#the-key-of-the-api). This master made its own beside its database; that of an installed one is found
 without `--key-file`.
 
-[Installed](#installing-the-command), that program is on the PATH as `agentswarm`, as which it goes here from now on. `agentswarm repository`, `agentswarm workspace` and
-`agentswarm forge` each `add`, `list`, `edit` and `remove`; at a terminal they ask for what is not given, and `--help` tells the options.
+[Installed](#installing-the-command), that program is on the PATH as `skipestro`, as which it goes here from now on. `skipestro repository`, `skipestro workspace` and
+`skipestro forge` each `add`, `list`, `edit` and `remove`; at a terminal they ask for what is not given, and `--help` tells the options.
 The catalog is in the master's database and changes while it runs. What unfinished tasks need cannot be removed. The commands use the API: `GET /catalog`, and
 `PUT` and `DELETE` on `/repositories/<name>`, `/workspaces/<name>` and `/forges/<name>`, an entry always as a whole. A catalog in the settings (`Master:Repositories`, `Master:Workspaces`, `Master:Forges`), where it used to be, is taken over at the first start
 with one and not read again; take it out of there then, the tokens above all.
 
 Task branches are named once, when a task is created, from a template: `Master:BranchTemplate`
-(`agent/{issue}-{slug}` in `appsettings.json`), or a repository's own (`agentswarm repository edit app --branch-template "feature/{issue}-{slug}"`). A template takes `{issue}`
+(`agent/{issue}-{slug}` in `appsettings.json`), or a repository's own (`skipestro repository edit app --branch-template "feature/{issue}-{slug}"`). A template takes `{issue}`
 (the issue number), `{slug}` (the title in lower-case Latin letters and digits, joined by hyphens, at most 40
 characters), `{taskId}`, `{shortId}` (the id's first eight characters) and `{repo}`. When the template gives no
 usable name (the task has no issue, the title is mostly not in Latin letters, the name is longer than 100
@@ -127,31 +127,31 @@ A repository of the app that is in the catalog with an SSH URL goes on over SSH 
 URL it was given to its worker with, also when a review sends it back, so take the deploy keys out on GitHub only once the tasks from before are done:
 
 ```shell
-agentswarm repository edit app --url https://github.com/team/app.git
+skipestro repository edit app --url https://github.com/team/app.git
 ```
 
 Then tell the master about the forge and put the repository on it:
 
 ```powershell
-agentswarm forge add forgejo --type forgejo --url https://forgejo.example/    # asks for the token and whom commits are by
-agentswarm forge add github --type github --url https://github.com/           # or a GitHub Enterprise Server
-agentswarm forge add github --type github --url https://github.com/ --app-id 123456 --app-key-file C:\path\app.pem    # as an app
-agentswarm repository add                                      # choose from those the master can write to
-agentswarm repository add app --project team/app               # or name one
+skipestro forge add forgejo --type forgejo --url https://forgejo.example/    # asks for the token and whom commits are by
+skipestro forge add github --type github --url https://github.com/           # or a GitHub Enterprise Server
+skipestro forge add github --type github --url https://github.com/ --app-id 123456 --app-key-file C:\path\app.pem    # as an app
+skipestro repository add                                      # choose from those the master can write to
+skipestro repository add app --project team/app               # or name one
 ```
 
 The clone URL and the base branch are the forge's unless given. `repository add` then tries from every worker's machine whether its worker gets at the
-repository and, over SSH, may push to it, and shows the key that has to be let in where it does not; `agentswarm repository check app` tries again.
+repository and, over SSH, may push to it, and shows the key that has to be let in where it does not; `skipestro repository check app` tries again.
 For a repository of a GitHub App it tells whether GitHub gives the master a token and whether the workers' machines reach GitHub.
 
 The agents' commits are by the name and e-mail address given with the forge (`--author-name`, `--author-email`). The forge goes by the address alone in telling whose a commit is, so it should be one of the bot's account; anything else is shown without a
 profile. On GitHub that is an address added to the account, or, to give away none, the one GitHub makes: `<id>+<login>@users.noreply.github.com`,
 where `https://api.github.com/users/<login>` tells the id. The login of an app is `<app>[bot]`, with the name from its address on GitHub, and the id is under
-`https://api.github.com/users/<app>%5Bbot%5D`; the app's own id does not do. `agentswarm forge edit` changes them. A forge added before they were asked for has none, and its
-commits are by `agentswarm@localhost` until then; `agentswarm forge list` shows it.
+`https://api.github.com/users/<app>%5Bbot%5D`; the app's own id does not do. `skipestro forge edit` changes them. A forge added before they were asked for has none, and its
+commits are by `skipestro@localhost` until then; `skipestro forge list` shows it.
 
 The token, or the app's key, is kept encrypted for the account the master runs as, and never shown again; the `.pem` file is not needed any more.
-`agentswarm forge edit` takes another, also a key in place of a token. A master on Linux cannot keep it: there the forge goes into the
+`skipestro forge edit` takes another, also a key in place of a token. A master on Linux cannot keep it: there the forge goes into the
 settings (`Master:Forges:forgejo:Url`, `:Token`, `:AuthorName` and `:AuthorEmail`; for an app its id in `:AppId` and the text of its key in `:Token`), where the address and the token stay.
 
 The master takes no issue by itself unless `Master:ImportLabel` names a label, `agent` for example. Each open issue with that label then becomes a
@@ -174,8 +174,8 @@ cancels the task. Issues are polled every minute and pull requests every two
 minutes (`Master:IssuePollInterval`, `Master:PullRequestPollInterval`).
 
 The master sends the author of commits with each task and the worker writes it into the repository's cached clone, with its id added to the name, as in
-`AgentSwarm bot [worker-1]`; it needs no settings for it. Commits in a
-repository that is not on a forge are by `AgentSwarm [<worker id>] <agentswarm@localhost>`. To have the task
+`Skipestro bot [worker-1]`; it needs no settings for it. Commits in a
+repository that is not on a forge are by `Skipestro [<worker id>] <skipestro@localhost>`. To have the task
 branches go away once their pull requests are merged, turn on *Delete pull request branch after merge by default*
 (on GitHub *Automatically delete head branches*) in each repository's settings.
 
@@ -205,39 +205,39 @@ its running tasks go to other workers, which continue from the pushed branches i
 ### The key of the API
 
 The API and the MCP server answer only who sends the master's key as a bearer token; only `GET /health` and `GET /version` need none. The key is in
-`C:\ProgramData\AgentSwarm\Access\api-key`, which administrators and whoever installed the master can read. The user of a worker on the same machine
-cannot, so an agent does not get at the API. `agentswarm master install --user <name>` lets another person in as well.
+`C:\ProgramData\Skipestro\Access\api-key`, which administrators and whoever installed the master can read. The user of a worker on the same machine
+cannot, so an agent does not get at the API. `skipestro master install --user <name>` lets another person in as well.
 
-The `agentswarm` command and the panel in Herdr read the file themselves. Claude Code gets the header from the command, so that the key is in no settings file:
+The `skipestro` command and the panel in Herdr read the file themselves. Claude Code gets the header from the command, so that the key is in no settings file:
 
 ```powershell
-claude mcp add-json agentswarm '{"type":"http","url":"http://localhost:5080/mcp","headersHelper":"agentswarm mcp-headers"}' -s user
+claude mcp add-json skipestro '{"type":"http","url":"http://localhost:5080/mcp","headersHelper":"skipestro mcp-headers"}' -s user
 ```
 
 For calls by hand, as further down, in Git Bash:
 
 ```shell
-AUTH="Authorization: Bearer $(cat /c/ProgramData/AgentSwarm/Access/api-key)"
+AUTH="Authorization: Bearer $(cat /c/ProgramData/Skipestro/Access/api-key)"
 ```
 
-For another key, remove the file and restart the service `AgentSwarm-Master`, as an administrator.
+For another key, remove the file and restart the service `Skipestro-Master`, as an administrator.
 
 ### Keys for NATS
 
-An installed NATS server lets in only nodes with a key of their own. The master, the `agentswarm` command and every worker make theirs themselves, and
-`agentswarm worker add` tells the master the public half of a worker's; there is nothing to copy by hand. A worker may then send its own messages and
-read its own commands and the releases, no more. `agentswarm components` uses `C:\ProgramData\AgentSwarm\Access\nats-components.key`, which the same people can read
+An installed NATS server lets in only nodes with a key of their own. The master, the `skipestro` command and every worker make theirs themselves, and
+`skipestro worker add` tells the master the public half of a worker's; there is nothing to copy by hand. A worker may then send its own messages and
+read its own commands and the releases, no more. `skipestro components` uses `C:\ProgramData\Skipestro\Access\nats-components.key`, which the same people can read
 as the key of the API. The server of `compose.yaml` asks for no keys.
 
 An installation whose NATS lets everybody in yet, or whose workers have no keys, is brought there in this order, so that no worker is locked out:
 
-1. Run `agentswarm upgrade`, and wait until the workers are at its version, with which they make their keys.
-2. Run `agentswarm worker add user@host` for every worker, which may go on running. It says that NATS lets the worker in with its own key.
-3. Run `agentswarm master install`. From then on NATS asks for keys.
+1. Run `skipestro upgrade`, and wait until the workers are at its version, with which they make their keys.
+2. Run `skipestro worker add user@host` for every worker, which may go on running. It says that NATS lets the worker in with its own key.
+3. Run `skipestro master install`. From then on NATS asks for keys.
 
-A worker that was off meanwhile comes too late to update itself: `agentswarm worker stop <id>`, then `agentswarm worker add user@host`, which installs the
+A worker that was off meanwhile comes too late to update itself: `skipestro worker stop <id>`, then `skipestro worker add user@host`, which installs the
 new version and hands over its key. If a worker's key may be known to others, close the worker, remove `data\nats.key` in its folder, start it, which makes
-another that NATS does not know yet, and run `agentswarm worker add` again.
+another that NATS does not know yet, and run `skipestro worker add` again.
 
 A worker's agent runs as the worker's user and can read its key, so it can pass itself off as that one worker.
 
@@ -305,8 +305,8 @@ scripts, docs) with the member repositories in fixed folders inside it. Every re
 catalog entry of its own; the workspace says where the members go:
 
 ```powershell
-agentswarm workspace add shop                                  # choose them from lists
-agentswarm workspace add shop --root shop --member backend --member frontend --member deploy=ops/deploy
+skipestro workspace add shop                                  # choose them from lists
+skipestro workspace add shop --root shop --member backend --member frontend --member deploy=ops/deploy
 ```
 
 A task is on a repository, which it works on alone, or on a workspace, whose root and members it gets all. For another set of
@@ -335,8 +335,8 @@ A worker tells the master its components: its agents, the tools it has and its p
 them ready gets such a task:
 
 ```powershell
-agentswarm repository edit app --require windows               # any task with app in its working copy
-agentswarm workspace edit shop --require docker                # any task on the workspace, beyond what its repositories need
+skipestro repository edit app --require windows               # any task with app in its working copy
+skipestro workspace edit shop --require docker                # any task on the workspace, beyond what its repositories need
 ```
 
 A single task can need more: labels such as `requires:gpu` on its issue (`Master:RequirementLabelPrefix`), or `requires` in `POST /tasks` and
@@ -344,7 +344,7 @@ in the MCP tools `create_task` and `queue_draft`. They add to what the catalog r
 
 A task no worker is equipped for stays queued and is listed under "Needs your attention" with what each worker lacks.
 
-A tool is a folder in `components\` next to the worker's database (`%LOCALAPPDATA%\AgentSwarm\Worker\data\components` for an
+A tool is a folder in `components\` next to the worker's database (`%LOCALAPPDATA%\Skipestro\Worker\data\components` for an
 installed worker; `Worker:ComponentsPath` names another place), called as repositories ask for it, in lower case:
 
 - `component.json`, an object with an optional `description`. With nothing else in the folder the component is always ready, which makes it
@@ -369,13 +369,13 @@ ready. The worker checks its agents and components when it starts and every `Wor
 Components are kept in a folder of their own, best a git repository, and published for all workers through the master's NATS:
 
 ```powershell
-agentswarm components publish D:\Repositories\my-components   # signs them and replaces all that were published
-agentswarm components list
+skipestro components publish D:\Repositories\my-components   # signs them and replaces all that were published
+skipestro components list
 ```
 
-The first time this makes the key they are signed with, `~\.agentswarm\component-key.pem`: keep it safe, as whoever has it can run
+The first time this makes the key they are signed with, `~\.skipestro\component-key.pem`: keep it safe, as whoever has it can run
 programs on your workers. Components signed by somebody else are refused until you trust their public key with
-`agentswarm components trust <file>`. Beside the description, `component.json` can name parameters a person sets for each worker:
+`skipestro components trust <file>`. Beside the description, `component.json` can name parameters a person sets for each worker:
 
 ```json
 {
@@ -391,8 +391,8 @@ programs on your workers. Components signed by somebody else are refused until y
 A parameter may have a `default`; `setting` is where its value goes in the worker's settings, which a `secret` needs. `detect` names
 settings that show that a worker has the component already; they go with it when it is removed.
 
-What a worker is to have stands in its description, `~\.agentswarm\workers\<id>.json` of whoever sets it up. `agentswarm worker add`
-writes it, `agentswarm worker export <id>` does so for a worker from before:
+What a worker is to have stands in its description, `~\.skipestro\workers\<id>.json` of whoever sets it up. `skipestro worker add`
+writes it, `skipestro worker export <id>` does so for a worker from before:
 
 ```json
 {
@@ -404,14 +404,14 @@ writes it, `agentswarm worker export <id>` does so for a worker from before:
 ```
 
 ```powershell
-agentswarm worker edit laptop      # choose its repositories, workspaces and components from lists, then apply
-agentswarm worker plan laptop      # what differs between the worker and its description
-agentswarm worker apply laptop     # installs, changes and removes what differs; asks for secrets and keeps them on the worker alone
+skipestro worker edit laptop      # choose its repositories, workspaces and components from lists, then apply
+skipestro worker plan laptop      # what differs between the worker and its description
+skipestro worker apply laptop     # installs, changes and removes what differs; asks for secrets and keeps them on the worker alone
 ```
 
 `apply` closes the worker meanwhile and starts it again. A worker with a task is left alone unless you add `--now`; the task then goes
 on afterwards. A component goes from the worker with its line in the description: its data stays unless you add `--purge`, and one
-that was there before AgentSwarm installed it only loses its settings. `--renew-secrets <component>` asks for new secrets. A new
+that was there before Skipestro installed it only loses its settings. `--renew-secrets <component>` asks for new secrets. A new
 version that was published reaches a worker with the next `apply`.
 
 For this a component's folder may hold further scripts for PowerShell 7. They run in the component's folder on the worker, as its user;
@@ -421,8 +421,8 @@ For this a component's folder may hold further scripts for PowerShell 7. They ru
   for the worker, such as `{ "Agents": { "qwen": { "Command": "..." } } }`; they go with the component, and `null` takes a setting out. Exit
   code 10 says that an administrator has to run `install-admin.ps1` first.
 - `install-admin.ps1` is what needs an administrator. `apply` then tells the command to have it run:
-  `agentswarm components prepare <component> --worker <id> --target <administrator>@<machine>`.
-- `uninstall.ps1` takes the component off again; `AGENTSWARM_PURGE` is `1` if its data is to go too.
+  `skipestro components prepare <component> --worker <id> --target <administrator>@<machine>`.
+- `uninstall.ps1` takes the component off again; `SKIPESTRO_PURGE` is `1` if its data is to go too.
 - `run.ps1` runs as long as the worker does. It writes one line once it is up, for which the worker waits up to a minute, and has to end when
   its input is closed.
 
@@ -441,10 +441,10 @@ A panel for the Herdr app lists your projects with their workspaces and the sess
 Code session, whose tab is named after its first message. With the app running, and as the user it belongs to:
 
 ```shell
-agentswarm dashboard install
+skipestro dashboard install
 ```
 
-From a clone it is `dotnet run --project src/Skipestro.Cli -- dashboard install`. From then on `agentswarm upgrade` brings the panel to newer versions. Its open copies
+From a clone it is `dotnet run --project src/Skipestro.Cli -- dashboard install`. From then on `skipestro upgrade` brings the panel to newer versions. Its open copies
 start anew then, and text not sent yet is lost.
 
 List the projects in `~/.config/herdr-app/projects.json`, as in [herdr/projects.example.json](herdr/projects.example.json):
@@ -454,9 +454,9 @@ the file within seconds. It comes in a layout of its own, `projects`; `ctrl-shif
 "Workers", the last list of the side bar, shows for each worker whether it is online, its version, and its task with the latest event; a click on the
 task opens the agent's terminal while there is one. The menu beside the version starts and stops the worker, if the master
 knows its machine; a stopped worker's task waits until it is started again. A red `(!)` at
-the version tells of a failed update, with the reason in its tooltip, and the menu then offers to try again with "Update". `agentswarm dashboard install` adds the list to a layout from before it too.
+the version tells of a failed update, with the reason in its tooltip, and the menu then offers to try again with "Update". `skipestro dashboard install` adds the list to a layout from before it too.
 
-"AgentSwarm Dashboard" at the top of the panel, which also tells of a newer version of the master, opens a tab with a
+"Skipestro Dashboard" at the top of the panel, which also tells of a newer version of the master, opens a tab with a
 board of the master's tasks. A click on a card opens the agent's terminal, or the pull request or the issue once the terminal is gone. A card shows the task's agent, its tokens (in
 and out together, cache reads included) and their cost, if the model has a price, then for a task at work how
 long its run has been going on, for any other how long ago it changed. Tasks of any project that wait for you, stopped
@@ -471,11 +471,11 @@ its repositories along to the agent, with any other remarks. Until then they sta
 
 ### Repository hooks
 
-A repository tells workers what working on it needs with scripts under `.agentswarm/hooks/`, named after the event
-they handle. The one there is so far, `.agentswarm/hooks/provision-worker.ps1`, installs what the repository needs on
+A repository tells workers what working on it needs with scripts under `.skipestro/hooks/`, named after the event
+they handle. The one there is so far, `.skipestro/hooks/provision-worker.ps1`, installs what the repository needs on
 the worker's machine: SDKs, package managers, tools. Before a session starts, the worker runs it for each repository
 of the task's working copy, in PowerShell 7 (`pwsh -NoProfile -NonInteractive -File`), in the repository's worktree,
-with `AGENTSWARM_REPOSITORY` and `AGENTSWARM_TASK_ID` set.
+with `SKIPESTRO_REPOSITORY` and `SKIPESTRO_TASK_ID` set.
 
 - The hook is read from the base branch, never from the task branch, so only what was merged runs on the machine.
 - It runs when the worker first meets it and again whenever it changes; write it so that running it twice does no
@@ -493,7 +493,7 @@ installer too, which knows nothing of repositories. A repository describes it in
 once on each worker, and again when it changes. This repository's installs the .NET SDK:
 
 ```powershell
-pwsh .agentswarm/setup-worker.ps1
+pwsh .skipestro/setup-worker.ps1
 ```
 
 The tests that start containers also need Docker, a [component](#components) of the worker.
@@ -527,7 +527,7 @@ profile may have to sign in again to get winget, but not the rest.
 
 ## Installing the command
 
-The `agentswarm` command is installed for a person, without administrator rights, into `%LOCALAPPDATA%\Programs\AgentSwarm\Cli`. In PowerShell 7:
+The `skipestro` command is installed for a person, without administrator rights, into `%LOCALAPPDATA%\Programs\Skipestro\Cli`. In PowerShell 7:
 
 ```powershell
 pwsh deploy/publish.ps1       # self-contained build into artifacts/publish
@@ -539,10 +539,10 @@ are looked for; by default that is this project's package in Forgejo. From then 
 dashboard in Herdr where they are installed:
 
 ```powershell
-agentswarm versions           # what is installed, and what there is
-agentswarm upgrade            # to the latest version
-agentswarm upgrade 0.112.0    # or to another that is no older than the installed one
-agentswarm upgrade --source artifacts/publish/release   # to a build of your own, which has to be signed
+skipestro versions           # what is installed, and what there is
+skipestro upgrade            # to the latest version
+skipestro upgrade 0.112.0    # or to another that is no older than the installed one
+skipestro upgrade --source artifacts/publish/release   # to a build of your own, which has to be signed
 ```
 
 If it is cut short, run it again and it goes on. Other people of the machine run it for their own command and dashboard. The master is upgraded only once, and only that
@@ -553,13 +553,13 @@ takes an administrator, whom Windows asks for.
 To try a build and be able to leave it again, make a restore point of the whole swarm on the way. There is one at a time:
 
 ```powershell
-agentswarm upgrade --restore-point   # keeps databases and programs of the master, its workers and this command, then upgrades
-agentswarm rollback                  # brings all of them, and the dashboard in Herdr, back to that
-agentswarm restore-point show        # what is kept
-agentswarm restore-point remove      # frees the space: some 320 MB on the master's machine and 85 MB for every worker
+skipestro upgrade --restore-point   # keeps databases and programs of the master, its workers and this command, then upgrades
+skipestro rollback                  # brings all of them, and the dashboard in Herdr, back to that
+skipestro restore-point show        # what is kept
+skipestro restore-point remove      # frees the space: some 320 MB on the master's machine and 85 MB for every worker
 ```
 
-It is run on the master's machine by a person whose `ssh` gets to all workers without a password, as `agentswarm worker add` needs it. The installed version has to know
+It is run on the master's machine by a person whose `ssh` gets to all workers without a password, as `skipestro worker add` needs it. The installed version has to know
 restore points already, and master, workers and command have to be at the same one. Neither command begins while a worker has a task or cannot be reached. A rollback
 that is cut short goes on when it is run again. The databases it replaces are kept, as `undone-…` beside the restore point, until the next rollback.
 
@@ -576,7 +576,7 @@ The master node installs as two Windows services, NATS and the master, from a [s
 [command](#installing-the-command). It needs PowerShell 7 and winget ([Preparing a machine](#preparing-a-machine)); Windows asks for an administrator:
 
 ```powershell
-agentswarm master install   # fetches the release, installs the NATS server through winget, registers and starts both services
+skipestro master install   # fetches the release, installs the NATS server through winget, registers and starts both services
 ```
 
 A build that is not signed is installed by the script behind it, `pwsh deploy/install-master.ps1`, as administrator after `deploy/publish.ps1`. It puts no last version back.
@@ -589,35 +589,35 @@ built, as in `0.114.0-feat-x.3.wip-20261227-201530`, so that it can be upgraded 
 as their product version, with the commit after a `+`; the installers print it, the master serves its own at
 `GET /version` and each worker's in `GET /workers`; Herdr shows both.
 
-The programs go to `C:\Program Files\AgentSwarm`, the data and the settings to `C:\ProgramData\AgentSwarm`, which only administrators can look into. The
-master's settings are in `C:\ProgramData\AgentSwarm\Master\appsettings.json`, written once and
-readable only by the service and administrators; a change there takes `Restart-Service AgentSwarm-Master`. The catalog is in its database and
+The programs go to `C:\Program Files\Skipestro`, the data and the settings to `C:\ProgramData\Skipestro`, which only administrators can look into. The
+master's settings are in `C:\ProgramData\Skipestro\Master\appsettings.json`, written once and
+readable only by the service and administrators; a change there takes `Restart-Service Skipestro-Master`. The catalog is in its database and
 needs no restart. The installer waits for `http://localhost:5080/health`.
 
-`agentswarm upgrade` upgrades the programs and keeps the data and the settings; `agentswarm master install` repairs an installation. The master is off
+`skipestro upgrade` upgrades the programs and keeps the data and the settings; `skipestro master install` repairs an installation. The master is off
 for a moment, and the workers go on meanwhile. A version that does not come up gives way to the last one, with the database from before, of which the last two copies are kept
-in `C:\ProgramData\AgentSwarm\Master\backup`. `agentswarm master uninstall` removes the services and the programs, with `--remove-data` the data and the settings too;
+in `C:\ProgramData\Skipestro\Master\backup`. `skipestro master uninstall` removes the services and the programs, with `--remove-data` the data and the settings too;
 the NATS winget package stays.
 Both services listen on localhost only; a worker on another machine reaches them through an SSH tunnel
 ([Installing a worker on Windows](#installing-a-worker-on-windows)). NATS logs to
-`C:\ProgramData\AgentSwarm\NATS\nats.log`, the master to the Application event log (warnings and errors).
+`C:\ProgramData\Skipestro\NATS\nats.log`, the master to the Application event log (warnings and errors).
 
 ### Signed releases
 
-`agentswarm upgrade` and the workers of a master take only builds that were signed.
+`skipestro upgrade` and the workers of a master take only builds that were signed.
 Once, on the machine that builds, make the key and commit its public half:
 
 ```powershell
 pwsh deploy/new-release-key.ps1
 ```
 
-The private half stays in `~\.agentswarm\release-key.pem`; keep a copy, since nodes accept nothing signed with another key.
+The private half stays in `~\.skipestro\release-key.pem`; keep a copy, since nodes accept nothing signed with another key.
 From then on `publish.ps1` signs what it builds and puts the whole of it into `artifacts/publish/release`. An installed master tells of
 newer versions if its settings name an `https` address that serves the files (`http` on localhost will do), as those of a master
 first installed from one do:
 
 ```json
-"Master": { "Releases": { "Source": "http://localhost:3300/api/packages/Its-my-diy/generic/agentswarm/latest" } }
+"Master": { "Releases": { "Source": "http://localhost:3300/api/packages/Its-my-diy/generic/skipestro/latest" } }
 ```
 
 That address is where `release.ps1` publishes to, the packages of Forgejo:
@@ -628,14 +628,14 @@ pwsh deploy/release.ps1
 
 It releases what is on Forgejo's `master` and nothing else: runs all tests, builds, signs, and uploads the release under its
 version and as `latest`. If it was cut off, run it again. It needs a Forgejo token with the scope `write:package`, of a user
-who may write to the organization, in `~\.agentswarm\forgejo-token`.
+who may write to the organization, in `~\.skipestro\forgejo-token`.
 
 Every release takes some 200 MB, in Forgejo's backups too. A cleanup rule in the organization's settings (**Packages**)
 removes old ones: type *Generic*, apply the pattern to the full package name, keep the most recent 3 and those matching
-`agentswarm/latest`, remove those matching `agentswarm/.+`.
+`skipestro/latest`, remove those matching `skipestro/.+`.
 
 The master looks there every minute. The dashboard in Herdr shows its version and tells of a newer one; without
-Herdr, `GET /update` does. Installing it is for `agentswarm upgrade`.
+Herdr, `GET /update` does. Installing it is for `skipestro upgrade`.
 
 ## Installing a worker on Windows
 
@@ -643,19 +643,19 @@ A worker that runs its sessions in herdr terminals belongs to the user whose her
 administrator rights, on this machine or over SSH on another one. On the worker's
 machine that user needs Git for Windows, PowerShell 7 and herdr-core; [Preparing a machine](#preparing-a-machine) installs the first two and has a script for the SSH server.
 The agents it runs, without which it gets no tasks, are published [components](#components) and so is Docker. For a Windows machine reachable
-by SSH with a key, `agentswarm worker add` does all of it:
+by SSH with a key, `skipestro worker add` does all of it:
 
 ```powershell
-agentswarm worker add agent@laptop --repository test-repo --component claude   # as the user whose Herdr shows the worker, no administrator
-agentswarm worker apply <id>                                # brings it to its description, see Components
-agentswarm worker list                                      # the workers, and the master's tunnels to their machines
-agentswarm worker stop <id>                                 # closes it until `agentswarm worker start <id>`
-agentswarm worker remove <id>                               # closes the tunnel; the worker stays installed there
+skipestro worker add agent@laptop --repository test-repo --component claude   # as the user whose Herdr shows the worker, no administrator
+skipestro worker apply <id>                                # brings it to its description, see Components
+skipestro worker list                                      # the workers, and the master's tunnels to their machines
+skipestro worker stop <id>                                 # closes it until `skipestro worker start <id>`
+skipestro worker remove <id>                               # closes the tunnel; the worker stays installed there
 ```
 
 It adds the machine to Herdr, lets the master's key in there for port forwarding and for starting and stopping the worker,
 has the master open its tunnel to NATS and the forge (`--port` adds ports), installs the worker, has [NATS let it in](#keys-for-nats) and has the master start it.
-A new worker's repositories, workspaces and components are chosen from lists unless they are given; `agentswarm worker edit <id>` changes them later.
+A new worker's repositories, workspaces and components are chosen from lists unless they are given; `skipestro worker edit <id>` changes them later.
 Every step is skipped where it is done already, so run it again after a failure, or, with the worker stopped, to change its
 settings. The worker's user must not be an administrator there.
 
@@ -666,17 +666,17 @@ starts again.
 
 A worker on the master's own machine is set up the same way, for a user of its own and with an SSH server here
 (`deploy/setup-ssh-server.ps1`, [Preparing a machine](#preparing-a-machine)):
-`agentswarm worker add agent@localhost`. It gets no tunnel, as it reaches everything without one.
+`skipestro worker add agent@localhost`. It gets no tunnel, as it reaches everything without one.
 
 To do without the master's hand on it, or to set further options, run the worker's installer itself; an installed NATS server lets it in only after
-`agentswarm worker add`:
+`skipestro worker add`:
 
 ```powershell
 pwsh deploy/publish.ps1                                                   # if not built yet
 pwsh deploy/install-herdr-worker.ps1 -Repositories test-repo              # or -Workspaces shop; -Target agent@laptop: there
 ```
 
-The worker's settings are in `%LOCALAPPDATA%\AgentSwarm\Worker\appsettings.json` on its machine, its agents under `Agents`,
+The worker's settings are in `%LOCALAPPDATA%\Skipestro\Worker\appsettings.json` on its machine, its agents under `Agents`,
 each with its program, model and credentials, which the agent's component puts there. A further setting of Qwen Code, such as the
 context size of a model it does not know, goes into `data\qwen\settings.json` beside the worker's settings. Add the public key the
 installer prints to the forge account the worker pushes as.
@@ -684,7 +684,7 @@ installer prints to the forge account the worker pushes as.
 A worker the master does not start is started in a terminal of its machine, best in Herdr; `Ctrl+C` closes it:
 
 ```powershell
-pwsh -NoProfile -File "$env:LOCALAPPDATA\AgentSwarm\Worker\start.ps1"
+pwsh -NoProfile -File "$env:LOCALAPPDATA\Skipestro\Worker\start.ps1"
 ```
 
 After an upgrade of the master it brings the workers it runs to its own version: the new one is fetched and tried on a copy
@@ -696,7 +696,7 @@ This takes a [signed release](#signed-releases).
 
 Running the installer again, with the worker stopped, upgrades it by hand and keeps the settings. `-Uninstall` removes the program and the settings, so that the next install
 needs `-Repositories` or `-Workspaces`; the SSH key and the data go only with `-Uninstall -RemoveData`. What components installed stays, and
-`agentswarm worker apply` gives a worker installed again their settings; to be rid of them, take them out with it before.
+`skipestro worker apply` gives a worker installed again their settings; to be rid of them, take them out with it before.
 
 ## Tests
 

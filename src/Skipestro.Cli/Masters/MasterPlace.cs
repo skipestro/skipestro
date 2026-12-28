@@ -7,8 +7,8 @@ namespace Skipestro.Cli.Masters;
 internal sealed record MasterPlace(string InstallRoot, string DataRoot)
 {
     public static MasterPlace Default { get; } = new(
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AgentSwarm"),
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "AgentSwarm"));
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Skipestro"),
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Skipestro"));
 
     internal Func<string, string?> VersionOf { get; init; } = path => FileVersionInfo.GetVersionInfo(path).ProductVersion;
 

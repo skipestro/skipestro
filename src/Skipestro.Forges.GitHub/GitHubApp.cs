@@ -132,7 +132,7 @@ internal sealed class GitHubApp : IDisposable
             [{ SuspendedAt: not null } suspended] => throw new ForgeException($"The installation of the GitHub App for {suspended.Account.Login} is suspended.") { Refused = true },
             [var one] => one,
             _ => throw new ForgeException(
-                $"The GitHub App is installed for several accounts, of which AgentSwarm can use one only: {string.Join(", ", installations.Select(i => i.Account.Login))}.") { Refused = true },
+                $"The GitHub App is installed for several accounts, of which Skipestro can use one only: {string.Join(", ", installations.Select(i => i.Account.Login))}.") { Refused = true },
         };
     }
 

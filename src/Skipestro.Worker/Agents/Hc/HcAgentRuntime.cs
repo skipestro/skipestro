@@ -20,10 +20,10 @@ internal sealed class HcAgentRuntime(
     IOptions<WorkerOptions> workerOptions,
     ILogger<HcAgentRuntime> logger) : IAgentRuntime
 {
-    internal const string WorkerLabel = "agentswarm.worker";
+    internal const string WorkerLabel = "skipestro.worker";
 
     // Read by the panel in herdr/mods/projects, which names the tab after it.
-    internal const string TaskLabel = "agentswarm.task";
+    internal const string TaskLabel = "skipestro.task";
 
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan TerminalCheckInterval = TimeSpan.FromSeconds(2);
@@ -61,7 +61,7 @@ internal sealed class HcAgentRuntime(
         await CloseLeftoversAsync(cancellationToken);
 
         _transcript = null;
-        var folder = Directory.CreateTempSubdirectory("agentswarm-session-").FullName;
+        var folder = Directory.CreateTempSubdirectory("skipestro-session-").FullName;
         string? terminal = null;
         try
         {

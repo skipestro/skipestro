@@ -12,7 +12,7 @@ namespace Skipestro.IntegrationTests;
 public sealed class WorkerCheckTests : IAsyncLifetime
 {
     private readonly NatsServer _nats = new();
-    private readonly string _root = Directory.CreateTempSubdirectory("agentswarm-check-").FullName;
+    private readonly string _root = Directory.CreateTempSubdirectory("skipestro-check-").FullName;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

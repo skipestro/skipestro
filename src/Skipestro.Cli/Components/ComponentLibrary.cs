@@ -57,7 +57,7 @@ internal sealed class ComponentLibrary(IComponentStore store, ComponentKeys keys
             {
                 throw new CliException(
                     "The published components are not signed with a key you trust. If you know who published them, trust their public key with "
-                    + "'agentswarm components trust <file>'; if they should be yours, publish them again.");
+                    + "'skipestro components trust <file>'; if they should be yours, publish them again.");
             }
 
             return JsonSerializer.Deserialize<ComponentIndex>(signed.Index, ComponentJson.Options) is { Components: not null } index

@@ -11,7 +11,7 @@ using Skipestro.Worker.Workspaces;
 namespace Skipestro.Worker.Hooks;
 
 /// <summary>
-/// Runs the scripts a repository keeps for the worker under <c>.agentswarm/hooks/</c>, named by the event they
+/// Runs the scripts a repository keeps for the worker under <c>.skipestro/hooks/</c>, named by the event they
 /// handle. The one there is, <c>provision-worker</c>, installs what the repository needs on the machine before a
 /// session works on it.
 /// </summary>
@@ -45,7 +45,7 @@ public sealed partial class RepositoryHooks(
     public async Task ProvisionAsync(Workspace workspace, string taskId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(workspace);
-        var hook = await workspaces.ReadFromBaseAsync(workspace, $".agentswarm/hooks/{ProvisionWorker}.ps1", cancellationToken);
+        var hook = await workspaces.ReadFromBaseAsync(workspace, $".skipestro/hooks/{ProvisionWorker}.ps1", cancellationToken);
         if (hook is null)
         {
             return;
@@ -98,8 +98,8 @@ public sealed partial class RepositoryHooks(
             start.Environment[name] = value;
         }
 
-        start.Environment["AGENTSWARM_REPOSITORY"] = workspace.Repository;
-        start.Environment["AGENTSWARM_TASK_ID"] = taskId;
+        start.Environment["SKIPESTRO_REPOSITORY"] = workspace.Repository;
+        start.Environment["SKIPESTRO_TASK_ID"] = taskId;
 
         var output = new List<string>();
         await using var log = new StreamWriter(logPath, append: false, new UTF8Encoding(false)) { AutoFlush = true };

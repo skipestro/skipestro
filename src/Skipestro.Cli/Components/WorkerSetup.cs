@@ -90,7 +90,7 @@ internal sealed class WorkerSetup(
         var description = descriptions.Read(id);
         if (!terminal.Interactive)
         {
-            throw new CliException($"There is nobody to choose: change {descriptions.PathOf(id)} and run 'agentswarm worker apply {id}'.");
+            throw new CliException($"There is nobody to choose: change {descriptions.PathOf(id)} and run 'skipestro worker apply {id}'.");
         }
 
         var index = await IndexAsync(cancellationToken);
@@ -105,7 +105,7 @@ internal sealed class WorkerSetup(
             Workspaces = workspaces,
             Components = components.ToDictionary(c => c, c => description.Components.GetValueOrDefault(c) ?? new Dictionary<string, string>()),
         });
-        terminal.Write($"Saved in {descriptions.PathOf(id)}; 'agentswarm worker apply {id}' brings the worker to it later if you do not go on now.");
+        terminal.Write($"Saved in {descriptions.PathOf(id)}; 'skipestro worker apply {id}' brings the worker to it later if you do not go on now.");
         await ApplyAsync(id, options, cancellationToken);
     }
 
@@ -133,7 +133,7 @@ internal sealed class WorkerSetup(
             return ChooseComponents(index, []);
         }
 
-        terminal.Write("No components are published, so the worker gets none and no agent among them: see 'agentswarm components publish'.");
+        terminal.Write("No components are published, so the worker gets none and no agent among them: see 'skipestro components publish'.");
         return [];
     }
 
@@ -157,7 +157,7 @@ internal sealed class WorkerSetup(
         }
 
         var tunnel = (await master.GetTunnelsAsync(cancellationToken)).FirstOrDefault(t => t.Name == id)
-            ?? throw new CliException($"The master does not know the machine of '{id}': add it with 'agentswarm worker add <user@host>'.");
+            ?? throw new CliException($"The master does not know the machine of '{id}': add it with 'skipestro worker add <user@host>'.");
         await DescribeAsync(id, tunnel.Target, await library.ReadAsync(cancellationToken) ?? Nothing, cancellationToken);
     }
 
@@ -214,7 +214,7 @@ internal sealed class WorkerSetup(
         }
 
         descriptions.Save(id, description);
-        terminal.Write($"Described the worker in {descriptions.PathOf(id)}; 'agentswarm worker apply {id}' brings it to what stands there.");
+        terminal.Write($"Described the worker in {descriptions.PathOf(id)}; 'skipestro worker apply {id}' brings it to what stands there.");
     }
 
     /// <summary>The parameters of a component that differ from its defaults.</summary>
@@ -225,7 +225,7 @@ internal sealed class WorkerSetup(
 
     private async Task<ComponentIndex> IndexAsync(CancellationToken cancellationToken) =>
         await library.ReadAsync(cancellationToken)
-            ?? throw new CliException("No components are published: do so with 'agentswarm components publish <folder>'.");
+            ?? throw new CliException("No components are published: do so with 'skipestro components publish <folder>'.");
 
     private async Task<InstalledWorker> InspectAsync(string id, WorkerDescription description, ComponentIndex index, CancellationToken cancellationToken)
     {
@@ -293,7 +293,7 @@ internal sealed class WorkerSetup(
         catch (WorkerMachineException ex) when (ex.ToPrepare is { } component)
         {
             throw new CliException(
-                $"{ex.Message} Have it done with\n  agentswarm components prepare {component} --worker {id} --target <administrator>@<the machine>\nand run this again.");
+                $"{ex.Message} Have it done with\n  skipestro components prepare {component} --worker {id} --target <administrator>@<the machine>\nand run this again.");
         }
     }
 

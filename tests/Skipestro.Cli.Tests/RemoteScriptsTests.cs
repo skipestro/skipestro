@@ -3,7 +3,7 @@ namespace Skipestro.Cli.Tests;
 /// <summary>Runs the scripts for the worker's machine here, on a file of the test's own.</summary>
 public sealed class RemoteScriptsTests : IDisposable
 {
-    private const string Key = "ssh-ed25519 AAAAmaster+key/1 agentswarm-master";
+    private const string Key = "ssh-ed25519 AAAAmaster+key/1 skipestro-master";
     private const string Line = $"{RemoteScripts.KeyOptions} {Key}";
 
     private readonly string _folder = Directory.CreateTempSubdirectory("it's").FullName;
@@ -32,7 +32,7 @@ public sealed class RemoteScriptsTests : IDisposable
     public async Task Machine_tells_the_worker_there_and_its_key_for_NATS()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Workers' machines run Windows.");
-        var root = Path.Combine(_folder, "AgentSwarm", "Worker");
+        var root = Path.Combine(_folder, "Skipestro", "Worker");
         var data = Directory.CreateDirectory(Path.Combine(root, "data")).FullName;
         Directory.CreateDirectory(Path.Combine(root, "versions", "1.2.0"));
         var inspect = $"$env:LOCALAPPDATA = {RemoteScripts.Quote(_folder)}\n{RemoteScripts.Inspect}";
