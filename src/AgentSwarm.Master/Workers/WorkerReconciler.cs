@@ -31,13 +31,13 @@ public sealed class WorkerReconciler(SqliteDatabase database, Outbox outbox, Tim
         await using var connection = await database.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         var records = (await connection.QueryAsync<TaskRecord>(
-            """
-            SELECT t.id AS Id, t.status AS Status, t.worker_id AS WorkerId, t.assignment AS Assignment, t.end_status AS EndStatus, t.end_reason AS EndReason,
+            $"""
+            SELECT t.id AS Id, t.status AS Status, s.worker_id AS WorkerId, t.assignment AS Assignment, t.end_status AS EndStatus, t.end_reason AS EndReason,
                    EXISTS (SELECT 1 FROM task_events e
                            WHERE e.task_id = t.id AND e.kind = @started
                              AND e.id > COALESCE((SELECT MAX(id) FROM task_events WHERE task_id = t.id AND kind = @assigned), 0)) AS Started
-            FROM tasks t
-            WHERE t.worker_id = @workerId OR t.id IN @ids
+            FROM tasks t {TaskSessions.JoinOpen}
+            WHERE s.worker_id = @workerId OR t.id IN @ids
             """,
             new { started = TaskEvents.Started, assigned = TaskEvents.Assigned, workerId, ids = heldById.Keys.ToArray() },
             transaction)).ToDictionary(r => r.Id, StringComparer.Ordinal);
@@ -65,12 +65,12 @@ public sealed class WorkerReconciler(SqliteDatabase database, Outbox outbox, Tim
             await connection.ExecuteAsync(
                 """
                 UPDATE tasks
-                SET status = CASE WHEN status = @inReview THEN status ELSE @queued END,
-                    worker_id = NULL, session_id = NULL, stop_pending = 0, updated_at = @now
+                SET status = CASE WHEN status = @inReview THEN status ELSE @queued END, updated_at = @now
                 WHERE id = @id
                 """,
                 new { inReview = SwarmTaskStatus.InReview, queued = SwarmTaskStatus.Queued, now = now.ToString("O"), id = record.Id },
                 transaction);
+            await TaskSessions.EndAsync(transaction, record.Id, TaskSessions.WorkerLostTask, now);
             await Record(
                 transaction,
                 record.Id,
@@ -101,7 +101,7 @@ public sealed class WorkerReconciler(SqliteDatabase database, Outbox outbox, Tim
             var reason = record switch
             {
                 null => "the master does not know the task",
-                _ when !ours && record.WorkerId == workerId => $"the task is {record.Status}",
+                { Status: SwarmTaskStatus.Done or SwarmTaskStatus.Cancelled or SwarmTaskStatus.Failed } => $"the task is {record.Status}",
                 _ when !ours => record.WorkerId is null ? $"the task is {record.Status}, without a worker" : $"the task is with worker {record.WorkerId}",
                 _ => $"the task is assigned as {record.Assignment}, not {task.Assignment}",
             };

@@ -401,7 +401,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     public async Task Pull_request_closed_while_a_person_stopped_the_task_cancels_it()
     {
         var task = await InReviewWithPullRequestAsync();
-        await ExecuteAsync("UPDATE tasks SET status = 'Stopped', stop_pending = 0 WHERE id = @id", new { id = task.Id });
+        await ExecuteAsync("UPDATE tasks SET status = 'Stopped' WHERE id = @id", new { id = task.Id });
         _forge.Pulls[0].State = PullRequestState.ClosedWithoutMerge;
 
         await _sync.CheckPullRequestsAsync(Ct);
@@ -515,7 +515,11 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     {
         var running = await AssignedFromIssueAsync();
         var reviewed = await _tasks.CreateAsync("app", "Other", "", Ct);
-        await ExecuteAsync("UPDATE tasks SET status = 'InReview', worker_id = 'w1' WHERE id = @id", new { id = reviewed.Id });
+        await ExecuteAsync("UPDATE tasks SET status = 'InReview' WHERE id = @id", new { id = reviewed.Id });
+        await using (var connection = await _db.Database.OpenAsync(Ct))
+        {
+            await connection.GiveAsync(reviewed.Id, "w1");
+        }
 
         Assert.True(await _registry.RemoveAsync("w1", Ct));
 
@@ -966,7 +970,10 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     public async Task Report_goes_with_the_remarks_to_a_new_session_when_its_worker_left()
     {
         var task = await ReportedAsync("It is 42.");
-        await ExecuteAsync("UPDATE tasks SET worker_id = NULL WHERE id = @id", new { id = task.Id });
+        await using (var connection = await _db.Database.OpenAsync(Ct))
+        {
+            await connection.TakeAwayAsync(task.Id);
+        }
 
         Assert.Equal(ReviewDecision.Done, await _review.SendBackAsync(task.Id, "Why?", Ct));
         await _scheduler.AssignQueuedAsync(Ct);

@@ -82,12 +82,19 @@ What the worker reports and every step the master takes with a task (assignment,
 retry, review sent back, merge, accept, decline) go into `task_events` through `TaskEvents`, in the transaction of the change they
 record.
 
-## Runs
+## Sessions and runs
 
-`TaskRuns` keeps in `task_runs` what each run came to, with the agent's whole last message as its report; the log cuts it. The task's own row
+Each assignment of a task is a session of its own (`task_sessions`, numbered by the assignment), and what is true of a session only
+is kept there, not with the task: the worker, the agent's own session id, a stop not yet confirmed. The number identifies it, since the
+agent tells its id only once it runs, or never. The task's worker is that of its open session, of which there is at most one; without one nobody has the
+task. A session ends (`end_reason`) with its task, when the task is queued again, or when its worker is lost, and stays until the task is deleted, so
+that it can be told where each attempt stopped.
+
+`SessionRuns` keeps in `session_runs` what each run came to, with the agent's whole last message as its report; the log cuts it. The task's own row
 and `task_changes` hold only the present state, and a retry clears them.
 
-- A run is not an assignment: a task sent back or continued runs again under the same assignment number.
+- A session has a run for each time it was sent back or continued. Runs are numbered through the whole task, as `get_task_run` asks for them;
+  those from before sessions were kept name none.
 - A run is written when its result arrives and never changed. One that brings none, as its worker was removed, is only in the log.
 - The commits of a run may be gone from the branch, since runs of a task share it and a later one may rewrite it.
 
@@ -95,7 +102,7 @@ and `task_changes` hold only the present state, and a retry clears them.
 
 `TaskControl` (`POST /tasks/{id}/stop|continue|requeue|cancel`, buttons in the overview in Herdr) stops a queued, assigned
 or running task: it becomes `Stopped` at once and `CancelTask` goes to its worker, whose cancelled result
-(`stop_pending` until it arrives) says the run ended; the worker pushes nothing and keeps the working copy. Only then
+(the session's `stop_pending` until it arrives) says the run ended; the worker pushes nothing and keeps the working copy. Only then
 are Continue (`ContinueTask`; queued again if no session started), Back to the queue (`ReleaseTask`, `Queued`) and
 Cancel (`ReleaseTask`, `Cancelled`) possible. A task in review is accepted, sent back or declined instead
 ([forge.md](forge.md)).

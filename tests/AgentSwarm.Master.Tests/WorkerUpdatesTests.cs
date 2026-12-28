@@ -237,6 +237,7 @@ public sealed class WorkerUpdatesTests : IAsyncLifetime
     private async Task SetStatusAsync(string task, string status, string worker)
     {
         await using var connection = await _db.Database.OpenAsync(Ct);
-        await connection.ExecuteAsync("UPDATE tasks SET status = @status, worker_id = @worker WHERE id = @task", new { task, status, worker });
+        await connection.ExecuteAsync("UPDATE tasks SET status = @status WHERE id = @task", new { task, status });
+        await connection.GiveAsync(task, worker);
     }
 }

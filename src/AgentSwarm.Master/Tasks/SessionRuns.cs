@@ -30,10 +30,10 @@ public sealed record TaskRunView(
     DateTimeOffset FinishedAt);
 
 /// <summary>
-/// The runs of tasks that brought a result. The task itself has only its present state, which the next run replaces;
-/// a run is never changed.
+/// The runs of tasks that brought a result, each a step of one session: a session sent back or told to go on runs again. The
+/// task itself has only its present state, which the next run replaces; a run is never changed.
 /// </summary>
-public sealed class TaskRuns(SqliteDatabase database)
+public sealed class SessionRuns(SqliteDatabase database)
 {
     private const string Columns =
         """
@@ -45,7 +45,7 @@ public sealed class TaskRuns(SqliteDatabase database)
     public async Task<IReadOnlyList<TaskRunView>> ListAsync(string taskId, CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
-        var rows = await connection.QueryAsync<RunRow>($"SELECT {Columns} FROM task_runs WHERE task_id = @taskId ORDER BY number", new { taskId });
+        var rows = await connection.QueryAsync<RunRow>($"SELECT {Columns} FROM session_runs WHERE task_id = @taskId ORDER BY number", new { taskId });
         return rows.Select(r => r.ToView()).ToList();
     }
 
@@ -54,7 +54,7 @@ public sealed class TaskRuns(SqliteDatabase database)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         var row = await connection.QuerySingleOrDefaultAsync<RunRow>(
-            $"SELECT {Columns}, report AS Report FROM task_runs WHERE task_id = @taskId AND number = @number",
+            $"SELECT {Columns}, report AS Report FROM session_runs WHERE task_id = @taskId AND number = @number",
             new { taskId, number });
         return row?.ToView();
     }
@@ -64,7 +64,7 @@ public sealed class TaskRuns(SqliteDatabase database)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         return await connection.QueryFirstOrDefaultAsync<string?>(
-            "SELECT report FROM task_runs WHERE task_id = @taskId ORDER BY number DESC LIMIT 1",
+            "SELECT report FROM session_runs WHERE task_id = @taskId ORDER BY number DESC LIMIT 1",
             new { taskId });
     }
 
@@ -72,7 +72,7 @@ public sealed class TaskRuns(SqliteDatabase database)
     internal static Task<string?> ReportWithoutChangesAsync(IDbTransaction transaction, string taskId) =>
         transaction.Connection!.QueryFirstOrDefaultAsync<string?>(
             """
-            SELECT report FROM task_runs
+            SELECT report FROM session_runs
             WHERE task_id = @taskId AND NOT EXISTS (SELECT 1 FROM task_changes WHERE task_id = @taskId)
             ORDER BY number DESC LIMIT 1
             """,
@@ -82,12 +82,12 @@ public sealed class TaskRuns(SqliteDatabase database)
     /// <summary>Records the run a worker's result ends; it began when the task was last given to the worker.</summary>
     internal static Task AddAsync(IDbTransaction transaction, string workerId, TaskResult result, string? error, DateTimeOffset at) =>
         transaction.Connection!.ExecuteAsync(
-            """
-            INSERT INTO task_runs (task_id, number, worker_id, agent, model, session_id, outcome, error, report, changes, started_at, finished_at)
-            SELECT t.id, (SELECT COALESCE(MAX(r.number), 0) + 1 FROM task_runs r WHERE r.task_id = t.id),
-                   @workerId, t.agent, t.model, COALESCE(@SessionId, t.session_id), @outcome, @error, @report, @changes,
+            $"""
+            INSERT INTO session_runs (task_id, number, session, worker_id, agent, model, session_id, outcome, error, report, changes, started_at, finished_at)
+            SELECT t.id, (SELECT COALESCE(MAX(r.number), 0) + 1 FROM session_runs r WHERE r.task_id = t.id),
+                   s.number, @workerId, t.agent, t.model, COALESCE(@SessionId, s.agent_session_id), @outcome, @error, @report, @changes,
                    (SELECT e.occurred_at FROM task_events e WHERE e.task_id = t.id AND e.kind IN @takenUp ORDER BY e.id DESC LIMIT 1), @at
-            FROM tasks t WHERE t.id = @TaskId
+            FROM tasks t {TaskSessions.JoinOpen} WHERE t.id = @TaskId
             """,
             new
             {

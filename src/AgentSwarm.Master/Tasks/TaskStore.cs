@@ -166,8 +166,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         var requeued = await connection.ExecuteAsync(
             """
             UPDATE tasks
-            SET status = @queued, worker_id = NULL, session_id = NULL, error = NULL,
-                pending_message = @message, issue_reported = NULL, updated_at = @now
+            SET status = @queued, error = NULL, pending_message = @message, issue_reported = NULL, updated_at = @now
             WHERE id = @id AND status IN (@failed, @cancelled)
             """,
             new
@@ -301,14 +300,14 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
     public async Task<IReadOnlyList<TaskView>> ListAsync(CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
-        var rows = await connection.QueryAsync<TaskRow>($"{SelectTasks} ORDER BY created_at DESC");
+        var rows = await connection.QueryAsync<TaskRow>($"{SelectTasks} ORDER BY t.created_at DESC");
         return rows.Select(r => r.ToView()).ToList();
     }
 
     public async Task<TaskView?> GetAsync(string id, CancellationToken cancellationToken)
     {
         await using var connection = await database.OpenAsync(cancellationToken);
-        var row = await connection.QuerySingleOrDefaultAsync<TaskRow>($"{SelectTasks} WHERE id = @id", new { id });
+        var row = await connection.QuerySingleOrDefaultAsync<TaskRow>($"{SelectTasks} WHERE t.id = @id", new { id });
         return row?.ToView();
     }
 
@@ -341,14 +340,14 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
     }
 
     private const string SelectTasks =
-        """
-        SELECT id AS Id, repository AS Repository, title AS Title, description AS Description,
-               status AS Status, worker_id AS WorkerId, session_id AS SessionId,
-               (SELECT SUM(cost_micro_usd) FROM message_usage u WHERE u.task_id = tasks.id) AS CostMicroUsd,
-               (SELECT SUM(input_tokens + cache_creation_tokens + cache_read_tokens) FROM message_usage u WHERE u.task_id = tasks.id) AS InputTokens,
-               (SELECT SUM(output_tokens) FROM message_usage u WHERE u.task_id = tasks.id) AS OutputTokens,
-               error AS Error, issue_url AS IssueUrl, workspace AS Workspace, agent AS Agent, model AS Model, requires AS Requires, created_at AS CreatedAt, updated_at AS UpdatedAt
-        FROM tasks
+        $"""
+        SELECT t.id AS Id, t.repository AS Repository, t.title AS Title, t.description AS Description,
+               t.status AS Status, s.worker_id AS WorkerId, s.agent_session_id AS SessionId,
+               (SELECT SUM(cost_micro_usd) FROM message_usage u WHERE u.task_id = t.id) AS CostMicroUsd,
+               (SELECT SUM(input_tokens + cache_creation_tokens + cache_read_tokens) FROM message_usage u WHERE u.task_id = t.id) AS InputTokens,
+               (SELECT SUM(output_tokens) FROM message_usage u WHERE u.task_id = t.id) AS OutputTokens,
+               t.error AS Error, t.issue_url AS IssueUrl, t.workspace AS Workspace, t.agent AS Agent, t.model AS Model, t.requires AS Requires, t.created_at AS CreatedAt, t.updated_at AS UpdatedAt
+        FROM tasks t {TaskSessions.JoinShown}
         """;
 
     private sealed class TaskRow

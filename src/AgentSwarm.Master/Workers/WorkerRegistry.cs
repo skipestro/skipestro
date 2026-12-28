@@ -100,16 +100,20 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
     {
         await using var connection = await database.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-        var now = timeProvider.GetUtcNow().ToString("O");
-        await connection.ExecuteAsync(
-            """
-            UPDATE tasks
-            SET status = CASE WHEN status IN @holding THEN @queued ELSE status END,
-                worker_id = NULL, session_id = NULL, stop_pending = 0, updated_at = @now
-            WHERE worker_id = @workerId
-            """,
-            new { holding = SwarmTaskStatus.OccupyingWorker, queued = SwarmTaskStatus.Queued, workerId, now },
-            transaction);
+        var now = timeProvider.GetUtcNow();
+        var left = (await connection.QueryAsync<string>(
+            "SELECT task_id FROM task_sessions WHERE worker_id = @workerId AND ended_at IS NULL",
+            new { workerId },
+            transaction)).ToList();
+        foreach (var task in left)
+        {
+            await connection.ExecuteAsync(
+                "UPDATE tasks SET status = CASE WHEN status IN @holding THEN @queued ELSE status END, updated_at = @now WHERE id = @task",
+                new { holding = SwarmTaskStatus.OccupyingWorker, queued = SwarmTaskStatus.Queued, task, now = now.ToString("O") },
+                transaction);
+            await TaskSessions.EndAsync(transaction, task, TaskSessions.WorkerRemoved, now);
+        }
+
         await connection.ExecuteAsync("DELETE FROM worker_updates WHERE worker_id = @workerId", new { workerId }, transaction);
         var removed = await connection.ExecuteAsync("DELETE FROM workers WHERE id = @workerId", new { workerId }, transaction);
         await DropUnusedIconsAsync(connection, transaction);
@@ -134,13 +138,13 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
                    (SELECT occurred_at FROM task_events
                     WHERE task_id = t.id AND kind IN @takenUp ORDER BY id DESC LIMIT 1) AS TaskTakenAt,
                    e.id AS EventId, e.kind AS EventKind, e.summary AS EventSummary, e.occurred_at AS EventAt,
-                   (SELECT COUNT(*) FROM tasks WHERE worker_id = w.id AND status = @inReview) AS InReview,
-                   (SELECT COUNT(*) FROM tasks WHERE worker_id = w.id AND status = @stopped) AS Stopped
+                   (SELECT COUNT(*) FROM tasks t2 JOIN task_sessions s ON s.task_id = t2.id AND s.ended_at IS NULL WHERE s.worker_id = w.id AND t2.status = @inReview) AS InReview,
+                   (SELECT COUNT(*) FROM tasks t2 JOIN task_sessions s ON s.task_id = t2.id AND s.ended_at IS NULL WHERE s.worker_id = w.id AND t2.status = @stopped) AS Stopped
             FROM workers w
             LEFT JOIN worker_updates u ON u.worker_id = w.id
-            LEFT JOIN tasks t ON t.id = (SELECT id FROM tasks
-                                         WHERE worker_id = w.id AND status IN @occupying
-                                         ORDER BY updated_at DESC LIMIT 1)
+            LEFT JOIN tasks t ON t.id = (SELECT t2.id FROM tasks t2 JOIN task_sessions s ON s.task_id = t2.id AND s.ended_at IS NULL
+                                         WHERE s.worker_id = w.id AND t2.status IN @occupying
+                                         ORDER BY t2.updated_at DESC LIMIT 1)
             LEFT JOIN task_events e ON e.id = (SELECT MAX(id) FROM task_events WHERE task_id = t.id)
             ORDER BY w.id
             """,

@@ -24,12 +24,12 @@ public sealed class TaskAttention(SqliteDatabase database, ICatalog catalog, IOp
         await using var connection = await database.OpenAsync(cancellationToken);
         var since = (timeProvider.GetUtcNow() - RecentFailures).ToString("O");
         var tasks = await connection.QueryAsync<TaskRow>(
-            """
-            SELECT id AS Id, title AS Title, status AS Status, error AS Error, agent AS Agent, repository AS Repository, workspace AS Workspace, requires AS Requires, stop_pending AS StopPending,
-                   updated_at AS UpdatedAt
-            FROM tasks
-            WHERE status IN @waiting OR (status = @failed AND updated_at >= @since)
-            ORDER BY updated_at
+            $"""
+            SELECT t.id AS Id, t.title AS Title, t.status AS Status, t.error AS Error, t.agent AS Agent, t.repository AS Repository, t.workspace AS Workspace, t.requires AS Requires,
+                   COALESCE(s.stop_pending, 0) AS StopPending, t.updated_at AS UpdatedAt
+            FROM tasks t {TaskSessions.JoinOpen}
+            WHERE t.status IN @waiting OR (t.status = @failed AND t.updated_at >= @since)
+            ORDER BY t.updated_at
             """,
             new
             {

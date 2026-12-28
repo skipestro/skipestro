@@ -36,6 +36,12 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
     /// <summary>What a continued session is told.</summary>
     public const string ContinueMessage = "A person stopped this task and now asks you to go on. Carry on with the task from where you left off, commit what you changed, if anything, and stop.";
 
+    private const string SelectTask =
+        $"""
+        SELECT t.id AS Id, t.status AS Status, s.worker_id AS WorkerId, s.agent_session_id AS SessionId, COALESCE(s.stop_pending, 0) AS StopPending
+        FROM tasks t {TaskSessions.JoinOpen} WHERE t.id = @id
+        """;
+
     // Heads a review for a session that starts afresh, since the worker that held the task is gone.
     internal const string ReviewForNewSession =
         "An earlier attempt at this task was reviewed; its work is on the task branches. Address this review:\n\n";
@@ -110,6 +116,7 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
             async (tx, task) =>
             {
                 await SetAsync(tx, id, SwarmTaskStatus.Cancelled);
+                await TaskSessions.EndAsync(tx, id, SwarmTaskStatus.Cancelled, timeProvider.GetUtcNow());
                 await ReleaseAsync(tx, task);
                 await RecordAsync(tx, id, TaskEvents.Cancelled, "Cancelled by a person.");
             },
@@ -131,7 +138,7 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
             async (tx, task) =>
             {
                 await RecordAsync(tx, id, TaskEvents.ReviewRequested, message);
-                var report = task.WorkerId is null ? await TaskRuns.ReportWithoutChangesAsync(tx, id) : null;
+                var report = task.WorkerId is null ? await SessionRuns.ReportWithoutChangesAsync(tx, id) : null;
                 await tx.Connection!.ExecuteAsync(
                     """
                     UPDATE tasks SET status = @status, pending_message = COALESCE(@pending, pending_message), updated_at = @now
@@ -170,7 +177,7 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
         await using var connection = await database.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         var task = await connection.QuerySingleOrDefaultAsync<ControlRow>(
-            "SELECT id AS Id, status AS Status, worker_id AS WorkerId, session_id AS SessionId, stop_pending AS StopPending FROM tasks WHERE id = @id",
+            SelectTask,
             new { id },
             transaction);
         if (task is null || task.Status is SwarmTaskStatus.Done or SwarmTaskStatus.Cancelled)
@@ -209,11 +216,12 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
     {
         await tx.Connection!.ExecuteAsync(
             """
-            UPDATE tasks SET status = @status, error = @error, stop_pending = 0, end_status = NULL, end_reason = NULL, updated_at = @now
+            UPDATE tasks SET status = @status, error = @error, end_status = NULL, end_reason = NULL, updated_at = @now
             WHERE id = @id
             """,
             new { status, error = status == SwarmTaskStatus.Cancelled ? reason : null, now = timeProvider.GetUtcNow().ToString("O"), id },
             tx);
+        await TaskSessions.EndAsync(tx, id, status, timeProvider.GetUtcNow());
         await TaskEvents.AddAsync(tx, id, status == SwarmTaskStatus.Done ? TaskEvents.Done : TaskEvents.Cancelled, reason, timeProvider.GetUtcNow());
         if (workerId is not null)
         {
@@ -232,12 +240,12 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
         // What earlier runs pushed stays on the forge; the new session starts from there.
         await tx.Connection!.ExecuteAsync(
             """
-            UPDATE tasks SET status = @queued, worker_id = NULL, session_id = NULL, error = NULL, stop_pending = 0,
-                             end_status = NULL, end_reason = NULL, updated_at = @now
+            UPDATE tasks SET status = @queued, error = NULL, end_status = NULL, end_reason = NULL, updated_at = @now
             WHERE id = @Id
             """,
             new { queued = SwarmTaskStatus.Queued, now = Now(), task.Id },
             tx);
+        await TaskSessions.EndAsync(tx, task.Id, TaskSessions.Requeued, timeProvider.GetUtcNow());
         await ReleaseAsync(tx, task);
     }
 
@@ -249,15 +257,14 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
         }
     }
 
-    private Task<int> SetAsync(IDbTransaction tx, string id, string status, bool stopPending = false) =>
-        tx.Connection!.ExecuteAsync(
-            """
-            UPDATE tasks SET status = @status, error = NULL, stop_pending = @stopPending, end_status = NULL, end_reason = NULL,
-                             updated_at = @now
-            WHERE id = @id
-            """,
-            new { status, stopPending = stopPending ? 1 : 0, now = Now(), id },
+    private async Task SetAsync(IDbTransaction tx, string id, string status, bool stopPending = false)
+    {
+        await tx.Connection!.ExecuteAsync(
+            "UPDATE tasks SET status = @status, error = NULL, end_status = NULL, end_reason = NULL, updated_at = @now WHERE id = @id",
+            new { status, now = Now(), id },
             tx);
+        await TaskSessions.SetStopPendingAsync(tx, id, stopPending);
+    }
 
     private Task RecordAsync(IDbTransaction tx, string id, string kind, string? summary) =>
         TaskEvents.AddAsync(tx, id, kind, summary, timeProvider.GetUtcNow());
@@ -275,7 +282,7 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
         await using var connection = await database.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         var task = await connection.QuerySingleOrDefaultAsync<ControlRow>(
-            "SELECT id AS Id, status AS Status, worker_id AS WorkerId, session_id AS SessionId, stop_pending AS StopPending FROM tasks WHERE id = @id",
+            SelectTask,
             new { id },
             transaction);
         if (task is null)

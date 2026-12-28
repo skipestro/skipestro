@@ -100,7 +100,7 @@ public static class MasterApp
         builder.Services.AddSingleton<ICatalog>(services => services.GetRequiredService<CatalogService>());
         builder.Services.AddHostedService<CatalogLoader>();
         builder.Services.AddSingleton<TaskStore>();
-        builder.Services.AddSingleton<TaskRuns>();
+        builder.Services.AddSingleton<SessionRuns>();
         builder.Services.AddSingleton<TaskCreation>();
         builder.Services.AddSingleton<TaskDrafts>();
         builder.Services.AddSingleton<TaskControl>();
@@ -277,7 +277,7 @@ public static class MasterApp
 
         tasks.MapGet("/", (TaskStore store, CancellationToken ct) => store.ListAsync(ct));
 
-        tasks.MapGet("/{id}", async (string id, TaskStore store, TaskRuns runs, CancellationToken ct) =>
+        tasks.MapGet("/{id}", async (string id, TaskStore store, SessionRuns runs, CancellationToken ct) =>
             await store.GetAsync(id, ct) is { } task
                 ? Results.Ok(new TaskDetails(
                     task,
@@ -289,7 +289,7 @@ public static class MasterApp
                 : Results.NotFound());
 
         // One run with its report, which the list of a task's runs leaves out.
-        tasks.MapGet("/{id}/runs/{number:int}", async (string id, int number, TaskRuns runs, CancellationToken ct) =>
+        tasks.MapGet("/{id}/runs/{number:int}", async (string id, int number, SessionRuns runs, CancellationToken ct) =>
             await runs.GetAsync(id, number, ct) is { } run ? Results.Ok(run) : Results.NotFound());
 
         // Queues a draft for an agent, with the spec given or as it stands.

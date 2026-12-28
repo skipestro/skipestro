@@ -110,7 +110,7 @@ public sealed class ForgePublisher(SqliteDatabase database, ILogger<ForgePublish
                        (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id AND c.pr_number IS NULL) AS ChangesWithoutPullRequest,
                        (SELECT GROUP_CONCAT(c.pr_url, ' ') FROM task_changes c WHERE c.task_id = t.id) AS PullRequestUrls,
                        CASE WHEN t.status = @inReview AND NOT EXISTS (SELECT 1 FROM task_changes c WHERE c.task_id = t.id)
-                            THEN (SELECT r.report FROM task_runs r WHERE r.task_id = t.id ORDER BY r.number DESC LIMIT 1) END AS Report
+                            THEN (SELECT r.report FROM session_runs r WHERE r.task_id = t.id ORDER BY r.number DESC LIMIT 1) END AS Report
                 FROM tasks t
                 WHERE t.issue_number IS NOT NULL AND t.status <> @draft AND t.issue_repository IN @repositories
                 """,

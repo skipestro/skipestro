@@ -6,7 +6,7 @@ using Dapper;
 namespace AgentSwarm.Master.Tasks;
 
 /// <summary>
-/// Deletes a finished task, or a draft of no issue, on a person's request, with its events, runs, changes and repositories. The tokens it
+/// Deletes a finished task, or a draft of no issue, on a person's request, with its events, sessions, runs, changes and repositories. The tokens it
 /// spent stay in <c>message_usage</c>, so what was spent is still known. The draft of an issue goes with the issue.
 /// </summary>
 /// <remarks>
@@ -25,7 +25,12 @@ public sealed class TaskDeletion(SqliteDatabase database, Outbox outbox)
         await using var connection = await database.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         var task = await connection.QuerySingleOrDefaultAsync<(string Status, string? WorkerId, long? IssueNumber)?>(
-            "SELECT status, worker_id, issue_number FROM tasks WHERE id = @id",
+            """
+            SELECT t.status, w.id, t.issue_number FROM tasks t
+            LEFT JOIN task_sessions s ON s.task_id = t.id AND s.number = t.assignment
+            LEFT JOIN workers w ON w.id = s.worker_id
+            WHERE t.id = @id
+            """,
             new { id },
             transaction);
         if (task is null)
@@ -38,7 +43,7 @@ public sealed class TaskDeletion(SqliteDatabase database, Outbox outbox)
             return ControlOutcome.WrongState;
         }
 
-        foreach (var table in new[] { "task_events", "task_changes", "task_repositories", "task_runs" })
+        foreach (var table in new[] { "task_events", "task_changes", "task_repositories", "session_runs", "task_sessions" })
         {
             await connection.ExecuteAsync($"DELETE FROM {table} WHERE task_id = @id", new { id }, transaction);
         }

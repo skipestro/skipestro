@@ -48,7 +48,10 @@ public sealed class TaskBoardTests : IAsyncLifetime
     {
         var stopping = await TaskAsync("Stopping", SwarmTaskStatus.Stopped);
         await TaskAsync("Stopped", SwarmTaskStatus.Stopped);
-        await ExecuteAsync("UPDATE tasks SET stop_pending = 1 WHERE id = @stopping", new { stopping });
+        await using (var connection = await _db.Database.OpenAsync(Ct))
+        {
+            await connection.GiveAsync(stopping, "w1", stopPending: true);
+        }
 
         var cards = (await _board.ListAsync(Ct)).ToDictionary(c => c.Title, c => c.Stopping);
 

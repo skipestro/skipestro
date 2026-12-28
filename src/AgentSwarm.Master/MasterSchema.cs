@@ -457,5 +457,43 @@ internal static class MasterSchema
             ALTER TABLE tunnels ADD COLUMN nats_key TEXT;
             CREATE UNIQUE INDEX tunnels_nats_key ON tunnels (nats_key) WHERE nats_key IS NOT NULL;
             """),
+        new(
+            45,
+            "sessions of tasks",
+            """
+            -- One for each assignment of a task to a worker, by its number, kept until the task is deleted. The worker may
+            -- be gone from the swarm by then.
+            CREATE TABLE task_sessions (
+                task_id          TEXT NOT NULL REFERENCES tasks (id),
+                number           INTEGER NOT NULL,
+                worker_id        TEXT NOT NULL,
+                agent            TEXT,
+                model            TEXT,
+                agent_session_id TEXT, -- the agent's own, once it told it
+                stop_pending     INTEGER NOT NULL DEFAULT 0,
+                started_at       TEXT NOT NULL,
+                ended_at         TEXT,
+                end_reason       TEXT,
+                PRIMARY KEY (task_id, number)
+            );
+            CREATE UNIQUE INDEX task_sessions_open ON task_sessions (task_id) WHERE ended_at IS NULL;
+            CREATE INDEX task_sessions_worker ON task_sessions (worker_id) WHERE ended_at IS NULL;
+
+            INSERT INTO task_sessions (task_id, number, worker_id, agent, model, agent_session_id, stop_pending, started_at, ended_at, end_reason)
+            SELECT t.id, t.assignment, t.worker_id, t.agent, t.model, t.session_id, t.stop_pending,
+                   COALESCE((SELECT e.occurred_at FROM task_events e WHERE e.task_id = t.id AND e.kind = 'Assigned' ORDER BY e.id DESC LIMIT 1), t.updated_at),
+                   CASE WHEN t.status IN ('Done', 'Failed', 'Cancelled') THEN t.updated_at END,
+                   CASE WHEN t.status IN ('Done', 'Failed', 'Cancelled') THEN t.status END
+            FROM tasks t WHERE t.worker_id IS NOT NULL;
+
+            -- Runs from before have no session, as which of them shared one was not kept.
+            ALTER TABLE task_runs RENAME TO session_runs;
+            ALTER TABLE session_runs ADD COLUMN session INTEGER;
+
+            ALTER TABLE tasks DROP COLUMN worker_id;
+            ALTER TABLE tasks DROP COLUMN session_id;
+            ALTER TABLE tasks DROP COLUMN stop_pending;
+            ALTER TABLE tasks DROP COLUMN turns;
+            """),
     ];
 }

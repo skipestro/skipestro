@@ -41,8 +41,8 @@ public sealed class Scheduler(
         var workers = (await connection.QueryAsync<WorkerRow>(
             """
             SELECT w.id AS Id, w.repositories AS Repositories, w.workspaces AS Workspaces, w.components AS Components,
-                   NOT EXISTS (SELECT 1 FROM tasks t
-                               WHERE t.worker_id = w.id AND t.status IN @occupying) AS Idle
+                   NOT EXISTS (SELECT 1 FROM tasks t JOIN task_sessions s ON s.task_id = t.id AND s.ended_at IS NULL
+                               WHERE s.worker_id = w.id AND t.status IN @occupying) AS Idle
             FROM workers w
             WHERE w.last_seen_at >= @onlineSince AND w.protocol_version = @protocol
                   AND NOT EXISTS (SELECT 1 FROM worker_updates u
@@ -112,23 +112,24 @@ public sealed class Scheduler(
             }
 
             await connection.ExecuteAsync(
-                "UPDATE tasks SET status = @status, worker_id = @workerId, agent = @agent, assignment = @assignment, pending_message = NULL, updated_at = @now WHERE id = @id",
+                "UPDATE tasks SET status = @status, agent = @agent, assignment = @assignment, pending_message = NULL, updated_at = @now WHERE id = @id",
                 new
                 {
                     status = SwarmTaskStatus.Assigned,
-                    workerId = worker.Id,
                     agent,
                     assignment = task.Assignment,
                     now = timeProvider.GetUtcNow().ToString("O"),
                     id = task.Id,
                 },
                 transaction);
+            var model = task.Model ?? ModelFor(agent, task.Workspace is not null);
+            await TaskSessions.OpenAsync(transaction, task.Id, task.Assignment, worker.Id, agent, model, timeProvider.GetUtcNow());
             await outbox.EnqueueAsync(
                 transaction,
                 Subjects.WorkerCommands(worker.Id),
                 MessageTypes.AssignTask,
                 task.Id,
-                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories), Model: task.Model ?? ModelFor(agent, task.Workspace is not null), Assignment: task.Assignment, Agent: agent, Workspace: task.Workspace));
+                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories), Model: model, Assignment: task.Assignment, Agent: agent, Workspace: task.Workspace));
             await TaskEvents.AddAsync(transaction, task.Id, TaskEvents.Assigned, worker.Id, timeProvider.GetUtcNow());
 
             worker.Idle = false;

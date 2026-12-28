@@ -28,7 +28,7 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
         }
 
         var (owner, assignment) = await connection.QuerySingleOrDefaultAsync<(string? Owner, int Assignment)>(
-            "SELECT worker_id, assignment FROM tasks WHERE id = @id",
+            $"SELECT s.worker_id, t.assignment FROM tasks t {TaskSessions.JoinOpen} WHERE t.id = @id",
             new { id = envelope.CorrelationId },
             transaction);
 
@@ -86,7 +86,6 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
             """
             UPDATE tasks
             SET status = CASE WHEN status = @assigned THEN @running ELSE status END,
-                session_id = COALESCE(@sessionId, session_id),
                 updated_at = @now
             WHERE id = @id
             """,
@@ -94,11 +93,11 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
             {
                 assigned = SwarmTaskStatus.Assigned,
                 running = SwarmTaskStatus.Running,
-                sessionId = progress.SessionId,
                 now = Now(),
                 id = envelope.CorrelationId,
             },
             transaction);
+        await TaskSessions.NoteAgentSessionAsync(transaction, envelope.CorrelationId, progress.SessionId);
     }
 
     private async Task ApplyResultAsync(Envelope envelope, TaskResult result, IDbTransaction transaction)
@@ -130,7 +129,7 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
             return;
         }
 
-        await TaskRuns.AddAsync(transaction, envelope.Sender, result with { TaskId = envelope.CorrelationId }, error ?? result.Error, envelope.CreatedAt);
+        await SessionRuns.AddAsync(transaction, envelope.Sender, result with { TaskId = envelope.CorrelationId }, error ?? result.Error, envelope.CreatedAt);
         foreach (var change in changes)
         {
             await connection.ExecuteAsync(
@@ -145,21 +144,11 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
         }
 
         await connection.ExecuteAsync(
-            """
-            UPDATE tasks
-            SET status = @status, session_id = COALESCE(@SessionId, session_id),
-                error = @error, stop_pending = 0, updated_at = @now
-            WHERE id = @id
-            """,
-            new
-            {
-                status,
-                result.SessionId,
-                error,
-                now = Now(),
-                id = envelope.CorrelationId,
-            },
+            "UPDATE tasks SET status = @status, error = @error, updated_at = @now WHERE id = @id",
+            new { status, error, now = Now(), id = envelope.CorrelationId },
             transaction);
+        await TaskSessions.NoteAgentSessionAsync(transaction, envelope.CorrelationId, result.SessionId);
+        await TaskSessions.SetStopPendingAsync(transaction, envelope.CorrelationId, pending: false);
 
         // The task's forge ended it while its session ran: whatever the run's outcome, it ends as decided.
         if (endStatus is not null && endReason is not null)
@@ -170,6 +159,7 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
 
         if (status is SwarmTaskStatus.Failed or SwarmTaskStatus.Cancelled)
         {
+            await TaskSessions.EndAsync(transaction, envelope.CorrelationId, status, timeProvider.GetUtcNow());
             await outbox.EnqueueAsync(transaction, Subjects.WorkerCommands(envelope.Sender), MessageTypes.ReleaseTask, envelope.CorrelationId, new ReleaseTask(envelope.CorrelationId));
         }
     }

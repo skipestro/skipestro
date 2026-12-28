@@ -210,7 +210,12 @@ public sealed class ReconciliationTests : IAsyncLifetime
     {
         var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
         await _scheduler.AssignQueuedAsync(Ct);
-        await ExecuteAsync("UPDATE tasks SET status = 'Queued', worker_id = NULL WHERE id = @id", new { id = task.Id });
+        await ExecuteAsync("UPDATE tasks SET status = 'Queued' WHERE id = @id", new { id = task.Id });
+        await using (var connection = await _db.Database.OpenAsync(Ct))
+        {
+            await connection.TakeAwayAsync(task.Id);
+        }
+
         await _scheduler.AssignQueuedAsync(Ct);
 
         var assigns = (await CommandsAsync()).Where(c => c.Type == MessageTypes.AssignTask).Select(c => c.PayloadAs<AssignTask>().Assignment);
@@ -222,7 +227,12 @@ public sealed class ReconciliationTests : IAsyncLifetime
     {
         var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
         await _scheduler.AssignQueuedAsync(Ct);
-        await ExecuteAsync("UPDATE tasks SET status = 'Queued', worker_id = NULL WHERE id = @id", new { id = task.Id });
+        await ExecuteAsync("UPDATE tasks SET status = 'Queued' WHERE id = @id", new { id = task.Id });
+        await using (var connection = await _db.Database.OpenAsync(Ct))
+        {
+            await connection.TakeAwayAsync(task.Id);
+        }
+
         await _scheduler.AssignQueuedAsync(Ct);
 
         await ApplyAsync(task.Id, 1, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.Started, Assignment: 1));
@@ -250,11 +260,14 @@ public sealed class ReconciliationTests : IAsyncLifetime
     private async Task<string> TaskAsync(string status, string? workerId = "w1", int assignment = 1, bool started = true)
     {
         var task = await _tasks.CreateAsync("app", "Fix", "", Ct);
-        await ExecuteAsync(
-            "UPDATE tasks SET status = @status, worker_id = @workerId, assignment = @assignment WHERE id = @id",
-            new { status, workerId, assignment, id = task.Id });
+        await ExecuteAsync("UPDATE tasks SET status = @status, assignment = @assignment WHERE id = @id", new { status, assignment, id = task.Id });
         if (workerId is not null)
         {
+            await using (var connection = await _db.Database.OpenAsync(Ct))
+            {
+                await connection.GiveAsync(task.Id, workerId, assignment);
+            }
+
             await ExecuteAsync("INSERT INTO task_events (task_id, message_id, kind, occurred_at) VALUES (@id, 'a-' || @id, 'Assigned', '2026-01-01T00:00:00Z')", new { id = task.Id });
             if (started)
             {

@@ -499,7 +499,8 @@ public sealed class MasterTests : IAsyncLifetime
         var task = await AssignedTaskAsync();
         await using (var connection = await _db.Database.OpenAsync(Ct))
         {
-            await connection.ExecuteAsync("UPDATE tasks SET worker_id = NULL, status = 'Queued' WHERE id = @id", new { id = task.Id });
+            await connection.ExecuteAsync("UPDATE tasks SET status = 'Queued' WHERE id = @id", new { id = task.Id });
+            await connection.TakeAwayAsync(task.Id);
         }
 
         await ApplyAsync("w1", task.Id, 1, MessageTypes.TaskUsage, new TaskUsage(task.Id, "m1", "claude-haiku-5-5", 10, 0, 0, 10));
@@ -780,7 +781,7 @@ public sealed class MasterTests : IAsyncLifetime
     [Fact]
     public async Task Every_run_is_kept_when_the_task_is_sent_back_and_started_again()
     {
-        var runs = new TaskRuns(_db.Database);
+        var runs = new SessionRuns(_db.Database);
         var task = await RunningTaskAsync();
         var change = new RepositoryChange("app", "agent/x", "abc123");
         await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [change], "s-1", Report: "First."));
@@ -806,6 +807,49 @@ public sealed class MasterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Every_session_stays_with_its_runs_and_why_it_ended()
+    {
+        var task = await RunningTaskAsync();
+        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Failed, [], "s-1", "Broke."));
+        Assert.Equal(RetryOutcome.Queued, await _tasks.RetryAsync(task.Id, Ct));
+        Assert.Equal([(1L, "s-1", SwarmTaskStatus.Failed)], await SessionsAsync(task.Id));
+
+        await _scheduler.AssignQueuedAsync(Ct);
+        await _control.StopAsync(task.Id, Ct);
+        await ApplyAsync("w1", task.Id, 4, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-2"));
+        Assert.Equal(ControlOutcome.Done, await _control.RequeueAsync(task.Id, Ct));
+
+        await _scheduler.AssignQueuedAsync(Ct);
+        Assert.True(await _registry.RemoveAsync("w1", Ct));
+
+        await _registry.RegisterAsync(new RegisterRequest("w2", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
+        await _scheduler.AssignQueuedAsync(Ct);
+
+        Assert.Equal(
+            [(1L, "s-1", SwarmTaskStatus.Failed), (2L, "s-2", TaskSessions.Requeued), (3L, null, TaskSessions.WorkerRemoved), (4L, null, null)],
+            await SessionsAsync(task.Id));
+        await using var connection = await _db.Database.OpenAsync(Ct);
+        Assert.Equal([1L, 2L], await connection.QueryAsync<long>("SELECT session FROM session_runs WHERE task_id = @id ORDER BY number", new { id = task.Id }));
+        Assert.Equal("w2", (await _tasks.GetAsync(task.Id, Ct))!.WorkerId);
+    }
+
+    [Fact]
+    public async Task Session_sent_back_stays_open_and_ends_with_its_task()
+    {
+        var task = await RunningTaskAsync();
+        await ApplyAsync("w1", task.Id, 3, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [], "s-1", Report: "First."));
+        await _control.SendBackAsync(task.Id, "Again.", null, Ct);
+        await ApplyAsync("w1", task.Id, 4, MessageTypes.TaskResult, new TaskResult(task.Id, TaskOutcome.Succeeded, [], "s-1", Report: "Second."));
+        Assert.Equal([(1L, "s-1", null)], await SessionsAsync(task.Id));
+
+        Assert.True(await _control.EndFromForgeAsync(task.Id, SwarmTaskStatus.Done, "Merged.", Ct));
+
+        Assert.Equal([(1L, "s-1", SwarmTaskStatus.Done)], await SessionsAsync(task.Id));
+        var view = (await _tasks.GetAsync(task.Id, Ct))!;
+        Assert.Equal(("w1", "s-1"), (view.WorkerId, view.SessionId));
+    }
+
+    [Fact]
     public async Task Cancelled_task_is_deleted_with_its_events_but_its_usage_stays()
     {
         var task = await StoppedTaskAsync();
@@ -819,7 +863,7 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.Null(await _tasks.GetAsync(task.Id, Ct));
         Assert.NotNull(await _tasks.GetAsync(other.Id, Ct));
         await using var connection = await _db.Database.OpenAsync(Ct);
-        foreach (var table in new[] { "task_events", "task_changes", "task_repositories", "task_runs" })
+        foreach (var table in new[] { "task_events", "task_changes", "task_repositories", "session_runs", "task_sessions" })
         {
             Assert.Equal(0, await connection.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM {table} WHERE task_id = @id", new { id = task.Id }));
         }
@@ -872,11 +916,18 @@ public sealed class MasterTests : IAsyncLifetime
         Assert.NotNull(await _tasks.GetAsync(inReview.Id, Ct));
     }
 
+    private async Task<IEnumerable<(long Number, string? AgentSession, string? EndReason)>> SessionsAsync(string id)
+    {
+        await using var connection = await _db.Database.OpenAsync(Ct);
+        return await connection.QueryAsync<(long, string?, string?)>(
+            "SELECT number, agent_session_id, end_reason FROM task_sessions WHERE task_id = @id ORDER BY number", new { id });
+    }
+
     /// <summary>True while the worker has not confirmed that the task's run ended.</summary>
     private async Task<bool> IsStoppingAsync(string id)
     {
         await using var connection = await _db.Database.OpenAsync(Ct);
-        return await connection.ExecuteScalarAsync<bool>("SELECT stop_pending FROM tasks WHERE id = @id", new { id });
+        return await connection.ExecuteScalarAsync<bool>("SELECT stop_pending FROM task_sessions WHERE task_id = @id AND ended_at IS NULL", new { id });
     }
 
     private async Task<TaskView> RunningTaskAsync()

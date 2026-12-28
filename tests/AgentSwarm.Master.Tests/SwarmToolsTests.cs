@@ -43,7 +43,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
         _drafts = new TaskDrafts(_db.Database, new FakeForges([]), new FakeCatalog(options.Value), options, TimeProvider.System);
         _tools = new SwarmTools(
             _store,
-            new TaskRuns(_db.Database),
+            new SessionRuns(_db.Database),
             new TaskCreation(_store, new FakeCatalog(options.Value)),
             _drafts,
             control,

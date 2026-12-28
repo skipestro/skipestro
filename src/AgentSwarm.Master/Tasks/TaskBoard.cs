@@ -55,9 +55,9 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
         var reasons = (await attention.ListAsync(cancellationToken)).ToDictionary(i => i.TaskId, i => i.Reason);
         await using var connection = await database.OpenAsync(cancellationToken);
         var rows = (await connection.QueryAsync<CardRow>(
-            """
-            SELECT t.id AS Id, t.title AS Title, t.repository AS Repository, t.workspace AS Workspace, t.status AS Status, t.worker_id AS WorkerId, t.agent AS Agent,
-                   t.status = @stopped AND t.stop_pending AS Stopping,
+            $"""
+            SELECT t.id AS Id, t.title AS Title, t.repository AS Repository, t.workspace AS Workspace, t.status AS Status, s.worker_id AS WorkerId, t.agent AS Agent,
+                   t.status = @stopped AND COALESCE(s.stop_pending, 0) AS Stopping,
                    t.error AS Error, t.issue_number AS IssueNumber, t.issue_url AS IssueUrl, t.updated_at AS UpdatedAt,
                    (SELECT SUM(u.input_tokens + u.cache_creation_tokens + u.cache_read_tokens + u.output_tokens)
                     FROM message_usage u WHERE u.task_id = t.id) AS Tokens,
@@ -67,7 +67,7 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
                               WHERE e.task_id = t.id AND e.kind IN @takenUp ORDER BY e.id DESC LIMIT 1) END AS TakenAt,
                    CASE WHEN t.status = @running
                         THEN (SELECT e.summary FROM task_events e WHERE e.task_id = t.id ORDER BY e.id DESC LIMIT 1) END AS LastEvent
-            FROM tasks t
+            FROM tasks t {TaskSessions.JoinShown}
             WHERE t.status NOT IN @ended AND (t.status <> @failed OR t.updated_at >= @since)
                OR t.id IN (SELECT id FROM tasks WHERE status IN @ended ORDER BY updated_at DESC LIMIT @limit)
             ORDER BY t.updated_at DESC

@@ -39,7 +39,7 @@ public sealed record McpTaskWait(TaskView Task, bool TimedOut, string? Report, I
 [McpServerToolType]
 public sealed class SwarmTools(
     TaskStore store,
-    TaskRuns runs,
+    SessionRuns runs,
     TaskCreation creation,
     TaskDrafts drafts,
     TaskControl control,

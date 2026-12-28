@@ -96,7 +96,8 @@ public sealed class WorkerUpdates(SqliteDatabase database, WorkerRelease release
             UPDATE worker_updates SET state = 'Switching', switched = 1
             WHERE worker_id = @WorkerId AND version = @Version AND state = 'Draining' AND error IS NULL
                   AND (forced = 1 OR switched = 1
-                       OR NOT EXISTS (SELECT 1 FROM tasks WHERE worker_id = @WorkerId AND status IN @occupying))
+                       OR NOT EXISTS (SELECT 1 FROM tasks t JOIN task_sessions s ON s.task_id = t.id AND s.ended_at IS NULL
+                                       WHERE s.worker_id = @WorkerId AND t.status IN @occupying))
             """,
             new { update.WorkerId, update.Version, occupying = SwarmTaskStatus.OccupyingWorker }) > 0;
     }
