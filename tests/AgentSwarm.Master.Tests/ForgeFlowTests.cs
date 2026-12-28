@@ -1154,13 +1154,13 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     [Fact]
     public async Task Issue_of_a_task_without_changes_is_told_of_the_report_but_not_what_it_says_and_closes_once_accepted()
     {
-        var task = await ReportedAsync("It is 42.");
+        var task = await ReportedAsync("It is forty-two.");
         await _sync.SyncIssuesAsync(Ct);
         await _sync.SyncIssuesAsync(Ct);
 
         var comment = Assert.Single(_forge.Issues[0].Comments);
         Assert.Contains($"`{task.Id}`", comment, StringComparison.Ordinal);
-        Assert.DoesNotContain("42", comment, StringComparison.Ordinal);
+        Assert.DoesNotContain("forty-two", comment, StringComparison.Ordinal);
         Assert.Empty(_forge.Pulls);
         Assert.False(_forge.Issues[0].Closed);
 
