@@ -137,26 +137,18 @@ var sourceName = new Argument<string>("name") { Description = "The source's name
 var sourceLocation = new Argument<string>("location") { Description = "A repository on GitHub, or a folder or address with a release." };
 var preReleases = new Option<bool>("--prereleases") { Description = "Take the pre-releases on GitHub too, which every commit on master gets." };
 var listSources = new Command("list", "List the sources; a * marks the one in use.");
-listSources.SetAction((_, _) => RunSourcesAsync(sources =>
+listSources.SetAction((parsed, _) => RunSourcesAsync(parsed, sources =>
 {
     sources.List();
     return Task.CompletedTask;
 }));
 var addSource = new Command("add", "Add a source. The first one is used at once.") { sourceName, sourceLocation, preReleases };
-addSource.SetAction((parsed, ct) => RunSourcesAsync(sources =>
+addSource.SetAction((parsed, ct) => RunSourcesAsync(parsed, sources =>
     sources.AddAsync(parsed.GetValue(sourceName)!, parsed.GetValue(sourceLocation)!, ct, parsed.GetValue(preReleases))));
 var useSource = new Command("use", "Take new versions from this source.") { sourceName };
-useSource.SetAction((parsed, _) => RunSourcesAsync(sources =>
-{
-    sources.Use(parsed.GetValue(sourceName)!);
-    return Task.CompletedTask;
-}));
+useSource.SetAction((parsed, ct) => RunSourcesAsync(parsed, sources => sources.UseAsync(parsed.GetValue(sourceName)!, ct)));
 var removeSource = new Command("remove", "Forget a source.") { sourceName };
-removeSource.SetAction((parsed, _) => RunSourcesAsync(sources =>
-{
-    sources.Remove(parsed.GetValue(sourceName)!);
-    return Task.CompletedTask;
-}));
+removeSource.SetAction((parsed, ct) => RunSourcesAsync(parsed, sources => sources.RemoveAsync(parsed.GetValue(sourceName)!, ct)));
 var versions = new Command("versions", "Show the installed versions and those there are to upgrade to.") { source, appHome };
 versions.SetAction((parsed, ct) => RunUpgradeAsync(parsed, async upgrades =>
 {
@@ -286,10 +278,13 @@ Task<int> RunAsync(ParseResult parsed, Func<WorkerCommands, Task> run) => Connec
 
 Task<int> RunSetupAsync(ParseResult parsed, Func<WorkerSetup, Task> run) => ConnectAsync(parsed, (_, setup) => run(setup));
 
-async Task<int> RunSourcesAsync(Func<SourceCommands, Task> run)
+async Task<int> RunSourcesAsync(ParseResult parsed, Func<SourceCommands, Task> run)
 {
+    using var master = new MasterClient(parsed.GetValue(masterOption)!, new MasterKey(parsed.GetValue(keyOption)!));
     using var http = new HttpClient();
-    return await GuardAsync(() => run(new SourceCommands(new SystemTerminal(), new CliSettings(UserFolder()), ReleaseTrust.BuiltIn, http)));
+    var (terminal, settings) = (new SystemTerminal(), new CliSettings(UserFolder()));
+    var source = new MasterSource(terminal, settings, http, master.GetVersionAsync, master.SetReleaseSourceAsync);
+    return await GuardAsync(() => run(new SourceCommands(terminal, settings, ReleaseTrust.BuiltIn, http, source)));
 }
 
 Task<int> RunUpgradeAsync(ParseResult parsed, Func<UpgradeCommands, Task<int>> run) => RunVersionsAsync(parsed, (upgrades, _) => run(upgrades));
@@ -324,8 +319,10 @@ async Task<int> RunVersionsAsync(ParseResult parsed, Func<UpgradeCommands, Resto
         dashboard,
         master.GetVersionAsync,
         TimeProvider.System);
+    var settings = new CliSettings(UserFolder());
+    var masterSource = new MasterSource(terminal, settings, http, master.GetVersionAsync, master.SetReleaseSourceAsync);
     var upgrades = new UpgradeCommands(
-        terminal, programs, command, new CliSettings(UserFolder()), ReleaseTrust.BuiltIn, http, master.GetVersionAsync, Master(), dashboard, points);
+        terminal, programs, command, settings, ReleaseTrust.BuiltIn, http, master.GetVersionAsync, Master(), dashboard, points, masterSource);
     var failed = await GuardAsync(async () => exitCode = await run(upgrades, points));
     return failed != 0 ? failed : exitCode;
 }

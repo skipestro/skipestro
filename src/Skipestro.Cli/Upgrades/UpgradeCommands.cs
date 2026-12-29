@@ -28,7 +28,8 @@ internal sealed class UpgradeCommands(
     Func<CancellationToken, Task<string?>> masterVersion,
     MasterCommands master,
     DashboardInstaller dashboard,
-    RestorePointCommands restorePoints)
+    RestorePointCommands restorePoints,
+    MasterSource masterSource)
 {
     /// <summary>Copies the command from the folder it runs from to where it is to stay.</summary>
     public void Install(string target, string? source)
@@ -120,6 +121,12 @@ internal sealed class UpgradeCommands(
 
         terminal.Write($"The command is at version {next}.");
         await master.UpgradeAsync(from, trust, cancellationToken);
+
+        // The one in use, not one named for this time only.
+        if (settings.ReadSource() is not null)
+        {
+            await masterSource.TellAsync(cancellationToken);
+        }
 
         // Last, as it shows what the master answers.
         if (dashboard.Revision is not null)

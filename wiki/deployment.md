@@ -119,6 +119,8 @@ is installed follows the version of the command. So an upgrade that was cut shor
 - Where the master looks is in its database (`PUT /update/source`), so that changing it takes neither an administrator nor a restart. Its settings
   (`Master:Releases:Source`) count only until it was told. Whoever has the key of the API can change it: all the master does with it is to tell of a
   newer version, and only of one that is signed.
+- The command tells the master the source in use, at every upgrade again, as the master may not have answered before (`MasterSource`). A source named for
+  one upgrade is not told: trying a build must not change where the panel looks. Of a folder the master is told that there is nowhere to look.
 - GitHub answers 60 requests an hour without a token, for all programs behind one address. So looking for the newest version takes one request,
   and the master looks rarely (`Master:Releases:CheckInterval`).
 - An older version is refused: `SchemaMigrator` would run it on a newer database without complaint. For the master `node_starts` tells it too, as a database may outlast its program.

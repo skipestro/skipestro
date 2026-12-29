@@ -4,7 +4,7 @@ using Skipestro.Messaging.Releases;
 namespace Skipestro.Cli.Upgrades;
 
 /// <summary>The places new versions are taken from, each by a name, one of them in use.</summary>
-internal sealed partial class SourceCommands(ITerminal terminal, CliSettings settings, ReleaseTrust trust, HttpClient http)
+internal sealed partial class SourceCommands(ITerminal terminal, CliSettings settings, ReleaseTrust trust, HttpClient http, MasterSource master)
 {
     public void List()
     {
@@ -37,8 +37,13 @@ internal sealed partial class SourceCommands(ITerminal terminal, CliSettings set
             throw new CliException($"There is '{same.Name}' already, {same.Location}: remove it first.");
         }
 
-        settings.Save([.. sources, source], settings.ReadSource() ?? source.Location);
+        var used = settings.ReadSource();
+        settings.Save([.. sources, source], used ?? source.Location);
         terminal.Write($"Added {name}, {source.Location}.");
+        if (used is null)
+        {
+            await master.TellAsync(cancellationToken);
+        }
 
         // A folder may well be filled only later, so this is no reason to refuse it.
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -57,19 +62,21 @@ internal sealed partial class SourceCommands(ITerminal terminal, CliSettings set
         }
     }
 
-    public void Use(string name)
+    public async Task UseAsync(string name, CancellationToken cancellationToken)
     {
         var source = Find(name);
         settings.Save(settings.ReadSources(), source.Location);
         terminal.Write($"New versions come from {source.Name}, {source.Location}.");
+        await master.TellAsync(cancellationToken);
     }
 
-    public void Remove(string name)
+    public async Task RemoveAsync(string name, CancellationToken cancellationToken)
     {
         var source = Find(name);
         IReadOnlyList<NamedSource> others = [.. settings.ReadSources().Where(s => s != source)];
         var used = settings.ReadSource();
-        if (CliSettings.IsSame(source.Location, used))
+        var wasUsed = CliSettings.IsSame(source.Location, used);
+        if (wasUsed)
         {
             if (others.Count > 0)
             {
@@ -81,6 +88,10 @@ internal sealed partial class SourceCommands(ITerminal terminal, CliSettings set
 
         settings.Save(others, used);
         terminal.Write($"Removed {source.Name}.");
+        if (wasUsed)
+        {
+            await master.TellAsync(cancellationToken);
+        }
     }
 
     /// <summary>The address or folder a person means by a name or by itself; the one in use if they say nothing.</summary>

@@ -20,6 +20,9 @@ public sealed class UpgradeCommandsTests : IDisposable
     private readonly NextCommand _next = new();
     private readonly FakeGitHub _gitHub = new();
     private readonly FakeElevation _elevation = new();
+    private readonly List<string?> _told = [];
+    private bool _masterAnswers = true;
+    private bool _masterRefuses;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -227,13 +230,55 @@ public sealed class UpgradeCommandsTests : IDisposable
         Assert.Equal([$"* ci  {Repository}", $"  local  {release.Folder}"], _terminal.Lines);
 
         await Create(release.Trust).UpgradeAsync(null, "Local", [], Ct);
-        sources.Use("local");
+        await sources.UseAsync("local", Ct);
         await Create(release.Trust).UpgradeAsync(null, null, [], Ct);
         Assert.All(_next.Runs, r => Assert.Equal(["upgrade", "2.0.0", "--source", release.Folder], r));
         Assert.Equal(2, _next.Runs.Count);
 
         var unknown = await Assert.ThrowsAsync<CliException>(() => Create(release.Trust).UpgradeAsync(null, "locla", [], Ct));
         Assert.Contains("only ci, local", unknown.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Master_is_told_the_source_in_use_and_of_a_folder_that_there_is_none()
+    {
+        using var release = Release("1.0.0");
+        var sources = Sources(release.Trust);
+        await sources.AddAsync("ci", Repository, Ct, preReleases: true);
+        await sources.AddAsync("local", release.Folder, Ct);
+        await sources.UseAsync("local", Ct);
+        await sources.UseAsync("ci", Ct);
+        Assert.Equal([All, null, All], _told);
+
+        // A source that is only for this time stays out of it.
+        _told.Clear();
+        await Create(release.Trust).UpgradeAsync(null, "local", [], Ct);
+        Assert.Equal([All], _told);
+
+        await sources.RemoveAsync("local", Ct);
+        await sources.RemoveAsync("ci", Ct);
+        Assert.Equal([All, null], _told);
+
+        // Without any source the master is left as it is.
+        await Create(release.Trust).UpgradeAsync(null, release.Folder, [], Ct);
+        Assert.Equal(2, _told.Count);
+    }
+
+    [Fact]
+    public async Task Source_is_used_even_if_the_master_cannot_be_told()
+    {
+        using var release = Release("1.0.0");
+        var sources = Sources(release.Trust);
+        _masterAnswers = false;
+        await sources.AddAsync("ci", Repository, Ct, preReleases: true);
+        Assert.Equal($"Added ci, {All}.", Assert.Single(_terminal.Lines, l => !l.StartsWith("There is no release", StringComparison.Ordinal)));
+
+        (_masterAnswers, _masterRefuses) = (true, true);
+        await sources.UseAsync("ci", Ct);
+        Assert.EndsWith("It is too old.", _terminal.Lines[^1], StringComparison.Ordinal);
+        Assert.Equal(0, await Create(release.Trust).UpgradeAsync(null, release.Folder, [], Ct));
+        Assert.Equal(All, new CliSettings(_root).ReadSource());
+        Assert.Empty(_told);
     }
 
     [Fact]
@@ -250,9 +295,9 @@ public sealed class UpgradeCommandsTests : IDisposable
         await Assert.ThrowsAsync<CliException>(() => sources.AddAsync("a/b", release.Folder, Ct));
 
         await sources.AddAsync("other", release.Folder, Ct);
-        Assert.Throws<CliException>(() => sources.Remove("local"));
-        sources.Remove("other");
-        sources.Remove("local");
+        await Assert.ThrowsAsync<CliException>(() => sources.RemoveAsync("local", Ct));
+        await sources.RemoveAsync("other", Ct);
+        await sources.RemoveAsync("local", Ct);
         Assert.Empty(new CliSettings(_root).ReadSources());
         Assert.Null(new CliSettings(_root).ReadSource());
     }
@@ -306,10 +351,26 @@ public sealed class UpgradeCommandsTests : IDisposable
         using var client = new MasterClient(new Uri("http://localhost:1"), new MasterKey(Path.Combine(_root, "none")));
         var points = new RestorePointCommands(
             _terminal, _next, command, Store, client, client, master, new WorkerRestore(_next, _terminal), dashboard, AnswerAsync, TimeProvider.System);
-        return new(_terminal, _next, command, new CliSettings(_root), trust, _gitHub.Http, AnswerAsync, master, dashboard, points);
+        return new(_terminal, _next, command, new CliSettings(_root), trust, _gitHub.Http, AnswerAsync, master, dashboard, points, MasterSource());
     }
 
-    private SourceCommands Sources(ReleaseTrust trust) => new(_terminal, new CliSettings(_root), trust, _gitHub.Http);
+    private SourceCommands Sources(ReleaseTrust trust) => new(_terminal, new CliSettings(_root), trust, _gitHub.Http, MasterSource());
+
+    private MasterSource MasterSource() => new(
+        _terminal,
+        new CliSettings(_root),
+        _gitHub.Http,
+        _ => Task.FromResult(_masterAnswers ? "1.0.0+abc" : null),
+        (source, _) =>
+        {
+            if (_masterRefuses)
+            {
+                throw new CliException("It is too old.");
+            }
+
+            _told.Add(source);
+            return Task.CompletedTask;
+        });
 
     private RestorePointStore Store => new(Path.Combine(_root, "restore-point"));
 
