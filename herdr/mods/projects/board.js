@@ -29,7 +29,7 @@ export function reasonOf(card) {
   const note = card.note ?? "";
   if (card.status === "InReview") return note;
   const wait = waitOf(card);
-  // A click opens the terminal anyway, so where an agent waits is left out before what it asks permission for.
+  // A click opens the conversation, which leads to the terminal, so where an agent waits is left out before what it asks permission for.
   if (wait === "waiting") return `Reason: ${note.replace(/^Waiting in the herdr terminal: /, "")}`;
   // The master's own words for a stopped task, and for a failed one without an error, say what happened already.
   const lead = wait === "failed" ? "Failed" : "Stopped";

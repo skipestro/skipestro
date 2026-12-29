@@ -1,12 +1,12 @@
 // A tab with the conversation with a task's agent: what it says as it says it, the comments on the pull requests, and a field to write to it.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, Textarea, TextareaState, TextView } from "gpui-base";
-import { panes, props, run, setShared, shared, spaces, terminals, theme } from "herdr";
-import { diffTab, reportTab, tabOf, targetOf } from "./board.js";
+import { notify, panes, props, run, setShared, shared, spaces, terminals, theme } from "herdr";
+import { diffTab, reportTab, stepsOf, tabOf, targetOf } from "./board.js";
 import { readComments } from "./comments.js";
 import { cards, chat, comments, post } from "./master.js";
 import { clockOf, hintOf, isOpen, isPicked, keyOf, lastOf, merged, pickedAll, questionOf, rowsOf, stateOf } from "./talk.js";
-import { action, decide, openTab } from "./ui.js";
+import { action, ask, decide, openTab } from "./ui.js";
 
 /** How often the master is asked: Herdr gives a mod only whole answers, so what the agent is writing comes in pieces of that length. */
 const LIVE = 500;
@@ -208,11 +208,17 @@ export class Chat {
     if (this.asking?.message === message) this.asking = null;
   }
 
-  stop(cx) {
-    this.stopping = true;
+  /** Takes a step with the task, after a dialog if it needs one. */
+  step({ command, label, asks }, cx) {
+    if (asks) { ask(command, { id: this.p.task, title: this.view.title }); return; }
+    this.busy = true;
     cx.spawn(async (cx) => {
-      try { await post(`/tasks/${this.p.task}/stop`); } catch (e) { this.error = String(e?.message ?? e); }
-      this.stopping = false;
+      try {
+        await post(`/tasks/${this.p.task}/${command}`);
+      } catch (e) {
+        notify({ title: `"${label}" failed: ${this.view.title}`, body: String(e?.message ?? e), level: "warning" });
+      }
+      this.busy = false;
       setShared("skipestro.changed", Date.now());
       cx.notify();
     });
@@ -337,7 +343,9 @@ export class Chat {
     const state = view && stateOf(view);
     const review = view?.status === "InReview" && card?.status === "InReview";
     const terminal = this.terminalButton("terminal", "Terminal");
-    const stops = ["Queued", "Assigned", "Running"].includes(view?.status);
+    const pulls = (card?.changes ?? []).filter((change) => change.pullRequestUrl);
+    // By the conversation's own state, which is newer than the card's. A stopped task is closed until its worker has confirmed the stop.
+    const steps = view ? stepsOf({ status: view.status, stopping: Boolean(view.closed) }) : [];
     return h_flex().flex_none().px(14).py(9).gap(10).items_center().border_b_1().border_color(t.border)
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(div().text_size(14.5).font_semibold().truncate().child(view?.title ?? "Chat"))
@@ -345,13 +353,15 @@ export class Chat {
           .child(div().text_color(t[state?.color] ?? t.dim).child(`● ${state?.text}`))
           .child([card && targetOf(card), view?.workerId, view?.agent].filter(Boolean).join(" · ")))))
       .child(h_flex().flex_none().gap(6)
+        .when(Boolean(card?.issueUrl), (el) => el.child(this.button("issue", "View issue", (cx) => cx.open_url(card.issueUrl))))
+        .children(pulls.map((change) => this.button(`pull-${change.repository}`, pulls.length > 1 ? `View PR: ${change.repository}` : "View PR", (cx) => cx.open_url(change.pullRequestUrl))))
         .when(review, (el) => el
-          .children((card?.changes ?? []).map((change) => this.button(`changes-${change.repository}`, card.changes.length > 1 ? `Changes: ${change.repository}` : "Changes",
+          .children((card?.changes ?? []).map((change) => this.button(`changes-${change.repository}`, card.changes.length > 1 ? `View diff: ${change.repository}` : "View diff",
             () => openTab(diffTab(change), { view: "diff", task: card.id, repository: change.repository }))))
-          .when(!card?.changes?.length, (el) => el.child(this.button("report", "Report", () => openTab(reportTab(card), { view: "report", task: card.id }))))
+          .when(!card?.changes?.length, (el) => el.child(this.button("report", "View report", () => openTab(reportTab(card), { view: "report", task: card.id }))))
           .child(this.button("accept", "Accept", () => decide("accept", card))))
         .when(Boolean(terminal), (el) => el.child(terminal ?? ""))
-        .when(stops, (el) => el.child(this.button("stop", "Stop", this.stopping ? null : (cx) => this.stop(cx)))));
+        .children(steps.map((step) => this.button(`step-${step.command}`, step.label, this.busy ? null : (cx) => this.step(step, cx)))));
   }
 
   renderQuestionBar() {

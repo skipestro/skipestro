@@ -64,10 +64,10 @@ a task's changes, report or conversation are copies of it too.
 - The mod lies in the app's folder of a person. `skipestro dashboard install` writes a hash of its files to `revision.txt`, the master's build
   makes the same (`HerdrMod`), and the overview tells when they differ: `skipestro upgrade` brings both to one version, but only for the person who runs it.
   Neither the master nor an administrator's process may write to that folder, which any program of the person can turn into a link to elsewhere.
-- A card finds its terminal by the label `herdr.tab`, the name of the working copy's folder, which is the task's id. A
-  terminal lives only as long as a turn, so at other times the card opens the pull request or the issue, and
-  without either the conversation with the agent.
-- The steps with a task are where its reason is: for one that waits in the list, for others on the card, never on both.
+- A click on a card opens the conversation with the agent, which there is in every state but a draft's, and which leads to all else of the task.
+- A task finds its terminal by the label `herdr.tab`, the name of the working copy's folder, which is the task's id. A terminal lives only as long
+  as a turn, so at other times nothing leads to it.
+- The steps with a task are where its reason is: for one that waits in the list, for others on the card, never on both. The conversation has them too.
   While a worker has not confirmed a stop the master refuses the next step, so the board tells it (`stopping`) and none is offered.
 - "Write spec" starts a session with `/orchestrate <task id>` in the folder of what the task is on. Its
   tab carries the task's title and is found again by it, so renaming either makes the button start a second session.
@@ -82,7 +82,7 @@ a task's changes, report or conversation are copies of it too.
 
 ## The conversation
 
-The tab "Chat" of a task shows `GET /tasks/{id}/chat` ([tasks.md](tasks.md)) and the comments on its pull requests ([forge.md](forge.md)).
+The tab a card opens shows `GET /tasks/{id}/chat` ([tasks.md](tasks.md)) and the comments on its pull requests ([forge.md](forge.md)).
 
 - Herdr's `fetch` gives a mod only whole answers and its `WebSocket` sends no key, so nothing can be streamed to the tab: it asks twice a second while the agent
   works and the tab is in sight, else every few seconds. The forges are asked twice a minute, and only in sight, since GitHub limits requests.
