@@ -2,10 +2,16 @@ namespace Skipestro.Messaging.Releases;
 
 /// <summary>
 /// Where releases of the whole of Skipestro are found: a folder, as deploy/publish.ps1 writes it, or an address that serves
-/// the same files. What comes from there is trusted for its signature alone.
+/// the same files, or a repository on GitHub, whose newest release it then is. What comes from there is trusted for its
+/// signature alone.
 /// </summary>
 public sealed class ReleaseFeed(string source, HttpClient http)
 {
+    private readonly GitHubReleases? _gitHub = GitHubReleases.At(source, http);
+
+    // Of the release on GitHub that was found first, so that all files are of the same one.
+    private string? _address;
+
     /// <summary>The release there now.</summary>
     /// <exception cref="ReleaseException">There is none, or none to be trusted.</exception>
     public async Task<ReleaseManifest> ReadAsync(ReleaseTrust trust, CancellationToken cancellationToken)
@@ -49,7 +55,8 @@ public sealed class ReleaseFeed(string source, HttpClient http)
                 throw new ReleaseException($"Releases are taken from a folder or over https, not from {source}.");
             }
 
-            using var response = await http.GetAsync(new Uri($"{source.TrimEnd('/')}/{name}"), HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            _address ??= _gitHub is null ? source.TrimEnd('/') : _gitHub.Address(await _gitHub.LatestAsync(cancellationToken));
+            using var response = await http.GetAsync(new Uri($"{_address}/{name}"), HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             response.EnsureSuccessStatusCode();
             await response.Content.CopyToAsync(target, cancellationToken);
         }

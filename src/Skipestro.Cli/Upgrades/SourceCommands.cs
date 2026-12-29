@@ -22,7 +22,8 @@ internal sealed partial class SourceCommands(ITerminal terminal, CliSettings set
     }
 
     /// <summary>Remembers a source; the first one is used at once.</summary>
-    public async Task AddAsync(string name, string location, CancellationToken cancellationToken)
+    /// <param name="preReleases">Take pre-releases on GitHub too.</param>
+    public async Task AddAsync(string name, string location, CancellationToken cancellationToken, bool preReleases = false)
     {
         if (!Name().IsMatch(name))
         {
@@ -30,7 +31,7 @@ internal sealed partial class SourceCommands(ITerminal terminal, CliSettings set
         }
 
         var sources = settings.ReadSources();
-        var source = new NamedSource(name, new ReleaseSource(location, http).Location);
+        var source = new NamedSource(name, new ReleaseSource(location, http, preReleases).Location);
         if (sources.FirstOrDefault(s => IsNamed(s, name) || CliSettings.IsSame(s.Location, source.Location)) is { } same)
         {
             throw new CliException($"There is '{same.Name}' already, {same.Location}: remove it first.");

@@ -41,6 +41,10 @@ public sealed class SemVersion
     public static bool AreSame(string? one, string? other) =>
         TryParse(one, out var a) && TryParse(other, out var b) && a.CompareTo(b) == 0;
 
+    /// <summary>The texts of versions, the newest first.</summary>
+    public static List<string> NewestFirst(IEnumerable<SemVersion> versions) =>
+        [.. versions.Order(Comparer<SemVersion>.Create((a, b) => b.CompareTo(a))).Select(v => v.Text)];
+
     private int CompareTo(SemVersion other)
     {
         for (var i = 0; i < 3; i++)

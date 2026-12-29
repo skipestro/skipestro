@@ -24,7 +24,8 @@ internal sealed class CliSettings(string folder)
         // One of an installation, which gives no name.
         if (settings.Source is { } used && !sources.Exists(s => IsSame(s.Location, used)))
         {
-            var kind = !IsAddress(used) ? "local" : used.Contains("/api/packages/", StringComparison.Ordinal) ? "forgejo" : "default";
+            var kind = !IsAddress(used) ? "local" : used.Contains("/api/packages/", StringComparison.Ordinal) ? "forgejo"
+                : used.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) ? "github" : "default";
             var name = kind;
             for (var next = 2; sources.Exists(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)); next++)
             {

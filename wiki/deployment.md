@@ -113,7 +113,11 @@ It is installed per person, in their profile, and `skipestro upgrade` replaces i
 is installed follows the version of the command. So an upgrade that was cut short goes on when it is run again.
 
 - Windows lets nobody overwrite the files of a running program or rename their folder, but rename the files. So they are moved aside, and a later run removes them.
-- The list of versions comes from Forgejo's API and is not signed. The release fetched is, and has to be of the version asked for.
+- The list of versions comes from the API of GitHub or Forgejo and is not signed. The release fetched is, and has to be of the version asked for.
+- Whether pre-releases on GitHub count is part of the source's address (`#prereleases`). The next version of the command, the installer and the
+  master are told an address and nothing else.
+- GitHub answers 60 requests an hour without a token, for all programs behind one address. So looking for the newest version takes one request,
+  and the master looks rarely (`Master:Releases:CheckInterval`).
 - An older version is refused: `SchemaMigrator` would run it on a newer database without complaint. For the master `node_starts` tells it too, as a database may outlast its program.
 - The command lies where the person's other programs can change it, before it is run as an administrator. Accepted: whoever is that person can wait for their consent anyway.
 

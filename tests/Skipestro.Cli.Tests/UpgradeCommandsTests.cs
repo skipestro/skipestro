@@ -197,6 +197,26 @@ public sealed class UpgradeCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task Pre_releases_on_GitHub_are_taken_if_the_source_was_added_with_them()
+    {
+        const string repository = "https://github.com/acme/skipestro";
+        using var release = Release("2.0.0");
+        _forge.Folders["release-2.0.0"] = release.Folder;
+        var sources = Sources(release.Trust);
+        await sources.AddAsync("ci", repository, Ct, preReleases: true);
+        await sources.AddAsync("stable", repository, Ct);
+        Assert.StartsWith("There is no release yet", _terminal.Lines[^1], StringComparison.Ordinal);
+        await Assert.ThrowsAsync<CliException>(() => sources.AddAsync("folder", release.Folder, Ct, preReleases: true));
+
+        await Create(release.Trust).UpgradeAsync(null, null, [], Ct);
+
+        // The next version is told of the pre-releases too, and through it the master.
+        Assert.Equal(["upgrade", "2.0.0", "--source", $"{repository}#prereleases"], Assert.Single(_next.Runs));
+        Assert.Equal($"{repository}#prereleases", new ReleaseSource($"{repository}#prereleases", _forge.Http).ForMaster);
+        await Create(release.Trust, "2.0.0").UpgradeAsync("2.0.0", "ci", [], Ct);
+    }
+
+    [Fact]
     public async Task Source_is_taken_by_its_name()
     {
         using var release = Release("2.0.0");
@@ -349,7 +369,7 @@ public sealed class UpgradeCommandsTests : IDisposable
             throw new InvalidOperationException(program);
     }
 
-    /// <summary>Forgejo's packages: a list of versions, and the files of some from folders.</summary>
+    /// <summary>Forgejo's packages and a repository on GitHub: lists of versions, and the files of some from folders.</summary>
     private sealed class FakeForge : HttpMessageHandler
     {
         public FakeForge() => Http = new HttpClient(this, disposeHandler: false);
@@ -375,6 +395,14 @@ public sealed class UpgradeCommandsTests : IDisposable
                         """,
                         System.Text.Encoding.UTF8,
                         "application/json"),
+                };
+            }
+
+            if (path == "/repos/acme/skipestro/releases")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""[{"tag_name":"release-2.0.0","draft":false,"prerelease":true}]""", System.Text.Encoding.UTF8, "application/json"),
                 };
             }
 
