@@ -80,6 +80,14 @@ internal sealed class MasterClient(Uri address, MasterKey key) : IMaster, ICatal
         }
     }
 
+    /// <summary>Has the master look for newer versions of itself at an address; null for nowhere.</summary>
+    public async Task SetReleaseSourceAsync(string? source, CancellationToken cancellationToken)
+    {
+        using var body = JsonContent.Create(new { source });
+        using var response = await SendAsync(HttpMethod.Put, "update/source", body, cancellationToken);
+        await CheckChangeAsync(response, cancellationToken);
+    }
+
     public async Task<string> GetKeyAsync(CancellationToken cancellationToken)
     {
         using var response = await SendAsync(HttpMethod.Get, "tunnel-key", null, cancellationToken);

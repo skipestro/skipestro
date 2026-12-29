@@ -584,7 +584,8 @@ skipestro source use local                                          # or from no
 skipestro source list
 ```
 
-The panel tells of newer versions only from the address in the master's settings ([Signed releases](#signed-releases)), never from a folder.
+The panel tells of newer versions from the same source: `skipestro` tells the master when another one is taken into use, and at every upgrade. If several people use the
+command, the last one's counts. From a folder the panel tells of none.
 
 If it is cut short, run it again and it goes on. Other people of the machine run it for their own command and dashboard. The master is upgraded only once, and only that
 takes an administrator, whom Windows asks for.
@@ -676,14 +677,13 @@ the tests that need both. The job takes the key from the secret `RELEASE_SIGNING
 Get-Content ~/.skipestro/release-key.pem -Raw | gh secret set RELEASE_SIGNING_KEY --env release --repo skipestro/skipestro
 ```
 
-An installed master tells of newer versions if its settings name where they are. That is a repository on GitHub, whose pre-releases count only with `#prereleases`
+An installed master tells of newer versions from the source `skipestro` uses ([Installing the command](#installing-the-command)). Until it was told of one, its
+settings say where to look. That is a repository on GitHub, whose pre-releases count only with `#prereleases`
 after its address, or an `https` address that serves the files (`http` on localhost will do). The settings of a master first installed from one name it already:
 
 ```json
 "Master": { "Releases": { "Source": "https://github.com/skipestro/skipestro#prereleases" } }
 ```
-
-`PUT /update/source` with `{"source": "<address>"}` sets it without a restart, and from then on the settings no longer count.
 
 The master looks there every ten minutes. The dashboard in Herdr shows its version and tells of a newer one; without
 Herdr, `GET /update` does. Installing it is for `skipestro upgrade`.
