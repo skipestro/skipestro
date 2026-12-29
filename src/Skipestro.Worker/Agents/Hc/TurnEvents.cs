@@ -5,12 +5,19 @@ namespace Skipestro.Worker.Agents.Hc;
 
 /// <summary>
 /// Makes events of what the hooks of one turn report. An agent shows its text in pieces, and hooks that run beside each other may report
-/// out of order: whatever comes after a message that is not finished waits a moment for the rest of it.
+/// out of order: whatever comes after a message that is not finished waits a moment for the rest of it, and a tool call for the text it
+/// was announced with, which Claude Code reports after it as often as before.
 /// </summary>
 internal sealed class TurnEvents(string questionTool, string workingDirectory, TimeProvider? timeProvider = null)
 {
     /// <summary>How long the rest of a message is waited for once something else has happened.</summary>
     internal static readonly TimeSpan RestOfMessage = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// How long after a tool call its text may still come. Longer, and the text of the next response would be taken for it. The calls of one
+    /// response follow each other within that time too.
+    /// </summary>
+    internal static readonly TimeSpan TextOfTool = TimeSpan.FromMilliseconds(750);
 
     private const int MaxDetailLength = 300;
 
@@ -28,13 +35,30 @@ internal sealed class TurnEvents(string questionTool, string workingDirectory, T
     private string? _lastTool;
     private long? _waitingSince;
 
+    // When the tool calls that have come but not been told yet were last joined by another, and how many there are.
+    private long _toolsSince;
+    private int _tools;
+
+    // When the last text was finished, or a tool call told that belongs to it.
+    private long? _announcedAt;
+
     /// <summary>The session, once it has started.</summary>
     public string? SessionId { get; private set; }
 
     /// <summary>The session's transcript as its hooks name it.</summary>
     public string? Transcript { get; private set; }
 
-    public void Add(IEnumerable<JsonNode> inputs) => _inputs.AddRange(inputs);
+    public void Add(IEnumerable<JsonNode> inputs)
+    {
+        _inputs.AddRange(inputs);
+        var tools = _inputs.Count(IsTool);
+        if (tools > _tools)
+        {
+            _toolsSince = _time.GetTimestamp();
+        }
+
+        _tools = tools;
+    }
 
     /// <summary>Has the agent's taking up of the message reported.</summary>
     public void Expect(PersonMessage message) => _expected.Add(message);
@@ -83,6 +107,37 @@ internal sealed class TurnEvents(string questionTool, string workingDirectory, T
                 }
             }
 
+            if (IsTool(input))
+            {
+                if (_announcedAt is not { } announced || _time.GetElapsedTime(announced) >= TextOfTool)
+                {
+                    // Once the turn has gone on otherwise, no more text comes for the call.
+                    var next = _inputs.FindIndex(i => IsText(i) || NameOf(i) is "Stop" or "StopFailure" or "UserPromptSubmit");
+                    if (next >= 0 && IsText(_inputs[next]))
+                    {
+                        var late = _inputs[next];
+                        _inputs.RemoveAt(next);
+                        foreach (var finished in Show(late))
+                        {
+                            yield return finished;
+                        }
+
+                        continue;
+                    }
+
+                    if (next < 0 && _time.GetElapsedTime(_toolsSince) < TextOfTool)
+                    {
+                        break;
+                    }
+                }
+                else
+                {
+                    _announcedAt = _time.GetTimestamp();
+                }
+
+                _tools--;
+            }
+
             _inputs.RemoveAt(0);
             Transcript = (string?)input["transcript_path"] ?? Transcript;
             foreach (var agentEvent in Translate(input))
@@ -103,6 +158,8 @@ internal sealed class TurnEvents(string questionTool, string workingDirectory, T
     private static string? NameOf(JsonNode input) => (string?)input["hook_event_name"];
 
     private static string? MessageOf(JsonNode input) => (string?)input["message_id"];
+
+    private static bool IsTool(JsonNode input) => NameOf(input) == "PreToolUse";
 
     private static bool IsText(JsonNode input) => NameOf(input) == "MessageDisplay";
 
@@ -147,6 +204,8 @@ internal sealed class TurnEvents(string questionTool, string workingDirectory, T
         {
             return null;
         }
+
+        _announcedAt = _time.GetTimestamp();
 
         _lastText = text.Trim();
         return new AgentEvent(AgentEvent.AgentMessage, MessageId: id, Text: _lastText);

@@ -45,6 +45,38 @@ public sealed class TurnEventsTests
     }
 
     [Fact]
+    public void Tool_call_stands_after_the_text_it_was_announced_with_even_if_that_comes_later()
+    {
+        // Calls of one response, each reported on its own.
+        Assert.Empty(Take(Tool("Read", ("path", "a"))));
+        _clock.Now += TurnEvents.TextOfTool / 2;
+        Assert.Empty(Take(Tool("Read", ("path", "b"))));
+        _clock.Now += TurnEvents.TextOfTool / 2;
+        Assert.Equal(["Look.", "a", "b", "c"], Texts(Shown("Look.", final: true), Tool("Read", ("path", "c"))));
+
+        // One without a text waits no longer than one could come, and the next text is not its own.
+        _clock.Now += TurnEvents.TextOfTool;
+        Assert.Empty(Take(Tool("Read", ("path", "d"))));
+        _clock.Now += TurnEvents.TextOfTool;
+        Assert.Equal(["d"], Texts());
+        Assert.Equal(["Next.", "e"], Texts(Shown("Next.", final: true, id: "n"), Tool("Read", ("path", "e"))));
+
+        // Nor does one wait once the turn is over.
+        _clock.Now += TurnEvents.TextOfTool;
+        Assert.Equal(["f", "Done."], Texts(Tool("Read", ("path", "f")), Hook("Stop", ("last_assistant_message", "Done."))).Distinct());
+
+        IEnumerable<string?> Texts(params JsonNode[] inputs) => Take(inputs).Select(e => e.Text);
+    }
+
+    [Fact]
+    public void Text_of_the_next_response_does_not_overtake_a_call_that_has_its_own()
+    {
+        Assert.Equal(
+            ["One.", "a", "Two.", "b"],
+            Take(Tool("Read", ("path", "a")), Shown("One.", final: true), Shown("Two.", final: true, id: "n"), Tool("Read", ("path", "b"))).Select(e => e.Text));
+    }
+
+    [Fact]
     public void Text_the_turn_ends_with_is_told_once()
     {
         Assert.Equal(
@@ -75,7 +107,7 @@ public sealed class TurnEventsTests
         var file = Path.Combine(Path.GetTempPath(), "task-1", "src", "a.cs");
         Assert.Equal(
             [Path.Combine("src", "a.cs"), "dotnet test", null],
-            Take(Tool("Read", ("file_path", file)), Tool("Bash", ("command", "dotnet test")), Tool("Todo")).Select(e => e.Item3));
+            Take(Tool("Read", ("file_path", file)), Tool("Bash", ("command", "dotnet test")), Tool("Todo"), Hook("Stop")).Take(3).Select(e => e.Item3));
     }
 
     private List<(string Type, string? Id, string? Text)> Take(params JsonNode[] inputs)
