@@ -1,3 +1,8 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Sockets;
+using System.Text;
 using Microsoft.Extensions.Options;
 using Skipestro.Contracts;
 using Skipestro.Tests.Shared;
@@ -168,41 +173,79 @@ public sealed class GitWorkspaceManagerTests : IDisposable
     [Fact]
     public async Task Password_is_there_for_the_command_and_its_site_only_and_stays_nowhere()
     {
-        var signIns = new FakeSignIns(new GitSignIn("https://forge.example", "bot", "very-secret"));
+        using var own = new SignInPage();
+        using var other = new SignInPage();
+        var signIns = new FakeSignIns(new GitSignIn(own.Url, "bot", "very-secret"));
         var manager = Manager(_remote.WorkspaceRoot, signIns);
         var workspace = await manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
         Commit(workspace, "new.txt");
 
-        // What git runs as it pushes sees what git itself does; the settings of its command line are in the last of these.
+        // What git runs to ask a person sees what git itself does, the settings of its command line too.
         var cache = Path.Combine(_remote.WorkspaceRoot, "cache", "app.git");
-        var hook = Path.Combine(cache, "hooks", "pre-push");
-        Directory.CreateDirectory(Path.GetDirectoryName(hook)!);
-        var seen = _remote.Root.Replace('\\', '/');
-        await File.WriteAllTextAsync(
-            hook,
-            $"""
-            #!/bin/sh
-            printf 'protocol=https\nhost=forge.example\n\n' | git credential fill > '{seen}/own'
-            printf 'protocol=https\nhost=other.example\n\n' | git credential fill > '{seen}/other' 2>&1
-            printf '%s' "$GIT_CONFIG_PARAMETERS" > '{seen}/settings'
-            """.ReplaceLineEndings("\n") + "\n",
-            Ct);
-        if (!OperatingSystem.IsWindows())
+        var settings = Path.Combine(_remote.Root, "settings");
+        var asks = Path.Combine(_remote.Root, "asks");
+        await WriteScriptAsync(asks, $"printf '%s' \"$GIT_CONFIG_PARAMETERS\" > '{settings.Replace('\\', '/')}'; echo nobody");
+        TempGitRepository.Run(cache, "config", "core.askPass", asks.Replace('\\', '/'));
+
+        TempGitRepository.Run(cache, "config", "remote.origin.pushurl", $"{own.Url}/app.git");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.PushAsync(workspace, Ct));
+        Assert.Contains("bot:very-secret", own.SignIns);
+        Assert.False(File.Exists(settings));
+
+        TempGitRepository.Run(cache, "config", "remote.origin.pushurl", $"{other.Url}/app.git");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.PushAsync(workspace, Ct));
+        Assert.Equal("nobody:nobody", Assert.Single(other.SignIns.Distinct()));
+        var seen = await File.ReadAllTextAsync(settings, Ct);
+        Assert.Contains("credential", seen, StringComparison.Ordinal);
+        Assert.DoesNotContain("very-secret", seen + await File.ReadAllTextAsync(Path.Combine(cache, "config"), Ct), StringComparison.Ordinal);
+
+        // Once as the run begins and once for each push.
+        Assert.Equal(Enumerable.Repeat(("t1", "app", _remote.RepositoryPath), 3), signIns.Asked);
+    }
+
+    [Fact]
+    public async Task Hooks_an_agent_left_in_the_repository_do_not_run()
+    {
+        var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+        Commit(workspace, "new.txt");
+        var ran = Path.Combine(_remote.Root, "ran");
+        var hooks = Directory.CreateDirectory(Path.Combine(_remote.WorkspaceRoot, "cache", "app.git", "hooks")).FullName;
+        foreach (var hook in new[] { "pre-push", "post-checkout", "reference-transaction" })
         {
-            File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            await WriteScriptAsync(Path.Combine(hooks, hook), $"echo {hook} >> '{ran.Replace('\\', '/')}'");
         }
 
-        Assert.NotNull(await manager.PushAsync(workspace, Ct));
+        Assert.NotNull(await _manager.PushAsync(workspace, Ct));
+        await _manager.PrepareAsync(_remote.AsTaskRepository() with { Branch = "agent/t2" }, "t2", Ct);
 
-        var own = await File.ReadAllTextAsync(Path.Combine(_remote.Root, "own"), Ct);
-        Assert.Contains("username=bot\npassword=very-secret\n", own.ReplaceLineEndings("\n"), StringComparison.Ordinal);
-        Assert.DoesNotContain("very-secret", await File.ReadAllTextAsync(Path.Combine(_remote.Root, "other"), Ct), StringComparison.Ordinal);
-        var settings = await File.ReadAllTextAsync(Path.Combine(_remote.Root, "settings"), Ct);
-        Assert.Contains("credential", settings, StringComparison.Ordinal);
-        Assert.DoesNotContain("very-secret", settings + await File.ReadAllTextAsync(Path.Combine(cache, "config"), Ct), StringComparison.Ordinal);
+        Assert.False(File.Exists(ran));
+    }
 
-        // Once as the run begins and once as it ends.
-        Assert.Equal(Enumerable.Repeat(("t1", "app", _remote.RepositoryPath), 2), signIns.Asked);
+    [Fact]
+    public async Task Repository_with_git_lfs_is_refused_before_there_is_a_working_copy()
+    {
+        Directory.CreateDirectory(Path.Combine(_remote.RepositoryPath, "assets"));
+        _remote.CommitFile(_remote.DefaultBranch, "assets/.gitattributes", "*.png filter=lfs diff=lfs merge=lfs -text\n");
+
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct));
+
+        Assert.Contains("'app' uses Git LFS", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("assets/.gitattributes", refusal.Message, StringComparison.Ordinal);
+        Assert.False(Directory.Exists(_manager.TaskPath("t1")));
+    }
+
+    [Fact]
+    public async Task Git_lfs_an_agent_turned_on_is_refused_before_the_push()
+    {
+        _remote.CommitFile(_remote.DefaultBranch, ".gitattributes", "# *.png filter=lfs\n* text=auto\n");
+        var workspace = await _manager.PrepareAsync(_remote.AsTaskRepository(), "t1", Ct);
+        await File.WriteAllTextAsync(Path.Combine(workspace.Path, ".gitattributes"), "*.png filter=lfs diff=lfs merge=lfs -text\n", Ct);
+        Commit(workspace, "new.txt");
+
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => _manager.PushAsync(workspace, Ct));
+
+        Assert.Contains("Git LFS", refusal.Message, StringComparison.Ordinal);
+        Assert.Empty(_remote.Git("branch", "--list", "agent/t1"));
     }
 
     [Fact]
@@ -240,6 +283,15 @@ public sealed class GitWorkspaceManagerTests : IDisposable
             Repositories = { ["app"] = new RepositoryAccess() },
         }), signIns ?? new FakeSignIns());
 
+    private static async Task WriteScriptAsync(string path, string line)
+    {
+        await File.WriteAllTextAsync(path, $"#!/bin/sh\n{line}\n", Ct);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
     private static string AuthorOfNewCommit(Workspace workspace)
     {
         File.WriteAllText(Path.Combine(workspace.Path, "authored.txt"), "agent output");
@@ -253,5 +305,57 @@ public sealed class GitWorkspaceManagerTests : IDisposable
         File.WriteAllText(Path.Combine(workspace.Path, fileName), "agent output");
         TempGitRepository.Run(workspace.Path, "add", "--all");
         TempGitRepository.Run(workspace.Path, "-c", "user.name=Agent", "-c", "user.email=agent@localhost", "commit", "--quiet", "-m", $"feat: add {fileName}");
+    }
+
+    /// <summary>A site that asks everybody to sign in, lets nobody in, and keeps what it was given.</summary>
+    private sealed class SignInPage : IDisposable
+    {
+        private readonly HttpListener _listener = new();
+        private readonly ConcurrentQueue<string> _signIns = new();
+
+        public SignInPage()
+        {
+            using (var free = new TcpListener(IPAddress.Loopback, 0))
+            {
+                free.Start();
+                Url = $"http://localhost:{((IPEndPoint)free.LocalEndpoint).Port}";
+            }
+
+            _listener.Prefixes.Add($"{Url}/");
+            _listener.Start();
+            _ = AnswerAsync();
+        }
+
+        public string Url { get; }
+
+        /// <summary>Each as <c>user:password</c>.</summary>
+        public IReadOnlyCollection<string> SignIns => _signIns;
+
+        public void Dispose() => _listener.Close();
+
+        private async Task AnswerAsync()
+        {
+            while (true)
+            {
+                HttpListenerContext context;
+                try
+                {
+                    context = await _listener.GetContextAsync();
+                }
+                catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
+                {
+                    return;
+                }
+
+                if (AuthenticationHeaderValue.TryParse(context.Request.Headers["Authorization"], out var given))
+                {
+                    _signIns.Enqueue(Encoding.UTF8.GetString(Convert.FromBase64String(given.Parameter!)));
+                }
+
+                context.Response.StatusCode = 401;
+                context.Response.AddHeader("WWW-Authenticate", "Basic realm=\"forge\"");
+                context.Response.Close();
+            }
+        }
     }
 }

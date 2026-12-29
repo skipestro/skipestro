@@ -328,6 +328,8 @@ and test; for anything not allowed there it asks in its terminal and waits. Noth
 it costs: stop its task if it runs away.
 What keeps it in bounds is the account it runs as, which should have no administrator rights.
 
+Repositories that use Git LFS are not supported: a task on one fails before its agent starts.
+
 ### Projects
 
 A project groups repositories and workspaces for you in the [panel](#projects-panel-in-herdr), and changes nothing for tasks and workers. Something may be in several projects or in none:

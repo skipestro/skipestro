@@ -20,6 +20,10 @@ Before every task the worker adds the machine's and user's PATH, re-read from th
 worker id added to its name, set in the cache's config. Members go inside the root's worktree and are listed in the
 root cache's `info/exclude`.
 
+The worker's own git commands run no git hooks: the agent works in the same repository and could leave one there. Git LFS sends its files by such a
+hook, so without it a push succeeds and the files are lost with the working copy; a repository that uses it is therefore refused, before the session
+and again before the push. The agent's commits do run the hooks a repository sets up.
+
 ## Components
 
 `ComponentChecker` looks at the folders of components, `WorkerMessagingService` at regular intervals has it do so and registers again
@@ -101,4 +105,4 @@ Code) and run any command, since nobody may be there to approve a request. So on
 other tasks' working copies and the repository caches, and the agent can read the worker's settings and with them the
 credentials of every agent on it. Forge and
 tracker API tokens therefore stay on the master; a worker holds only its SSH key and its agents' credentials. A token for git is there only while a
-command runs, but an agent set on it could still get at one, by a git hook for example; it is then good for one repository's code and for an hour.
+command runs, but an agent set on it could still get at one, as it runs as the same user; it is then good for one repository's code and for an hour.

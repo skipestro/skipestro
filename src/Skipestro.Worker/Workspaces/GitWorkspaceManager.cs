@@ -28,6 +28,9 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options, IGitSig
 {
     private const string PasswordVariable = "SKIPESTRO_GIT_PASSWORD";
 
+    // The cache is shared with the sessions, so an agent could leave a hook there that sees the password of a later push.
+    private static readonly string[] NoHooks = ["-c", "core.hooksPath=/dev/null"];
+
     // Clone, fetch and worktree changes touch the cache's own files; one at a time per repository.
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _cacheLocks = new(StringComparer.Ordinal);
 
@@ -53,6 +56,7 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options, IGitSig
         try
         {
             await UpdateCacheAsync(repository, access, cache, cancellationToken);
+            await RefuseLfsAsync(cache, repository.Name, baseRef, cancellationToken);
             await SetAuthorAsync(cache, repository.Author ?? CommitAuthor.Default, cancellationToken);
             if (File.Exists(Path.Combine(path, ".git")))
             {
@@ -156,6 +160,8 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options, IGitSig
             return null;
         }
 
+        await RefuseLfsAsync(workspace.Path, workspace.Repository, "HEAD", cancellationToken);
+
         // The cache fetched at the start of the run, and every push here moves the remote-tracking ref.
         var tracking = $"refs/remotes/origin/{workspace.Branch}";
         var expected = await RefExistsAsync(workspace.Path, tracking, cancellationToken)
@@ -240,6 +246,23 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options, IGitSig
         await GitAsync(cache, access, ["fetch", "--quiet", "--prune", "origin"], cancellationToken);
     }
 
+    /// <summary>
+    /// Git LFS sends its files by a hook, and none run here: a push would succeed and leave the files behind, to be deleted with the
+    /// working copy.
+    /// </summary>
+    private async Task RefuseLfsAsync(string path, string repository, string reference, CancellationToken cancellationToken)
+    {
+        var found = await GitAsync(
+            path, null, ["grep", "-l", "-E", "-e", "^[^#].*filter=lfs", reference, "--", ":(glob)**/.gitattributes"], cancellationToken, allowFailure: true);
+        switch (found.ExitCode)
+        {
+            case 0:
+                throw new InvalidOperationException($"The repository '{repository}' uses Git LFS, which Skipestro does not support: see {found.Output.Trim().ReplaceLineEndings(", ")}.");
+            case not 1:
+                throw new InvalidOperationException($"'{reference}' of the repository '{repository}' cannot be read; is there such a branch?");
+        }
+    }
+
     private async Task<bool> RefExistsAsync(string repository, string reference, CancellationToken cancellationToken) =>
         (await GitAsync(repository, null, ["rev-parse", "--verify", "--quiet", reference], cancellationToken, allowFailure: true)).ExitCode == 0;
 
@@ -295,7 +318,7 @@ public sealed class GitWorkspaceManager(IOptions<WorkerOptions> options, IGitSig
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var argument in (string[])[.. SignInArguments(access?.SignIn), .. arguments])
+        foreach (var argument in (string[])[.. NoHooks, .. SignInArguments(access?.SignIn), .. arguments])
         {
             start.ArgumentList.Add(argument);
         }
