@@ -7,12 +7,14 @@ copyright notices and license texts below come with the copies distributed in Sk
 
 | Package | Copyright |
 |---|---|
-| Microsoft.Data.Sqlite | Copyright (c) .NET Foundation and Contributors |
-| Microsoft.Extensions.Configuration.Json, Microsoft.Extensions.Hosting, Microsoft.Extensions.Hosting.WindowsServices | Copyright (c) .NET Foundation and Contributors |
-| System.Security.Cryptography.ProtectedData | Copyright (c) .NET Foundation and Contributors |
-| System.CommandLine (used by the `skipestro` command) | Copyright (c) .NET Foundation and Contributors |
-| Spectre.Console, Spectre.Console.Ansi (used by the `skipestro` command) | Copyright (c) Patrik Svensson, Phil Scott, Nils Andresen, Cédric Luthi |
+| .NET and ASP.NET Core, shipped with the self-contained builds; their own licenses and notices are in the build's `licenses` folder | Copyright (c) .NET Foundation and Contributors |
+| Microsoft.Data.Sqlite, Microsoft.Data.Sqlite.Core | Copyright (c) .NET Foundation and Contributors |
+| Microsoft.Extensions.\* (Configuration, DependencyInjection, Diagnostics, FileProviders, FileSystemGlobbing, Hosting, Logging, Options, Primitives) | Copyright (c) .NET Foundation and Contributors |
 | Microsoft.Extensions.AI.Abstractions (used by the MCP SDK) | Copyright (c) .NET Foundation and Contributors |
+| System.CommandLine (used by the `skipestro` command) | Copyright (c) .NET Foundation and Contributors |
+| System.Diagnostics.EventLog, System.Security.Cryptography.ProtectedData, System.ServiceProcess.ServiceController | Copyright (c) .NET Foundation and Contributors |
+| Spectre.Console, Spectre.Console.Ansi (used by the `skipestro` command) | Copyright (c) Patrik Svensson, Phil Scott, Nils Andresen, Cédric Luthi |
+| Parts of AlterNats in the NATS packages | Copyright (c) 2022 Cysharp, Inc. |
 
 ```text
 MIT License
@@ -42,6 +44,8 @@ SOFTWARE.
 |---|---|
 | Dapper | Copyright (c) 2019 Stack Exchange, Inc. |
 | ModelContextProtocol, ModelContextProtocol.Core, ModelContextProtocol.AspNetCore | © Model Context Protocol a Series of LF Projects, LLC. |
-| NATS.Net | Copyright (c) The NATS Authors |
+| NATS.Net, NATS.Client.\*, NATS.Extensions.Microsoft.DependencyInjection, NATS.NKeys | Copyright (c) The NATS Authors 2016-2026 |
+| SQLitePCLRaw.bundle_e_sqlite3, SQLitePCLRaw.core, SQLitePCLRaw.lib.e_sqlite3, SQLitePCLRaw.provider.e_sqlite3; the SQLite library they bring is in the public domain | Copyright 2014-2024 SourceGear, LLC |
+| The logo of Qwen Code (`herdr/mods/projects/qwen.svg`) | From <https://github.com/QwenLM/qwen-code>; its copyright holders are named there |
 
 These are used under the Apache License, Version 2.0: <https://www.apache.org/licenses/LICENSE-2.0>.

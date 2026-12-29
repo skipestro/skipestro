@@ -20,8 +20,4 @@
     <!-- What the master runs there over SSH. -->
     <None Include="control.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
-  <ItemGroup>
-    <!-- The licenses of the packages a build ships with travel with it. -->
-    <None Include="..\..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
 </Project>

@@ -1,0 +1,22 @@
+<Project>
+  <!-- The licenses of Skipestro and of what a build ships with travel with it. -->
+  <ItemGroup Condition="'$(OutputType)' == 'Exe'">
+    <None Include="$(MSBuildThisFileDirectory)..\LICENSE" Link="LICENSE" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)..\THIRD-PARTY-NOTICES.md" Link="THIRD-PARTY-NOTICES.md" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- A self-contained build ships .NET too. Its packs bring licenses of their own; not every pack that is fetched is used. -->
+  <Target Name="PublishRuntimeLicenses" BeforeTargets="ComputeResolvedFilesToPublishList" DependsOnTargets="ResolveFrameworkReferences;ResolveRuntimePackAssets"
+          Condition="'$(OutputType)' == 'Exe' and '$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <_ShippedPackName Include="@(RuntimePackAsset->'%(NuGetPackageId)')" />
+      <_UnusedPack Include="@(ResolvedRuntimePack)" Exclude="@(_ShippedPackName)" />
+      <_ShippedPack Include="@(ResolvedRuntimePack)" Exclude="@(_UnusedPack)" />
+      <ResolvedFileToPublish Include="%(_ShippedPack.PackageDirectory)\LICENSE.TXT" RelativePath="licenses\%(_ShippedPack.FrameworkName)\LICENSE.TXT"
+                             CopyToPublishDirectory="PreserveNewest" />
+      <ResolvedFileToPublish Include="%(_ShippedPack.PackageDirectory)\THIRD-PARTY-NOTICES.TXT" RelativePath="licenses\%(_ShippedPack.FrameworkName)\THIRD-PARTY-NOTICES.TXT"
+                             CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+    <Error Condition="'@(_ShippedPack)' == ''" Text="The licenses of the .NET this build ships were not found." />
+  </Target>
+</Project>

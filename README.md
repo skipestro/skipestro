@@ -762,3 +762,13 @@ dotnet test --solution Skipestro.slnx
 
 The messaging and full-cycle tests start a NATS container, so Docker must be running. None of the tests call a
 model: the worker tests and the full-cycle tests use a fake herdr-core.
+
+## Security
+
+Read [SECURITY.md](SECURITY.md) before you let Skipestro work on what others can write to: it says what an agent can get at and how to
+report a vulnerability.
+
+## License
+
+Copyright 2026 Denis Moiseev. Licensed under the [Apache License 2.0](LICENSE); the packages the builds ship with are listed in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
