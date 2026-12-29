@@ -6,8 +6,8 @@ using Skipestro.Messaging.Releases;
 namespace Skipestro.Cli.Upgrades;
 
 /// <summary>
-/// Where versions of Skipestro are found: a generic package of Forgejo, which has several, or a folder or another address with
-/// the one release deploy/publish.ps1 wrote. What a list of versions says is not signed; the release that is fetched is.
+/// Where versions of Skipestro are found: a repository on GitHub or a generic package of Forgejo, which have several, or a folder
+/// or another address with the one release deploy/publish.ps1 wrote. What a list of versions says is not signed; the release that is fetched is.
 /// </summary>
 internal sealed partial class ReleaseSource
 {
@@ -16,9 +16,11 @@ internal sealed partial class ReleaseSource
 
     private readonly HttpClient _http;
     private readonly Match _package;
+    private readonly GitHubReleases? _gitHub;
 
     /// <param name="source">As the person gave it.</param>
-    public ReleaseSource(string source, HttpClient http)
+    /// <param name="preReleases">Take pre-releases on GitHub too, even if the address does not say so.</param>
+    public ReleaseSource(string source, HttpClient http, bool preReleases = false)
     {
         _http = http;
         var address = Uri.TryCreate(source, UriKind.Absolute, out var uri) && !uri.IsFile;
@@ -28,19 +30,30 @@ internal sealed partial class ReleaseSource
         {
             Location = _package.Groups["base"].Value;
         }
+
+        _gitHub = GitHubReleases.At(Location, http, preReleases);
+        if (_gitHub is not null)
+        {
+            Location = _gitHub.Location;
+        }
+        else if (preReleases)
+        {
+            throw new CliException($"Only a repository on GitHub has pre-releases, such as https://github.com/owner/name, not {source}.");
+        }
     }
 
     /// <summary>The folder's full path, or the address without a version, to be used again from anywhere.</summary>
     public string Location { get; }
 
     /// <summary>Whether it has more than the one release.</summary>
-    public bool HasVersions => _package.Success;
+    public bool HasVersions => _package.Success || _gitHub is not null;
 
     /// <summary>Where a master is to look for newer versions; null for a folder, which its service may not be able to read.</summary>
-    public string? ForMaster => HasVersions ? $"{Location}/{Latest}" : Uri.TryCreate(Location, UriKind.Absolute, out var uri) && !uri.IsFile ? Location : null;
+    public string? ForMaster => _package.Success ? $"{Location}/{Latest}" : Uri.TryCreate(Location, UriKind.Absolute, out var uri) && !uri.IsFile ? Location : null;
 
     /// <summary>The release of a version, or the latest one.</summary>
-    public ReleaseFeed Feed(string? version) => new(HasVersions ? $"{Location}/{version ?? Latest}" : Location, _http);
+    public ReleaseFeed Feed(string? version) => new(
+        _package.Success ? $"{Location}/{version ?? Latest}" : _gitHub is not null && version is not null ? _gitHub.Address(version) : Location, _http);
 
     /// <summary>The versions there are, the newest first.</summary>
     public async Task<IReadOnlyList<string>> ListAsync(ReleaseTrust trust, CancellationToken cancellationToken)
@@ -48,6 +61,11 @@ internal sealed partial class ReleaseSource
         if (!HasVersions)
         {
             return [(await Feed(null).ReadAsync(trust, cancellationToken)).Version.Split('+')[0]];
+        }
+
+        if (_gitHub is not null)
+        {
+            return await _gitHub.ListAsync(cancellationToken);
         }
 
         var name = _package.Groups["name"].Value;
@@ -77,8 +95,7 @@ internal sealed partial class ReleaseSource
             throw new CliException($"The versions in {Location} could not be listed: {ex.Message}");
         }
 
-        versions.Sort((a, b) => SemVersion.IsOlder(a.Text, b.Text) ? 1 : SemVersion.IsOlder(b.Text, a.Text) ? -1 : 0);
-        return [.. versions.Select(v => v.Text)];
+        return SemVersion.NewestFirst(versions);
     }
 
     // With or without the version, as the master's settings have the address of the latest.

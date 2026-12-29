@@ -574,9 +574,10 @@ skipestro upgrade            # to the latest version
 skipestro upgrade 0.112.0    # or to another that is no older than the installed one
 ```
 
-They come from the source in use. A source is a package in Forgejo, or a folder or address with one release, and has a name:
+They come from the source in use. A source is a repository on GitHub, a package in Forgejo, or a folder or address with one release, and has a name:
 
 ```powershell
+skipestro source add ci https://github.com/skipestro/skipestro --prereleases   # without --prereleases only the releases that are none
 skipestro source add local D:\Skipestro\artifacts\publish\release   # what publish.ps1 writes; it has to be signed
 skipestro upgrade --source local                                    # from there this once
 skipestro source use local                                          # or from now on
@@ -687,7 +688,9 @@ Every release takes some 200 MB, in Forgejo's backups too. A cleanup rule in the
 removes old ones: type *Generic*, apply the pattern to the full package name, keep the most recent 3 and those matching
 `skipestro/latest`, remove those matching `skipestro/.+`.
 
-The master looks there every minute. The dashboard in Herdr shows its version and tells of a newer one; without
+A repository on GitHub will do too, such as `https://github.com/skipestro/skipestro#prereleases`; without `#prereleases` the master tells only of releases that are none.
+
+The master looks there every ten minutes. The dashboard in Herdr shows its version and tells of a newer one; without
 Herdr, `GET /update` does. Installing it is for `skipestro upgrade`.
 
 ## Installing a worker on Windows

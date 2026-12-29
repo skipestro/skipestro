@@ -198,13 +198,14 @@ public sealed class SupervisorOptions
 public sealed class ReleaseOptions
 {
     /// <summary>
-    /// A folder or an address (https, or http on localhost) with the files deploy/publish.ps1 writes to <c>release</c>;
+    /// A repository on GitHub, with <c>#prereleases</c> after its address if these count too, or a folder or an address (https, or
+    /// http on localhost) with the files deploy/publish.ps1 writes to <c>release</c>;
     /// without one the master tells of no newer version.
     /// </summary>
     public string? Source { get; set; }
 
-    /// <summary>How often it is looked for.</summary>
-    public TimeSpan CheckInterval { get; set; } = TimeSpan.FromMinutes(1);
+    /// <summary>How often it is looked for. GitHub answers an address 60 times in an hour.</summary>
+    public TimeSpan CheckInterval { get; set; } = TimeSpan.FromMinutes(10);
 }
 
 /// <summary>How long the steps of a worker's change to another version may take.</summary>
