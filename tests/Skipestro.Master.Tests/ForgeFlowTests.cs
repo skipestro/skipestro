@@ -104,7 +104,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         Assert.Contains("untrusted", draft.Warning, StringComparison.Ordinal);
 
-        await _drafts.QueueAsync(draft.Id, new QueueDraftRequest(Description: "The spec."), Ct);
+        await _drafts.QueueAsync(draft.Id, new QueueDraftRequest("Add it", "The spec."), Ct);
         await _sync.FollowIssuesAsync(Ct);
 
         var task = Assert.Single(await _tasks.ListAsync(Ct));
@@ -138,7 +138,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         var draft = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.Equal((SwarmTaskStatus.Draft, "Add two files", "haiku"), (draft.Status, draft.Title, draft.Model));
 
-        await _drafts.QueueAsync(draft.Id, null, Ct);
+        await _drafts.QueueAsync(draft.Id, SpecOf(draft), Ct);
         _forge.Issues[0].Title = "Add three files";
         await _sync.FollowIssuesAsync(Ct);
         Assert.Equal((SwarmTaskStatus.Queued, "Add two files"), Assert.Single((await _tasks.ListAsync(Ct)).Select(t => (t.Status, t.Title))));
@@ -248,13 +248,30 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         await _sync.FollowIssuesAsync(Ct);
         var draft = Assert.Single(await _tasks.ListAsync(Ct));
 
-        var result = await _drafts.QueueAsync(draft.Id, new QueueDraftRequest(Description: "The spec."), Ct);
+        var result = await _drafts.QueueAsync(draft.Id, new QueueDraftRequest("Add it", "The spec."), Ct);
         await _sync.FollowIssuesAsync(Ct);
 
         Assert.Equal(ControlOutcome.Done, result.Outcome);
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.Equal((SwarmTaskStatus.Queued, "shop", "The spec.\n\nIssue: https://forge/team/shop/issues/3"), (task.Status, task.Workspace, task.Description));
         Assert.Equal(["shop", "api", "web"], (await _tasks.GetRepositoriesAsync(task.Id, Ct)).Select(r => r.Repository));
+    }
+
+    [Theory]
+    [InlineData(null, null, "title", "description")]
+    [InlineData("Add it", " ", "description")]
+    [InlineData("", "The spec.", "title")]
+    public async Task Draft_of_an_issue_is_not_queued_with_the_text_of_the_issue(string? title, string? description, params string[] missing)
+    {
+        _forge.Issues.Add(new FakeIssue(7, "Add a file", "Please.", []));
+        await _sync.FollowIssuesAsync(Ct);
+        var draft = Assert.Single(await _tasks.ListAsync(Ct));
+
+        var refused = await _drafts.QueueAsync(draft.Id, new QueueDraftRequest(title, description), Ct);
+
+        Assert.Equal((ControlOutcome.Refused, SwarmTaskStatus.Draft), (refused.Outcome, (await _tasks.GetAsync(draft.Id, Ct))!.Status));
+        Assert.Equal(missing, refused.Errors.Keys.Order(StringComparer.Ordinal).Reverse());
+        Assert.Equal(ControlOutcome.Refused, (await _drafts.QueueAsync(draft.Id, null, Ct)).Outcome);
     }
 
     [Fact]
@@ -268,7 +285,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         _forge.ListsNothing = false;
         _forge.Issues[0].Closed = true;
-        var refused = await _drafts.QueueAsync(draft.Id, null, Ct);
+        var refused = await _drafts.QueueAsync(draft.Id, SpecOf(draft), Ct);
         await _sync.FollowIssuesAsync(Ct);
 
         Assert.Equal("Its issue was closed.", Assert.Single(refused.Errors["issue"]));
@@ -283,7 +300,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         var draft = Assert.Single(await _tasks.ListAsync(Ct));
         _forge.Unreachable = true;
 
-        var refused = await _drafts.QueueAsync(draft.Id, null, Ct);
+        var refused = await _drafts.QueueAsync(draft.Id, SpecOf(draft), Ct);
 
         Assert.Contains("no connection", Assert.Single(refused.Errors["issue"]), StringComparison.Ordinal);
         Assert.Equal(SwarmTaskStatus.Draft, (await _tasks.GetAsync(draft.Id, Ct))!.Status);
@@ -299,7 +316,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         var refused = await _drafts.QueueAsync(
             draft.Id,
-            new QueueDraftRequest(Description: "The spec.", Branches: new Dictionary<string, string> { ["app"] = "fix/file" }),
+            new QueueDraftRequest("Add it", "The spec.", Branches: new Dictionary<string, string> { ["app"] = "fix/file" }),
             Ct);
 
         Assert.Equal(["branches"], refused.Errors.Keys);
@@ -764,11 +781,11 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         await _sync.FollowIssuesAsync(Ct);
         var draft = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.EndsWith(reason, draft.Error, StringComparison.Ordinal);
-        Assert.EndsWith(reason, Assert.Single((await _drafts.QueueAsync(draft.Id, null, Ct)).Errors["issue"]), StringComparison.Ordinal);
+        Assert.EndsWith(reason, Assert.Single((await _drafts.QueueAsync(draft.Id, SpecOf(draft), Ct)).Errors["issue"]), StringComparison.Ordinal);
 
         forge.Issues[0].Labels = [];
         await _sync.FollowIssuesAsync(Ct);
-        Assert.Equal(ControlOutcome.Done, (await _drafts.QueueAsync(draft.Id, null, Ct)).Outcome);
+        Assert.Equal(ControlOutcome.Done, (await _drafts.QueueAsync(draft.Id, SpecOf(draft), Ct)).Outcome);
 
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.Equal((draft.Id, SwarmTaskStatus.Queued, repository, null), (task.Id, task.Status, task.Repository, task.Error));
@@ -782,8 +799,8 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         await _sync.FollowIssuesAsync(Ct);
         var drafts = (await _tasks.ListAsync(Ct)).ToDictionary(t => t.Title, t => t.Id);
 
-        var refused = await _drafts.QueueAsync(drafts["Elsewhere"], new QueueDraftRequest(Workspace: "shop"), Ct);
-        var queued = await _drafts.QueueAsync(drafts["Show totals"], new QueueDraftRequest(Workspace: "shop"), Ct);
+        var refused = await _drafts.QueueAsync(drafts["Elsewhere"], new QueueDraftRequest("Show totals", "The spec.", Workspace: "shop"), Ct);
+        var queued = await _drafts.QueueAsync(drafts["Show totals"], new QueueDraftRequest("Show totals", "The spec.", Workspace: "shop"), Ct);
 
         Assert.Equal(["workspace"], refused.Errors.Keys);
         Assert.Equal(ControlOutcome.Done, queued.Outcome);
@@ -941,7 +958,8 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         await service.StartAsync(Ct);
         await UntilAsync(async () => (await _tasks.ListAsync(Ct)).Count == 1);
-        await _drafts.QueueAsync((await _tasks.ListAsync(Ct))[0].Id, null, Ct);
+        var draft = (await _tasks.ListAsync(Ct))[0];
+        await _drafts.QueueAsync(draft.Id, SpecOf(draft), Ct);
         await ExecuteAsync("UPDATE tasks SET status = 'Done'", new { });
         await UntilAsync(() => Task.FromResult(_forge.Issues[0].Closed));
         await service.StopAsync(Ct);
@@ -1209,12 +1227,15 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     }
 
     /// <summary>Takes the issues with the label and queues their drafts as they stand, as a person would.</summary>
+    /// <summary>The draft's own text, given as the spec of an issue's draft has to be.</summary>
+    private static QueueDraftRequest SpecOf(TaskView draft) => new(draft.Title, draft.Description is "" ? "The spec." : draft.Description);
+
     private async Task QueueIssuesAsync()
     {
         await _sync.FollowIssuesAsync(Ct);
         foreach (var draft in (await _tasks.ListAsync(Ct)).Where(t => t.Status == SwarmTaskStatus.Draft))
         {
-            Assert.Equal(ControlOutcome.Done, (await _drafts.QueueAsync(draft.Id, null, Ct)).Outcome);
+            Assert.Equal(ControlOutcome.Done, (await _drafts.QueueAsync(draft.Id, SpecOf(draft), Ct)).Outcome);
         }
     }
 

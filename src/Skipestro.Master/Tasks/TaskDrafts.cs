@@ -9,7 +9,7 @@ namespace Skipestro.Master.Tasks;
 
 /// <summary>
 /// What a draft is queued with; what is left out stays as the draft has it. A repository or a workspace replaces what the
-/// draft is on. The optional request body of POST /tasks/{id}/queue.
+/// draft is on. The draft of an issue needs a title and a description. The request body of POST /tasks/{id}/queue, optional for any other.
 /// </summary>
 public sealed record QueueDraftRequest(
     string? Title = null,
@@ -119,7 +119,8 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
 
     /// <summary>
     /// Queues a draft for an agent, with what <paramref name="request"/> gives in place of what the draft says. The
-    /// issue of one that has an issue must still be open.
+    /// issue of one that has an issue must still be open, and its title and description be given: the draft's own are the
+    /// issue's, which its author can change until the very moment the draft is queued, after whoever queues it has read them.
     /// </summary>
     public async Task<QueueDraftResult> QueueAsync(string id, QueueDraftRequest? request, CancellationToken cancellationToken)
     {
@@ -166,6 +167,26 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
             && TaskTargets.IssueError(catalog.Current, target.Workspace, draft.IssueRepository) is { } elsewhere)
         {
             return QueueDraftResult.Refused("workspace", elsewhere);
+        }
+
+        if (draft.IssueNumber is not null)
+        {
+            string[] error = ["Required for the draft of an issue, whose own text may have changed since it was read."];
+            var missing = new Dictionary<string, string[]>();
+            if (Given(request.Title) is null)
+            {
+                missing["title"] = error;
+            }
+
+            if (Given(request.Description) is null)
+            {
+                missing["description"] = error;
+            }
+
+            if (missing.Count > 0)
+            {
+                return new QueueDraftResult(ControlOutcome.Refused, missing);
+            }
         }
 
         if (draft.IssueNumber is { } issue && await IssueErrorAsync(draft.IssueRepository!, issue, cancellationToken) is { } refusal)

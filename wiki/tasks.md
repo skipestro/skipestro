@@ -18,7 +18,8 @@ apart from it, in `tasks.issue_repository` ([forge.md](forge.md)).
 
 A `Draft` is a task no worker gets: written by hand (`POST /tasks` with `draft`) or following an issue
 ([forge.md](forge.md)). `TaskDrafts.QueueAsync` (`POST /tasks/{id}/queue`, MCP `queue_draft`)
-turns the same task into a queued one, with the spec given then. `task_repositories` is filled only at that moment,
+turns the same task into a queued one, with the spec given then. The draft of an issue is refused without a title and a
+description: its own text follows the issue, so the issue's author could swap it between the reading and the queuing. `task_repositories` is filled only at that moment,
 so that a draft reserves no branch name and its branch is named after the final title.
 
 ## Scheduling

@@ -273,7 +273,7 @@ public sealed class SwarmTools(
     public async Task<TaskView> QueueDraftAsync(
         [Description("The draft's task id.")] string id,
         [Description("What the agent is to do, in place of the draft's text.")] string description,
-        [Description("A better title; omit to keep the draft's.")] string? title = null,
+        [Description("A title in your own words; required for the draft of an issue, omit to keep that of any other.")] string? title = null,
         [Description("The catalog repository to work on alone, in place of what the draft is on.")] string? repository = null,
         [Description("The catalog workspace to work on, in place of what the draft is on.")] string? workspace = null,
         [Description("Per repository, a base branch other than the catalog's.")]

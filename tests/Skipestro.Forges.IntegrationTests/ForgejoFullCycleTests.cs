@@ -274,11 +274,11 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
         }
     }
 
-    /// <summary>Waits for the issue's draft and queues it as it stands.</summary>
+    /// <summary>Waits for the issue's draft and queues it with the issue's text as its spec.</summary>
     private static async Task QueueDraftAsync(HttpClient client)
     {
         var draft = await WaitForAsync(client, t => t.Task.Status == SwarmTaskStatus.Draft, "a draft");
-        using var queued = await client.PostAsync($"/tasks/{draft.Task.Id}/queue", null, Ct);
+        using var queued = await client.PostAsJsonAsync($"/tasks/{draft.Task.Id}/queue", new QueueDraftRequest(draft.Task.Title, draft.Task.Description), Ct);
         Assert.True(queued.IsSuccessStatusCode, await queued.Content.ReadAsStringAsync(Ct));
     }
 

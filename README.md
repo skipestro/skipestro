@@ -263,11 +263,12 @@ A draft is a task not ready for an agent yet: no worker gets it. Add `"draft": t
 needs no description, or have it made of an issue, by a label or on request (see *Tasks from Forgejo and GitHub* above). Work out its spec with "Write spec" in the overview, or queue it with
 
 ```shell
-curl -H "$AUTH" -X POST http://localhost:5080/tasks/<id>/queue -H "Content-Type: application/json" -d "{\"description\":\"The spec.\"}"
+curl -H "$AUTH" -X POST http://localhost:5080/tasks/<id>/queue -H "Content-Type: application/json" -d "{\"title\":\"Add a file\",\"description\":\"The spec.\"}"
 ```
 
-whose body is optional and may also give `title`, `repository` or `workspace`, `baseBranches`, `branches` and `model`; what is left out
-stays as the draft has it. The draft of an issue follows what is changed there and goes when the issue is closed. One that is deleted does not
+whose body may also give `repository` or `workspace`, `baseBranches`, `branches` and `model`; what is left out stays as the draft has it.
+The draft of an issue needs both `title` and `description`, so that no agent gets a text its author changed after you read it; any other
+is queued without a body too. The draft of an issue follows what is changed there and goes when the issue is closed. One that is deleted does not
 come back, though its issue still has the label, unless it is asked for.
 
 ### Reviewing a task

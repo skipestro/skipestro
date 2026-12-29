@@ -316,7 +316,7 @@ public static class MasterApp
         tasks.MapGet("/{id}/diff/file", (string id, string repository, string commit, string path, TaskDiff diff, CancellationToken ct) =>
             ShownAsync(diff.ReadAsync(id, repository, commit, path, ct), Results.Conflict(new { error = "The task has pushed something else since." })));
 
-        // Queues a draft for an agent, with the spec given or as it stands.
+        // Queues a draft for an agent, with the spec given or, unless it is of an issue, as it stands.
         tasks.MapPost("/{id}/queue", async (string id, QueueDraftRequest? request, TaskDrafts drafts, TaskStore store, CancellationToken ct) =>
             await drafts.QueueAsync(id, request, ct) switch
             {
