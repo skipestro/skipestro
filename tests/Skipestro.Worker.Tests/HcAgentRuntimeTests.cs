@@ -39,16 +39,20 @@ public sealed class HcAgentRuntimeTests : IDisposable
     [Fact]
     public async Task Hooks_of_the_session_become_events_until_its_turn_ends()
     {
-        var events = await RunAsync("success", new AgentRunRequest("claude", "Fix the bug", _workDir));
+        var all = await RunAsync("success", new AgentRunRequest("claude", "Fix the bug", _workDir));
 
+        // Usage is also read while the turn goes on, so on a slow machine it comes before the last message.
+        var usage = Assert.Single(all, e => e.Type == AgentEvent.Usage);
+        var events = all.Where(e => e != usage).ToList();
+        Assert.Equal(AgentEvent.Result, all[^1].Type);
         Assert.Equal(
-            [AgentEvent.SessionStarted, AgentEvent.ToolUse, AgentEvent.AgentMessage, AgentEvent.ToolUse, AgentEvent.AgentMessage, AgentEvent.AgentMessage, AgentEvent.Usage, AgentEvent.Result],
+            [AgentEvent.SessionStarted, AgentEvent.ToolUse, AgentEvent.AgentMessage, AgentEvent.ToolUse, AgentEvent.AgentMessage, AgentEvent.AgentMessage, AgentEvent.Result],
             events.Select(e => e.Type));
         Assert.Equal("Write", events[1].Name);
         Assert.EndsWith("Claude needs your permission", events[2].Text, StringComparison.Ordinal);
         Assert.Contains("answer", events[4].Text, StringComparison.Ordinal);
         Assert.Equal("Готово.", events[5].Text);
-        Assert.Equal(("msg_1", "claude-fake", 10L, 20L), (events[6].MessageId, events[6].Model, events[6].InputTokens, events[6].OutputTokens));
+        Assert.Equal(("msg_1", "claude-fake", 10L, 20L), (usage.MessageId, usage.Model, usage.InputTokens, usage.OutputTokens));
         Assert.Equal(("s-1", false), (events[^1].SessionId, events[^1].IsError));
         Assert.Equal(["terminal.list", "terminal.run", "terminal.kill", "terminal.rm"], Requests().Select(Method).Where(m => m != "terminal.get"));
     }
