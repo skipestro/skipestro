@@ -15,6 +15,11 @@
     The worker's build also goes into the master's as a signed release, which the master updates the workers from, and all
     of it into 'release', which skipestro upgrade --source takes. That takes the key deploy/new-release-key.ps1 makes;
     without it, the master is installed by hand, with install-master.ps1.
+
+    It builds what is in the working folder, or with -Ref a branch, whatever is checked out here.
+
+.EXAMPLE
+    pwsh deploy/publish.ps1 -Ref origin/master
 #>
 [CmdletBinding()]
 param(
@@ -22,11 +27,52 @@ param(
     [string]$Output = (Join-Path $PSScriptRoot '..' 'artifacts' 'publish'),
 
     # The private key that signs the release.
-    [string]$SigningKey = (Join-Path $HOME '.skipestro' 'release-key.pem')
+    [string]$SigningKey = (Join-Path $HOME '.skipestro' 'release-key.pem'),
+
+    # A branch to build in a copy of its own, one of 'origin' as it is there now.
+    [string]$Ref
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
+
+if ($Ref) {
+    function Invoke-Git([string[]]$Arguments) {
+        git @Arguments
+        if ($LASTEXITCODE -ne 0) { throw "git $($Arguments -join ' ') failed with exit code $LASTEXITCODE." }
+    }
+
+    $branch = $Ref -replace '^origin/'
+    if ($branch -ne $Ref) { Invoke-Git @('-C', $root, 'fetch', '--quiet', 'origin', "+refs/heads/${branch}:refs/remotes/$Ref") }
+    $full = $branch -ne $Ref ? "refs/remotes/$Ref" : "refs/heads/$Ref"
+    $Output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
+    $SigningKey = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SigningKey)
+
+    # A repository of its own and no worktree: GitVersion goes by the names of branches, and here master may be an old one.
+    $copy = Join-Path ([IO.Path]::GetTempPath()) "skipestro-build-$([guid]::NewGuid().ToString('n'))"
+    # Compilers that stay would hold the copy's files.
+    $kept = @{ MSBUILDDISABLENODEREUSE = $env:MSBUILDDISABLENODEREUSE; UseSharedCompilation = $env:UseSharedCompilation }
+    try {
+        Invoke-Git @('init', '--quiet', $copy)
+        Invoke-Git @('-C', $copy, 'fetch', '--quiet', '--no-tags', "$root", "+${full}:refs/remotes/origin/$branch")
+        Invoke-Git @('-C', $copy, 'checkout', '--quiet', '-B', $branch, '--no-track', "refs/remotes/origin/$branch")
+        # What its version is counted from.
+        if ($branch -ne 'master') {
+            Invoke-Git @('-C', $copy, 'fetch', '--quiet', '--no-tags', "$root", '+refs/remotes/origin/master:refs/heads/master')
+        }
+        $env:MSBUILDDISABLENODEREUSE = '1'
+        $env:UseSharedCompilation = 'false'
+        # The branch's own script, as its installers go with its build.
+        & (Join-Path $copy 'deploy' 'publish.ps1') -Output $Output -SigningKey $SigningKey
+    }
+    finally {
+        foreach ($name in $kept.Keys) { Set-Item "env:$name" $kept[$name] }
+        if (Test-Path $copy) { Remove-Item $copy -Recurse -Force }
+    }
+
+    return
+}
+
 . (Join-Path $PSScriptRoot 'BuildVersion.ps1')
 
 dotnet tool restore --tool-manifest (Join-Path $root '.config' 'dotnet-tools.json') | Out-Null

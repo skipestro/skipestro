@@ -553,6 +553,15 @@ pwsh deploy/publish.ps1       # self-contained build into artifacts/publish
 pwsh deploy/install-cli.ps1   # puts the command on your PATH
 ```
 
+`publish.ps1` builds what is in the working folder. To build a branch whatever is checked out, such as `master` right after a merge, name it; it is fetched first:
+
+```powershell
+pwsh deploy/publish.ps1 -Ref origin/master
+skipestro upgrade             # with that folder as the source in use, see below
+```
+
+It runs no tests and does not ask whether CI passed.
+
 Without a clone of the repository, unpack `cli.zip` of a [release](#signed-releases) and run the `install-cli.ps1` in it. `-Releases` names where newer versions
 are looked for; by default that is where they were before, or this project's package in Forgejo. From then on the command brings itself to newer versions, and with it the master and the
 dashboard in Herdr where they are installed:
