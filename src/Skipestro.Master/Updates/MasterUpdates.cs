@@ -1,7 +1,9 @@
+using Dapper;
 using Microsoft.Extensions.Options;
 using Skipestro.HerdrMods;
 using Skipestro.Messaging;
 using Skipestro.Messaging.Releases;
+using Skipestro.Messaging.Sqlite;
 
 namespace Skipestro.Master.Updates;
 
@@ -10,13 +12,16 @@ namespace Skipestro.Master.Updates;
 /// of the master must not be able to replace programs of the machine.
 /// </summary>
 public sealed class MasterUpdates(
+    SqliteDatabase database,
     IOptions<MasterOptions> options,
     ReleaseTrust trust,
     HttpClient http,
-    TimeProvider timeProvider,
     ILogger<MasterUpdates> logger) : BackgroundService
 {
-    private volatile Found _found = new(null, null);
+    private static readonly Found Nothing = new(null, null);
+
+    private readonly SemaphoreSlim _told = new(0);
+    private volatile Found _found = Nothing;
 
     internal string Current { get; init; } = NodeVersion.Current;
 
@@ -27,21 +32,34 @@ public sealed class MasterUpdates(
         return new MasterUpdateView(Current, found.Version, found.Problem, HerdrMod.Revision);
     }
 
+    /// <summary>Has newer versions looked for there from now on, whatever the settings say.</summary>
+    /// <param name="source">An address as <see cref="ReleaseFeed.IsAddress"/> wants it; null for nowhere.</param>
+    public async Task SetSourceAsync(string? source, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        await connection.ExecuteAsync(
+            "INSERT INTO release_source (id, source) VALUES (1, @source) ON CONFLICT (id) DO UPDATE SET source = excluded.source", new { source });
+
+        // What was found belongs to the place before. A look there that is still going on is followed by one at the new place.
+        _found = Nothing;
+        _told.Release();
+    }
+
+    public override void Dispose()
+    {
+        _told.Dispose();
+        base.Dispose();
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (string.IsNullOrWhiteSpace(options.Value.Releases.Source))
-        {
-            return;
-        }
-
         try
         {
-            using var timer = new PeriodicTimer(options.Value.Releases.CheckInterval, timeProvider);
-            do
+            while (true)
             {
                 await LookAsync(stoppingToken);
+                await _told.WaitAsync(options.Value.Releases.CheckInterval, stoppingToken);
             }
-            while (await timer.WaitForNextTickAsync(stoppingToken));
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
@@ -51,9 +69,9 @@ public sealed class MasterUpdates(
 
     internal async Task LookAsync(CancellationToken cancellationToken)
     {
-        if (options.Value.Releases.Source is not { Length: > 0 } source)
+        if (await ReadSourceAsync(cancellationToken) is not { } source)
         {
-            _found = new Found(null, "The master's settings name no source of releases (Master:Releases:Source).");
+            _found = Nothing;
             return;
         }
 
@@ -83,8 +101,20 @@ public sealed class MasterUpdates(
         _found = new Found(null, problem);
     }
 
+    /// <summary>What the master was told, else what its settings say; null for nowhere.</summary>
+    private async Task<string?> ReadSourceAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        var told = (await connection.QueryAsync<string?>("SELECT source FROM release_source")).ToList();
+        var source = told.Count > 0 ? told[0] : options.Value.Releases.Source;
+        return string.IsNullOrWhiteSpace(source) ? null : source;
+    }
+
     private sealed record Found(string? Version, string? Problem);
 }
+
+/// <param name="Source">An address with releases; null for nowhere.</param>
+public sealed record ReleaseSourceRequest(string? Source);
 
 /// <summary>The master's version and the newer one there is.</summary>
 /// <param name="Problem">What is wrong with looking for a newer version.</param>

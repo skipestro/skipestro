@@ -12,6 +12,10 @@ public sealed class ReleaseFeed(string source, HttpClient http)
     // Of the release on GitHub that was found first, so that all files are of the same one.
     private string? _address;
 
+    /// <summary>Whether releases are taken from there over the network: with https, or http on localhost.</summary>
+    public static bool IsAddress(string source) => Uri.TryCreate(source, UriKind.Absolute, out var address)
+        && (address.Scheme == Uri.UriSchemeHttps || (address.Scheme == Uri.UriSchemeHttp && address.IsLoopback));
+
     /// <summary>The release there now.</summary>
     /// <exception cref="ReleaseException">There is none, or none to be trusted.</exception>
     public async Task<ReleaseManifest> ReadAsync(ReleaseTrust trust, CancellationToken cancellationToken)
@@ -50,7 +54,7 @@ public sealed class ReleaseFeed(string source, HttpClient http)
                 return;
             }
 
-            if (address.Scheme != Uri.UriSchemeHttps && !(address.Scheme == Uri.UriSchemeHttp && address.IsLoopback))
+            if (!IsAddress(source))
             {
                 throw new ReleaseException($"Releases are taken from a folder or over https, not from {source}.");
             }

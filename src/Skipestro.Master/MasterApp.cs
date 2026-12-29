@@ -21,6 +21,7 @@ using Skipestro.Master.Usage;
 using Skipestro.Master.Workers;
 using Skipestro.Messaging;
 using Skipestro.Messaging.Nats;
+using Skipestro.Messaging.Releases;
 using Skipestro.Messaging.Sqlite;
 
 namespace Skipestro.Master;
@@ -159,8 +160,19 @@ public static class MasterApp
         app.MapHealthChecks("/health").AllowAnonymous();
         app.MapGet("/version", () => new { Version = NodeVersion.Current }).AllowAnonymous();
 
-        // A newer version of the master, and having it installed. With a version named, only that one is.
+        // A newer version of the master, and where one is looked for.
         app.MapGet("/update", (MasterUpdates updates) => updates.View());
+        app.MapPut("/update/source", async (ReleaseSourceRequest request, MasterUpdates updates, CancellationToken ct) =>
+        {
+            var source = string.IsNullOrWhiteSpace(request.Source) ? null : request.Source;
+            if (source is not null && !ReleaseFeed.IsAddress(source))
+            {
+                return Results.BadRequest(new { error = $"The master takes releases over https, or http on localhost, not from {source}." });
+            }
+
+            await updates.SetSourceAsync(source, ct);
+            return Results.NoContent();
+        });
         MapTaskApi(app);
         MapWorkerApi(app);
         CatalogApi.Map(app);
