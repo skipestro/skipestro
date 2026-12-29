@@ -61,7 +61,7 @@ public sealed class RemoteScriptsTests : IDisposable
     {
         var result = await new SystemPrograms().RunAsync(
             "pwsh", ["-NoProfile", "-NonInteractive", "-Command", $"$ErrorActionPreference = 'Stop'\n{script}"], TestContext.Current.CancellationToken);
-        Assert.True(result.ExitCode == 0, result.Error);
+        Assert.True(result.ExitCode == 0, $"pwsh ended with exit code {result.ExitCode}: {result.Error}{result.Output}");
         return result.Output;
     }
 }
