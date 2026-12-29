@@ -175,15 +175,25 @@ alphabet: make these builds on a branch.
 
 ## Releases
 
-`deploy/release.ps1` runs by hand on the machine with the signing key, not in CI: a job runs whatever a pull request holds, and CI
-leaves out some of what only Windows can test ([testing.md](testing.md)).
+The job `release` of the workflow on GitHub makes a signed pre-release of every commit on `master` (`deploy/release-github.ps1`). A public release is
+the same one without that mark, so what was tried is what is published.
+
+- Whoever has the signing key can put any program on the master's machine and the workers. So it is in the environment `release`, which GitHub gives
+  to runs of `master` alone, and `master` takes changes only through pull requests. A secret of the repository would reach the workflow of any
+  branch, agents' ones included.
+- That job runs only what is merged. Never give the key or the right to write to a job that runs for pull requests.
+- Tags are `release-<version>`: GitVersion takes `v<version>` and `<version>` for the source of versions, and one wrong tag would shift all
+  that follow.
+- CI leaves out the tests that need both Windows and Docker ([testing.md](testing.md)): run them before a release becomes a public one.
+- GitHub may refuse a job's token to release a commit that changes `.github/workflows`. The release of the next commit has the same changes.
+
+`deploy/release.ps1` publishes to Forgejo instead. It runs by hand on the machine with the key, as Forgejo limits no secret to a branch.
 
 - Forgejo overwrites no file of a package, so `latest` is changed file by file: the manifest goes first and comes back last. In
   between nobody finds a release, and an upgrade that was downloading fails on a missing or different file, before it has
   touched anything. Keep that order, and that `MasterInstallation` fetches and unpacks all before it stops the master.
 - The feed sends no token. The packages of a public organization can be read without one, even though the repository is private: by
   whoever reaches this Forgejo, which includes the workers' machines through their tunnels.
-- No tags are made: GitVersion would take them for the source of versions.
 
 ## Updates of workers
 
