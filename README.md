@@ -666,29 +666,36 @@ pwsh deploy/new-release-key.ps1
 ```
 
 The private half stays in `~\.skipestro\release-key.pem`; keep a copy, since nodes accept nothing signed with another key.
-From then on `publish.ps1` signs what it builds and puts the whole of it into `artifacts/publish/release`. An installed master tells of
-newer versions if its settings name an `https` address that serves the files (`http` on localhost will do), as those of a master
-first installed from one do:
+From then on `publish.ps1` signs what it builds and puts the whole of it into `artifacts/publish/release`.
 
-```json
-"Master": { "Releases": { "Source": "https://forge.example/api/packages/acme/generic/skipestro/latest" } }
+Every commit on `master` is released by CI once its tests passed: built, signed and published on GitHub as a pre-release. To make it a public release,
+take the mark *Set as a pre-release* off it there; the files stay the same. First run the whole test suite on a Windows machine with Docker, as CI leaves out
+the tests that need both. The job takes the key from the secret `RELEASE_SIGNING_KEY` of the environment `release`, which only `master` may use:
+
+```powershell
+Get-Content ~/.skipestro/release-key.pem -Raw | gh secret set RELEASE_SIGNING_KEY --env release --repo skipestro/skipestro
 ```
 
-That address is where `release.ps1` publishes to, the packages of a user or an organization on Forgejo:
+An installed master tells of newer versions if its settings name where they are. That is a repository on GitHub, whose pre-releases count only with `#prereleases`
+after its address, or an `https` address that serves the files (`http` on localhost will do). The settings of a master first installed from one name it already:
+
+```json
+"Master": { "Releases": { "Source": "https://github.com/skipestro/skipestro#prereleases" } }
+```
+
+Releases can also go to the packages of a user or an organization on Forgejo, by hand:
 
 ```powershell
 pwsh deploy/release.ps1 -Url https://forge.example -Owner acme
 ```
 
 It releases what is on `master` of the clone's `origin` and nothing else: runs all tests, builds, signs, and uploads the release under its
-version and as `latest`. If it was cut off, run it again. It needs a Forgejo token with the scope `write:package`, of a user
-who may write to the organization, in `~\.skipestro\forgejo-token`.
+version and as `latest`, in `https://forge.example/api/packages/acme/generic/skipestro`. If it was cut off, run it again. It needs a Forgejo token with the
+scope `write:package`, of a user who may write to the organization, in `~\.skipestro\forgejo-token`.
 
 Every release takes some 200 MB, in Forgejo's backups too. A cleanup rule in the organization's settings (**Packages**)
 removes old ones: type *Generic*, apply the pattern to the full package name, keep the most recent 3 and those matching
 `skipestro/latest`, remove those matching `skipestro/.+`.
-
-A repository on GitHub will do too, such as `https://github.com/skipestro/skipestro#prereleases`; without `#prereleases` the master tells only of releases that are none.
 
 The master looks there every ten minutes. The dashboard in Herdr shows its version and tells of a newer one; without
 Herdr, `GET /update` does. Installing it is for `skipestro upgrade`.

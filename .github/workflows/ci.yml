@@ -6,7 +6,7 @@ on:
   # Never pull_request_target: it would run what a stranger's pull request holds with rights of this repository.
   pull_request:
 
-# What is built and tested may come from anybody, so it gets no secrets and may only read.
+# What is built and tested may come from anybody, so it gets no secrets and may only read. Only the job release has more.
 permissions:
   contents: read
 
@@ -47,3 +47,43 @@ jobs:
 
       - name: Test
         run: dotnet test --solution Skipestro.slnx --no-build --no-ansi --no-progress ${{ matrix.options }}
+
+  # Every commit on master becomes a signed pre-release.
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && github.repository == 'skipestro/skipestro'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    # Holds the signing key, and gives it to jobs of master alone.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Build and sign
+        shell: pwsh
+        env:
+          SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if (-not $env:SIGNING_KEY) { throw 'The environment release has no secret RELEASE_SIGNING_KEY.' }
+          $key = Join-Path $env:RUNNER_TEMP 'release-key.pem'
+          try {
+            Set-Content $key $env:SIGNING_KEY
+            $env:SIGNING_KEY = $null
+            ./deploy/publish.ps1 -SigningKey $key
+          }
+          finally { Remove-Item $key }
+
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./deploy/release-github.ps1 -Repository $env:GITHUB_REPOSITORY
