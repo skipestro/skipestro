@@ -27,6 +27,8 @@ ack before the commit.
 - Heartbeats are core publishes on `swarm.worker.<workerId>.hb` (`Worker:HeartbeatInterval`), which the master
   notes in `workers.last_seen_at`, ignoring workers it does not know, and shows a worker online for
   `Master:WorkerOfflineAfter`.
+- What an agent is writing just now goes the same way, on `swarm.worker.<workerId>.draft`: it comes several times a second and is worth nothing
+  once the message is whole, which comes as an event. The master keeps the last draft of each worker in memory (`AgentDrafts`).
 
 Subject tokens must match `Subjects.IsValidToken`. The correlation id of task messages is the task id. Every subject
 a worker writes to names the worker, so that NATS can limit a worker to its own; a subject

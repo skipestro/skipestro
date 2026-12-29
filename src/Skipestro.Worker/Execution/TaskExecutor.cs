@@ -28,6 +28,7 @@ public sealed class TaskExecutor(
     IOptions<WorkerOptions> options,
     TimeProvider timeProvider,
     ILogger<TaskExecutor> logger,
+    IDraftSender? drafts = null,
     WorkerGate? gate = null) : BackgroundService
 {
     private readonly WorkerGate _gate = gate ?? new WorkerGate();
@@ -51,7 +52,10 @@ public sealed class TaskExecutor(
         "Your work was interrupted: the worker that runs you was restarted. The working copy is as you left it, uncommitted changes "
         + "included. Check its state, for example with `git status` and `git log`, and go on from where you were; do not start over.";
 
-    /// <summary>Longest agent text forwarded in one progress event.</summary>
+    /// <summary>Heads what a person wrote before the session began, after the prompt it begins with.</summary>
+    internal const string MessagesHead = "A person has written to you since:";
+
+    /// <summary>Longest error or notice of the worker's own.</summary>
     public const int MaxSummaryLength = 2000;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -191,16 +195,46 @@ public sealed class TaskExecutor(
 
             var workingDirectory = workspaces.TaskPath(task.TaskId);
             var prompt = task.NextMessage ?? Prompt(task);
-            var run = await RunSessionAsync(task, prompt, workingDirectory, sessionId, cancellationToken, shutdown);
-            sessionId = run.SessionId;
-            var (outcome, error) = OutcomeOf(run.Final);
-
-            // Not what the turn that only asks for commits ends with.
-            report = outcome == TaskOutcome.Succeeded ? ReportOf(run.Final?.Text) : null;
-
-            if (outcome == TaskOutcome.Succeeded && !stop.IsCancellationRequested)
+            var messages = await UnreadAsync(task, cancellationToken);
+            if (messages.Count > 0)
             {
-                (outcome, error, sessionId) = await EnsureCommittedAsync(task, prepared, workingDirectory, sessionId, cancellationToken, shutdown);
+                prompt = $"{prompt}\n\n{MessagesHead}\n\n{Joined(messages)}";
+            }
+
+            TaskOutcome outcome;
+            string? error;
+            while (true)
+            {
+                var run = await RunSessionAsync(task, prompt, workingDirectory, sessionId, messages, takesMessages: true, cancellationToken, shutdown);
+                sessionId = run.SessionId;
+                (outcome, error) = OutcomeOf(run.Final);
+
+                // Not what the turn that only asks for commits ends with.
+                report = outcome == TaskOutcome.Succeeded ? ReportOf(run.Final?.Text) : null;
+                if (outcome != TaskOutcome.Succeeded || stop.IsCancellationRequested)
+                {
+                    break;
+                }
+
+                // What the agent did not read during its turn is what the next one begins with.
+                messages = await UnreadAsync(task, cancellationToken);
+                if (messages.Count == 0)
+                {
+                    (outcome, error, sessionId) = await EnsureCommittedAsync(task, prepared, workingDirectory, sessionId, cancellationToken, shutdown);
+                    if (outcome != TaskOutcome.Succeeded || stop.IsCancellationRequested)
+                    {
+                        break;
+                    }
+
+                    messages = await UnreadAsync(task, cancellationToken);
+                }
+
+                if (messages.Count == 0)
+                {
+                    break;
+                }
+
+                prompt = Joined(messages);
             }
 
             // Once stopped, nothing is pushed, whatever the session made of the cancellation.
@@ -280,7 +314,7 @@ public sealed class TaskExecutor(
         }
 
         logger.LogInformation("Task {TaskId} left uncommitted changes in {Repositories}; asking the agent to commit.", task.TaskId, dirty);
-        var run = await RunSessionAsync(task, CommitRequest(dirty.Select(r => FolderOf(task, r)).ToList()), workingDirectory, sessionId, cancellationToken, shutdown);
+        var run = await RunSessionAsync(task, CommitRequest(dirty.Select(r => FolderOf(task, r)).ToList()), workingDirectory, sessionId, given: [], takesMessages: false, cancellationToken, shutdown);
         var (outcome, error) = OutcomeOf(run.Final);
         if (outcome != TaskOutcome.Succeeded)
         {
@@ -293,16 +327,22 @@ public sealed class TaskExecutor(
             : (TaskOutcome.Failed, $"Uncommitted changes left in: {string.Join(", ", dirty)}.", run.SessionId);
     }
 
+    /// <summary>
+    /// Runs one turn. The messages <paramref name="given"/> are in its prompt, so they are read once the session starts; with
+    /// <paramref name="takesMessages"/> the agent is given those that come later too.
+    /// </summary>
     private async Task<(AgentEvent? Final, string? SessionId)> RunSessionAsync(
         LocalTask task,
         string prompt,
         string workingDirectory,
         string? resumeSessionId,
+        IReadOnlyList<PersonMessage> given,
+        bool takesMessages,
         CancellationToken cancellationToken,
         CancellationToken shutdown)
     {
         var sessionId = resumeSessionId;
-        var request = new AgentRunRequest(task.Agent, prompt, workingDirectory, resumeSessionId, task.Model, task.Title);
+        var request = new AgentRunRequest(task.Agent, prompt, workingDirectory, resumeSessionId, task.Model, task.Title, takesMessages ? ct => LaterAsync(task, given, ct) : null);
         await foreach (var agentEvent in runtime.RunAsync(request, cancellationToken))
         {
             if (agentEvent.IsFinal)
@@ -315,9 +355,24 @@ public sealed class TaskExecutor(
             if (agentEvent.Type == AgentEvent.SessionStarted)
             {
                 sessionId = agentEvent.SessionId;
+                foreach (var message in given)
+                {
+                    await ReadAsync(task, message.Id, cancellationToken);
+                }
             }
 
-            if (ToProgress(task, agentEvent) is { } progress)
+            if (agentEvent is { Type: AgentEvent.Draft, MessageId: { } draft, Text: { } text })
+            {
+                if (drafts is not null)
+                {
+                    await drafts.SendAsync(new MessageDraft(task.TaskId, draft, Cut(text), task.Assignment), cancellationToken);
+                }
+            }
+            else if (agentEvent is { Type: AgentEvent.MessageRead, MessageId: { } read })
+            {
+                await ReadAsync(task, read, cancellationToken);
+            }
+            else if (ToProgress(task, agentEvent) is { } progress)
             {
                 await InTransactionAsync(tx => ReportProgressAsync(task, progress, tx), cancellationToken);
             }
@@ -331,6 +386,29 @@ public sealed class TaskExecutor(
         shutdown.ThrowIfCancellationRequested();
         return (null, sessionId);
     }
+
+    /// <summary>What a person wrote for this run and the agent has not read, oldest first.</summary>
+    private async Task<IReadOnlyList<PersonMessage>> UnreadAsync(LocalTask task, CancellationToken cancellationToken)
+    {
+        await using var connection = await database.OpenAsync(cancellationToken);
+        return await LocalMessages.ListAsync(connection, task.TaskId, task.Assignment);
+    }
+
+    private async Task<IReadOnlyList<PersonMessage>> LaterAsync(LocalTask task, IReadOnlyList<PersonMessage> given, CancellationToken cancellationToken) =>
+        [.. (await UnreadAsync(task, cancellationToken)).Where(m => given.All(g => g.Id != m.Id))];
+
+    private Task ReadAsync(LocalTask task, string messageId, CancellationToken cancellationToken) =>
+        InTransactionAsync(
+            async tx =>
+            {
+                if (await LocalMessages.RemoveAsync(tx, task.TaskId, messageId))
+                {
+                    await outbox.EnqueueAsync(tx, Subject(task), MessageTypes.MessageRead, task.TaskId, new MessageRead(task.TaskId, messageId, task.Assignment));
+                }
+            },
+            cancellationToken);
+
+    private static string Joined(IEnumerable<PersonMessage> messages) => string.Join("\n\n", messages.Select(m => m.Text));
 
     /// <summary>
     /// Does what needs a repository's remote, waiting for as long as the remote cannot be reached: a failed task
@@ -449,7 +527,10 @@ public sealed class TaskExecutor(
             _releaseRetries.Remove(task.TaskId);
             await using var connection = await database.OpenAsync(cancellationToken);
             await connection.ExecuteAsync(
-                "DELETE FROM local_tasks WHERE task_id = @taskId AND status = @releasing",
+                """
+                DELETE FROM local_tasks WHERE task_id = @taskId AND status = @releasing;
+                DELETE FROM local_messages WHERE task_id = @taskId AND NOT EXISTS (SELECT 1 FROM local_tasks WHERE task_id = @taskId);
+                """,
                 new { taskId = task.TaskId, releasing = LocalTaskStatus.Releasing });
             logger.LogInformation("Released the working copy of task {TaskId}.", task.TaskId);
         }
@@ -530,6 +611,7 @@ public sealed class TaskExecutor(
                     new { status = LocalTaskStatus.Finished, releasing = LocalTaskStatus.Releasing, sessionId = result.SessionId, now = Now(), taskId = task.TaskId },
                     tx);
                 await outbox.EnqueueAsync(tx, Subject(task), MessageTypes.TaskResult, task.TaskId, result);
+                await LocalMessages.DropAsync(tx, task.TaskId, before: task.Assignment + 1);
                 await StartReplacementAsync(task.TaskId, tx);
             },
             cancellationToken);
@@ -616,8 +698,8 @@ public sealed class TaskExecutor(
     private static TaskProgress? ToProgress(LocalTask task, AgentEvent agentEvent) => agentEvent.Type switch
     {
         AgentEvent.SessionStarted => new TaskProgress(task.TaskId, ProgressKind.SessionStarted, SessionId: agentEvent.SessionId, Assignment: task.Assignment),
-        AgentEvent.AgentMessage => new TaskProgress(task.TaskId, ProgressKind.AgentMessage, Truncate(agentEvent.Text), Assignment: task.Assignment),
-        AgentEvent.ToolUse => new TaskProgress(task.TaskId, ProgressKind.ToolUse, agentEvent.Name, Assignment: task.Assignment),
+        AgentEvent.AgentMessage => new TaskProgress(task.TaskId, ProgressKind.AgentMessage, agentEvent.Text is { } said ? Cut(said) : null, Assignment: task.Assignment, MessageId: agentEvent.MessageId),
+        AgentEvent.ToolUse => new TaskProgress(task.TaskId, ProgressKind.ToolUse, agentEvent.Name, Assignment: task.Assignment, Detail: agentEvent.Text),
         _ => null,
     };
 
@@ -647,9 +729,9 @@ public sealed class TaskExecutor(
     };
 
     private static string? ReportOf(string? text) =>
-        string.IsNullOrWhiteSpace(text) ? null
-        : text.Length > TaskResult.MaxReportLength ? text[..TaskResult.MaxReportLength]
-        : text;
+        string.IsNullOrWhiteSpace(text) ? null : Cut(text);
+
+    private static string Cut(string text) => text.Length > TaskResult.MaxReportLength ? text[..TaskResult.MaxReportLength] : text;
 
     private static string? Truncate(string? text) =>
         text is { Length: > MaxSummaryLength } ? text[..MaxSummaryLength] : text;

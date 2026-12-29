@@ -48,6 +48,13 @@ public sealed record CreateTaskRequest(
 public sealed record RetryTaskRequest(string? Message = null);
 
 /// <summary>
+/// The body of POST /tasks/{id}/messages. The caller names the message, so that one sent again for want of an answer is not given to the agent twice.
+/// A task whose agent does not work, as it was stopped or is in review, goes back to work for it only with <paramref name="Resume"/>.
+/// With <paramref name="Comments"/> of GET /tasks/{id}/comments, which go along with the message, it may have no text of its own.
+/// </summary>
+public sealed record SendMessageRequest(string? Id, string? Text, bool Resume = false, IReadOnlyList<CommentReference>? Comments = null);
+
+/// <summary>
 /// The body of POST /tasks/{id}/send-back, whose message says what to change, and the optional one of
 /// POST /tasks/{id}/decline, whose message says why.
 /// </summary>
@@ -126,6 +133,9 @@ public static class MasterApp
         builder.Services.AddSingleton<ForgeObserver>();
         builder.Services.AddSingleton<ForgePublisher>();
         builder.Services.AddSingleton<TaskReview>();
+        builder.Services.AddSingleton<AgentDrafts>();
+        builder.Services.AddSingleton<TaskComments>();
+        builder.Services.AddSingleton<TaskChat>();
         builder.Services.AddSingleton<GitClones>();
         builder.Services.AddSingleton<TaskDiff>();
         builder.Services.AddHostedService<ForgeSyncService>();
@@ -359,6 +369,21 @@ public static class MasterApp
         MapControl(tasks, "continue", (control, id, ct) => control.ContinueAsync(id, ct));
         MapControl(tasks, "requeue", (control, id, ct) => control.RequeueAsync(id, ct));
         MapControl(tasks, "cancel", (control, id, ct) => control.CancelAsync(id, ct));
+
+        // The conversation with a task's agent: all of it, or what is new after an item together with the person's messages, which may have been read since.
+        tasks.MapGet("/{id}/chat", async (string id, long? after, TaskChat chat, CancellationToken ct) =>
+            await chat.GetAsync(id, after ?? 0, ct) is { } view ? Results.Ok(view) : Results.NotFound());
+
+        // Apart from the conversation, as the forges are asked for them.
+        tasks.MapGet("/{id}/comments", async (string id, TaskComments comments, CancellationToken ct) =>
+            await comments.GetAsync(id, ct) is { } view ? Results.Ok(view) : Results.NotFound());
+        tasks.MapPost("/{id}/messages", async (string id, SendMessageRequest request, TaskChat chat, CancellationToken ct) =>
+            await chat.SendAsync(id, request, ct) switch
+            {
+                { Outcome: ControlOutcome.Done } => Results.NoContent(),
+                { Outcome: ControlOutcome.NotFound } => Results.NotFound(),
+                var refused => Results.Conflict(new { error = refused.Error }),
+            });
 
         // Decide on a task in review from here rather than on its pull requests.
         tasks.MapPost("/{id}/accept", (string id, TaskReview review, TaskStore store, CancellationToken ct) =>

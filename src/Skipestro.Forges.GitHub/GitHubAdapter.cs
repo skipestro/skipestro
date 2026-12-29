@@ -143,27 +143,13 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
 
     private async Task<IReadOnlyList<ChangesRequested>> ChangeRequestsAsync(string project, long number, CancellationToken cancellationToken)
     {
-        var reviews = await _api.GetAllAsync<ReviewDto>(page => $"repos/{project}/pulls/{number}/reviews?per_page={PageSize}&page={page}", PageSize, cancellationToken);
-        var standing = new List<ReviewDto>();
-        foreach (var reviewer in reviews.Where(r => r is { User: not null, SubmittedAt: not null }).GroupBy(r => r.User!.Login))
-        {
-            // GitHub leaves a review as it was when its reviewer approves later.
-            var approved = reviewer.Where(r => r.State == "APPROVED").Max(r => r.SubmittedAt);
-            var asking = reviewer.Where(r => r.State == "CHANGES_REQUESTED" && (approved is null || r.SubmittedAt > approved)).ToList();
-            if (asking.Count > 0 && await MayWriteAsync(project, reviewer.Key, cancellationToken))
-            {
-                standing.AddRange(asking);
-            }
-        }
-
+        var standing = await StandingAsync(await ReviewsAsync(project, number, cancellationToken), login => MayWriteAsync(project, login, cancellationToken));
         if (standing.Count == 0)
         {
             return [];
         }
 
-        // Asked for by review, the comments would come without their lines.
-        var comments = (await _api.GetAllAsync<ReviewCommentDto>(page => $"repos/{project}/pulls/{number}/comments?per_page={PageSize}&page={page}", PageSize, cancellationToken))
-            .ToLookup(c => c.PullRequestReviewId);
+        var comments = (await ReviewCommentsAsync(project, number, cancellationToken)).ToLookup(c => c.PullRequestReviewId);
         return standing
             .OrderBy(r => r.SubmittedAt)
             .Select(r => new ChangesRequested(
@@ -171,6 +157,73 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
                 r.Body ?? "",
                 comments[r.Id].Select(c => new ReviewComment(c.Id, c.Path ?? "", c.Line ?? c.OriginalLine, c.Body ?? "")).ToList()))
             .ToList();
+    }
+
+    public async Task<IReadOnlyList<PullRequestComment>> GetCommentsAsync(string project, long number, CancellationToken cancellationToken)
+    {
+        // GitHub keeps the comments of a pull request with those of its issue, under one number.
+        var plain = await _api.GetAllAsync<CommentDto>(page => $"repos/{project}/issues/{number}/comments?per_page={PageSize}&page={page}", PageSize, cancellationToken);
+        var reviews = (await ReviewsAsync(project, number, cancellationToken)).Where(r => r.SubmittedAt is not null).ToList();
+        var onCode = reviews.Count == 0 ? [] : await ReviewCommentsAsync(project, number, cancellationToken);
+
+        var rights = new Dictionary<string, bool>();
+        var asked = (await StandingAsync(reviews, MayWrite)).Select(r => r.Id).ToHashSet();
+        var all = new List<PullRequestComment>();
+        foreach (var c in plain)
+        {
+            all.Add(new PullRequestComment($"comment-{c.Id}", c.User?.Login ?? "", c.CreatedAt, null, null, c.Body ?? "", await AuthorMayWrite(c.User)));
+        }
+
+        foreach (var r in reviews)
+        {
+            all.Add(new PullRequestComment($"review-{r.Id}", r.User?.Login ?? "", r.SubmittedAt!.Value, null, null, r.Body ?? "", await AuthorMayWrite(r.User), r.Id, asked.Contains(r.Id)));
+        }
+
+        foreach (var c in onCode)
+        {
+            all.Add(new PullRequestComment(
+                $"line-{c.Id}",
+                c.User?.Login ?? "",
+                c.CreatedAt,
+                c.Path,
+                c.Line ?? c.OriginalLine,
+                c.Body ?? "",
+                await AuthorMayWrite(c.User),
+                c.PullRequestReviewId,
+                c.PullRequestReviewId is { } review && asked.Contains(review)));
+        }
+
+        return all.Where(c => !string.IsNullOrWhiteSpace(c.Body)).OrderBy(c => c.At).ToList();
+
+        async Task<bool?> AuthorMayWrite(UserDto? user) => user is not null && await MayWrite(user.Login);
+
+        async Task<bool> MayWrite(string login) =>
+            rights.TryGetValue(login, out var known) ? known : rights[login] = await MayWriteAsync(project, login, cancellationToken);
+    }
+
+    private Task<List<ReviewDto>> ReviewsAsync(string project, long number, CancellationToken cancellationToken) =>
+        _api.GetAllAsync<ReviewDto>(page => $"repos/{project}/pulls/{number}/reviews?per_page={PageSize}&page={page}", PageSize, cancellationToken);
+
+    // Asked for by review, the comments would come without their lines.
+    private Task<List<ReviewCommentDto>> ReviewCommentsAsync(string project, long number, CancellationToken cancellationToken) =>
+        _api.GetAllAsync<ReviewCommentDto>(page => $"repos/{project}/pulls/{number}/comments?per_page={PageSize}&page={page}", PageSize, cancellationToken);
+
+    /// <summary>The reviews that ask for changes, of people with write access who have not approved since.</summary>
+    private static async Task<List<ReviewDto>> StandingAsync(IEnumerable<ReviewDto> reviews, Func<string, Task<bool>> mayWrite)
+    {
+        var standing = new List<ReviewDto>();
+        foreach (var reviewer in reviews.Where(r => r is { User: not null, SubmittedAt: not null }).GroupBy(r => r.User!.Login))
+        {
+            // GitHub leaves a review as it was when its reviewer approves later.
+            var approved = reviewer.Where(r => r.State == "APPROVED").Max(r => r.SubmittedAt);
+            var asking = reviewer.Where(r => r.State == "CHANGES_REQUESTED" && (approved is null || r.SubmittedAt > approved)).ToList();
+            if (asking.Count > 0 && await mayWrite(reviewer.Key))
+            {
+                standing.AddRange(asking);
+            }
+        }
+
+        return standing;
     }
 
     private async Task<bool> MayWriteAsync(string project, string login, CancellationToken cancellationToken)
@@ -267,7 +320,6 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
     public Task ClosePullRequestAsync(string project, long number, CancellationToken cancellationToken) =>
         _api.SendAsync(HttpMethod.Patch, $"repos/{project}/pulls/{number}", new { state = "closed" }, cancellationToken);
 
-    // GitHub keeps the comments of a pull request with those of its issue, under one number.
     public Task CommentPullRequestAsync(string project, long number, string body, CancellationToken cancellationToken) =>
         _api.SendAsync(HttpMethod.Post, $"repos/{project}/issues/{number}/comments", new { body }, cancellationToken);
 
@@ -324,7 +376,9 @@ public sealed class GitHubAdapter : IIssueTracker, IForge, IDisposable
 
     private sealed record ReviewDto(long Id, UserDto? User, string State, string? Body, DateTimeOffset? SubmittedAt);
 
-    private sealed record ReviewCommentDto(long Id, long? PullRequestReviewId, string? Path, long? Line, long? OriginalLine, string? Body);
+    private sealed record ReviewCommentDto(long Id, UserDto? User, long? PullRequestReviewId, string? Path, long? Line, long? OriginalLine, string? Body, DateTimeOffset CreatedAt);
+
+    private sealed record CommentDto(long Id, UserDto? User, string? Body, DateTimeOffset CreatedAt);
 
     private sealed record PermissionDto(string Permission);
 

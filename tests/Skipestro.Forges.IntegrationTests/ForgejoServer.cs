@@ -142,6 +142,13 @@ public sealed class ForgejoServer : IAsyncLifetime
         await PostAsync(client, $"repos/{project}/pulls/{pull}/reviews", new { @event = decision, body });
     }
 
+    /// <summary>Reviews as a user with a comment on the first line of a file.</summary>
+    public async Task CommentOnLineAsync(string project, long pull, string user, string path, string body)
+    {
+        using var client = Client(user, UserPassword);
+        await PostAsync(client, $"repos/{project}/pulls/{pull}/reviews", new { @event = "COMMENT", comments = new[] { new { path, new_position = 1, body } } });
+    }
+
     public Task AddCollaboratorAsync(string project, string user) =>
         SendAsync(_admin, HttpMethod.Put, $"repos/{project}/collaborators/{user}", new { permission = "write" });
 

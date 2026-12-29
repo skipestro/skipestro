@@ -283,13 +283,20 @@ agent's report instead: "View report" in Herdr shows it.
 - **Decline** (`POST /tasks/<id>/decline`, optionally with `{"message": "..."}`) closes the pull requests without
   merging and cancels the task.
 
+### Talking to the agent
+
+A click on a task in the overview opens the conversation with its agent: what it says as it says it, its tool calls, and the comments on the pull requests.
+What you write there reaches the agent while it works (Claude Code reads it after its turn, Qwen Code before its next step). For a task that is in review or
+stopped you are asked first, as the message sets the agent to work again. Tick the comments that are to go along with the message. One tick beside it means that the
+master has it, two that the agent has read it. Questions of the agent itself are answered in its terminal.
+
 ### Stopping a task
 
-A queued, assigned or running task can be stopped with the **Stop** button in the overview or
+A queued, assigned or running task can be stopped with the **Stop** button in the overview or its conversation, or with
 `curl -H "$AUTH" -X POST http://localhost:5080/tasks/<id>/stop`, without stopping the worker service and the other tasks on it.
 The worker cancels the session and pushes nothing: what the agent committed in that run stays in the worker's working
 copy. The task is `Stopped` (shown as stopping until the worker confirms), holds no slot and waits on its worker with
-no time limit. A stopped task has three ways out, each a button in the overview:
+no time limit. A stopped task has three ways out, each a button in the overview and in its conversation:
 
 - **Continue** (`POST /tasks/<id>/continue`) carries on in the same session on the same worker, with the working copy
   as it was left; a task stopped before its session started is queued again.
@@ -477,7 +484,7 @@ knows its machine; a stopped worker's task waits until it is started again. A re
 the version tells of a failed update, with the reason in its tooltip, and the menu then offers to try again with "Update". `skipestro dashboard install` adds the list to a layout from before it too.
 
 "Skipestro Dashboard" at the top of the panel, which also tells of a newer version of the master, opens a tab with a
-board of the master's tasks. A click on a card opens the agent's terminal, or the pull request or the issue once the terminal is gone. A card shows the task's agent, its tokens (in
+board of the master's tasks. A click on a card opens the conversation with the task's agent, from where its terminal, its pull requests and its issue can be opened; on a draft it opens the issue. A card shows the task's agent, its tokens (in
 and out together, cache reads included) and their cost, if the model has a price, then for a task at work how
 long its run has been going on, for any other how long ago it changed. Tasks of any project that wait for you, stopped
 and failed ones included, are listed above the board with the reason, those in review last.

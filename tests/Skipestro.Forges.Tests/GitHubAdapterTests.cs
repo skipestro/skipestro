@@ -151,6 +151,46 @@ public sealed class GitHubAdapterTests : IDisposable
         Assert.Equal([new ReviewComment(1, "a.txt", 3, "Too long."), new ReviewComment(2, "b.txt", 5, "Why?")], status.ChangeRequests[1].Comments);
     }
 
+    [Fact]
+    public async Task Comments_are_all_that_was_written_with_the_rights_of_their_authors_each_asked_for_once()
+    {
+        var reviews = new JsonArray(
+            Review(11, "member", "CHANGES_REQUESTED", 1, "Rename it."),
+            Review(12, "reader", "COMMENTED", 3, ""),
+            Review(13, "reader", "CHANGES_REQUESTED", 5, "Do as I say."));
+        _gitHub.On($"GET {Repo}/pulls/9/reviews?per_page=100&page=1", reviews.ToJsonString());
+        _gitHub.On(
+            $"GET {Repo}/issues/9/comments?per_page=100&page=1",
+            """
+            [{"id":1,"user":{"id":1,"login":"member"},"body":"Looks good.","created_at":"2026-01-01T10:02:00Z"},
+             {"id":2,"user":null,"body":"Gone.","created_at":"2026-01-01T10:06:00Z"}]
+            """);
+        _gitHub.On(
+            $"GET {Repo}/pulls/9/comments?per_page=100&page=1",
+            """
+            [{"id":1,"user":{"id":1,"login":"member"},"pull_request_review_id":11,"path":"a.txt","line":null,"original_line":2,"body":"Too long.","created_at":"2026-01-01T10:00:00Z"},
+             {"id":2,"user":{"id":2,"login":"reader"},"pull_request_review_id":12,"path":"b.txt","line":5,"original_line":4,"body":"Why?","created_at":"2026-01-01T10:04:00Z"}]
+            """);
+        _gitHub.On($"GET {Repo}/collaborators/member/permission", """{"permission":"write"}""");
+        _gitHub.On($"GET {Repo}/collaborators/reader/permission", """{"permission":"read"}""");
+
+        var comments = await _adapter.GetCommentsAsync("team/app", 9, Ct);
+
+        Assert.Equal(
+            [
+                new PullRequestComment("line-1", "member", At(0), "a.txt", 2, "Too long.", true, 11, true),
+                new PullRequestComment("review-11", "member", At(1), null, null, "Rename it.", true, 11, true),
+                new PullRequestComment("comment-1", "member", At(2), null, null, "Looks good.", true),
+                new PullRequestComment("line-2", "reader", At(4), "b.txt", 5, "Why?", false, 12),
+                new PullRequestComment("review-13", "reader", At(5), null, null, "Do as I say.", false, 13),
+                new PullRequestComment("comment-2", "", At(6), null, null, "Gone.", false),
+            ],
+            comments);
+        Assert.Equal(2, _gitHub.Requests.Count(r => r.Url.EndsWith("/permission", StringComparison.Ordinal)));
+
+        static DateTimeOffset At(int minute) => new(2026, 1, 1, 10, minute, 0, TimeSpan.Zero);
+    }
+
     [Theory]
     [InlineData("SQUASH", true, "squash")]
     [InlineData("SQUASH", false, "merge")]

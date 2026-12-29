@@ -52,12 +52,17 @@ internal static class TaskSessions
             new { taskId, pending },
             transaction);
 
-    /// <summary>Ends the task's open session, if it has one; how an earlier one ended stays as it is.</summary>
+    /// <summary>
+    /// Ends the task's open session, if it has one; how an earlier one ended stays as it is. What it was given and has not read is for the next one.
+    /// </summary>
     public static Task EndAsync(IDbTransaction transaction, string taskId, string reason, DateTimeOffset at) =>
         transaction.Connection!.ExecuteAsync(
             """
+            UPDATE task_events SET with_prompt = 0
+            WHERE task_id = @taskId AND kind = 'PersonMessage' AND read_at IS NULL
+                  AND EXISTS (SELECT 1 FROM task_sessions WHERE task_id = @taskId AND ended_at IS NULL);
             UPDATE task_sessions SET ended_at = @at, end_reason = @reason, stop_pending = 0
-            WHERE task_id = @taskId AND ended_at IS NULL
+            WHERE task_id = @taskId AND ended_at IS NULL;
             """,
             new { taskId, reason, at = at.ToString("O") },
             transaction);

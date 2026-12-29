@@ -13,6 +13,7 @@
 //   exit              - starts, and the program ends with code 3
 //   stuck             - never starts a session; the screen shows a dialog
 //   hang              - starts and does nothing more
+//   talk              - Qwen Code only: starts, writes a message in pieces, waits for one in its input file and answers it
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -83,6 +84,13 @@ void RunSession(JsonNode run)
     var argv = run["argv"]!.AsArray().Select(a => (string)a!).ToList();
     if ((string?)run["env"]!["QWEN_HOME"] is { } qwenHome)
     {
+        if (mode == "talk")
+        {
+            var input = argv.Single(a => a.StartsWith("--input-file=", StringComparison.Ordinal))["--input-file=".Length..];
+            _ = Task.Run(() => Talk(JsonNode.Parse(File.ReadAllText((string)run["env"]!["QWEN_CODE_SYSTEM_SETTINGS_PATH"]!))!, input));
+            return;
+        }
+
         RunQwen(JsonNode.Parse(File.ReadAllText((string)run["env"]!["QWEN_CODE_SYSTEM_SETTINGS_PATH"]!))!, qwenHome);
         return;
     }
@@ -136,6 +144,33 @@ void RunSession(JsonNode run)
             terminals["t1"]["exit_code"] = 3;
             break;
     }
+}
+
+// Beside the requests, which go on meanwhile.
+static void Talk(JsonNode settings, string inputFile)
+{
+    static JsonObject Shown(string text, bool final) =>
+        new() { ["hook_event_name"] = "MessageDisplay", ["session_id"] = "s-1", ["message_id"] = "m-1", ["displayed_text"] = text, ["is_final"] = final };
+
+    Hook(settings, new JsonObject { ["hook_event_name"] = "SessionStart", ["session_id"] = "s-1" });
+    Hook(settings, Shown("Which", false));
+    string line;
+    while ((line = ReadShared(inputFile)).Length == 0)
+    {
+        Thread.Sleep(50);
+    }
+
+    Hook(settings, Shown("Which file?", true));
+    var text = (string)JsonNode.Parse(line)!["text"]!;
+    Hook(settings, new JsonObject { ["hook_event_name"] = "UserPromptSubmit", ["session_id"] = "s-1", ["prompt"] = text });
+    Hook(settings, new JsonObject { ["hook_event_name"] = "Stop", ["session_id"] = "s-1", ["last_assistant_message"] = $"Heard: {text}" });
+}
+
+static string ReadShared(string path)
+{
+    using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+    using var reader = new StreamReader(file);
+    return reader.ReadToEnd();
 }
 
 // Uses a tool that needs permission, asks a question, and ends its turn.

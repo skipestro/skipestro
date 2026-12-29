@@ -64,6 +64,9 @@ Sessions run in [herdr terminals](hc-runtime.md).
 The executor streams `IAgentRuntime` events as progress and each model response's tokens as `TaskUsage` at once
 ([usage.md](usage.md)), and gives the session one more turn if it left changes uncommitted.
 
+What a person writes to the agent waits in `local_messages` until it is read ([hc-runtime.md](hc-runtime.md)). What came too late for a run is dropped with it
+and not kept for the next one: only the master knows whether there will be one, and gives it again.
+
 The worker never commits on the agent's behalf, so no commit in a foreign style reaches a repository's history:
 changes still uncommitted after that turn fail the task. The author's email is the forge account's own, so the forge
 links the commits to it.

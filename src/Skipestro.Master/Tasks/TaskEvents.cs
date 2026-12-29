@@ -15,7 +15,9 @@ public static class TaskEvents
 
     // Reported by the worker: its progress kinds, and its result as "Result:<outcome>".
     public static readonly string Started = nameof(ProgressKind.Started);
+    public static readonly string SessionStarted = nameof(ProgressKind.SessionStarted);
     public static readonly string ToolUse = nameof(ProgressKind.ToolUse);
+    public static readonly string AgentMessage = nameof(ProgressKind.AgentMessage);
     public const string ResultPrefix = "Result:";
 
     // Done by the master.
@@ -52,6 +54,9 @@ public static class TaskEvents
     /// <summary>A worker's registration disagreed with the master's records of the task; the summary says what the master did.</summary>
     public const string Reconciled = "Reconciled";
 
+    /// <summary>A person wrote to the task's agent (<see cref="PersonMessages"/>). It is nothing that happened to the task, so it does not count as its last event.</summary>
+    public const string PersonMessage = "PersonMessage";
+
     /// <summary>Kinds after which a worker has the task: the scheduler gave it, or sent it back to its session.</summary>
     public static readonly IReadOnlyList<string> TakenUp = [Assigned, Continued, ReviewRequested];
 
@@ -59,12 +64,15 @@ public static class TaskEvents
     public static Task AddAsync(IDbTransaction transaction, string taskId, string kind, string? summary, DateTimeOffset at) =>
         InsertAsync(transaction, taskId, Guid.NewGuid().ToString(), kind, summary, at);
 
-    /// <summary>Records an event, with the id of the message that brought it.</summary>
-    internal static Task InsertAsync(IDbTransaction transaction, string taskId, string messageId, string kind, string? summary, DateTimeOffset at) =>
+    /// <summary>
+    /// Records an event, with the id of the message that brought it. Without a <paramref name="text"/> of its own a summary that has to be cut
+    /// is kept whole as that.
+    /// </summary>
+    internal static Task InsertAsync(IDbTransaction transaction, string taskId, string messageId, string kind, string? summary, DateTimeOffset at, string? text = null) =>
         transaction.Connection!.ExecuteAsync(
             """
-            INSERT INTO task_events (task_id, message_id, kind, summary, occurred_at)
-            VALUES (@taskId, @messageId, @kind, @summary, @occurredAt)
+            INSERT INTO task_events (task_id, message_id, kind, summary, text, occurred_at)
+            VALUES (@taskId, @messageId, @kind, @summary, @text, @occurredAt)
             """,
             new
             {
@@ -72,6 +80,7 @@ public static class TaskEvents
                 messageId,
                 kind,
                 summary = summary is { Length: > MaxSummaryLength } ? summary[..MaxSummaryLength] : summary,
+                text = text ?? (summary is { Length: > MaxSummaryLength } ? summary : null),
                 occurredAt = at.ToString("O"),
             },
             transaction);

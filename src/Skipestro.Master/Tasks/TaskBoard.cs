@@ -65,7 +65,7 @@ public sealed class TaskBoard(SqliteDatabase database, TaskAttention attention, 
                         THEN (SELECT e.occurred_at FROM task_events e
                               WHERE e.task_id = t.id AND e.kind IN @takenUp ORDER BY e.id DESC LIMIT 1) END AS TakenAt,
                    CASE WHEN t.status = @running
-                        THEN (SELECT e.summary FROM task_events e WHERE e.task_id = t.id ORDER BY e.id DESC LIMIT 1) END AS LastEvent
+                        THEN (SELECT e.summary FROM task_events e WHERE e.task_id = t.id AND e.kind <> 'PersonMessage' ORDER BY e.id DESC LIMIT 1) END AS LastEvent
             FROM tasks t {TaskSessions.JoinShown}
             WHERE t.status NOT IN @ended AND (t.status <> @failed OR t.updated_at >= @since)
                OR t.id IN (SELECT id FROM tasks WHERE status IN @ended ORDER BY updated_at DESC LIMIT @limit)

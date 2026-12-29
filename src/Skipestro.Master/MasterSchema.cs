@@ -567,5 +567,24 @@ internal static class MasterSchema
                 source TEXT
             );
             """),
+        new(
+            53,
+            "the conversation with a task's agent",
+            """
+            -- The whole text of an event whose summary is cut, or what a tool was used on.
+            ALTER TABLE task_events ADD COLUMN text TEXT;
+
+            -- Of a person's message: when the agent took it up, and whether it was given with a session's prompt, and so is read once that starts.
+            ALTER TABLE task_events ADD COLUMN read_at TEXT;
+            ALTER TABLE task_events ADD COLUMN with_prompt INTEGER NOT NULL DEFAULT 0;
+            CREATE UNIQUE INDEX task_events_person ON task_events (task_id, message_id) WHERE kind = 'PersonMessage';
+            """),
+        new(
+            54,
+            "comments on pull requests given to an agent",
+            """
+            -- Of a person's message with comments: JSON of what the person wrote and of the comments, which the text holds as one.
+            ALTER TABLE task_events ADD COLUMN parts TEXT;
+            """),
     ];
 }

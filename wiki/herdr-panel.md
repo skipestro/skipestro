@@ -50,7 +50,7 @@ In Herdr it is called "Skipestro Dashboard"; here and in the code it is the over
 
 A tab with a board of the master's tasks; sessions are left to the side panels. It is the same mod, opened with
 `props: { view: "overview" }`, since a mod cannot import another one's files; its dialogs and the tabs with
-a task's changes are copies of it too.
+a task's changes, report or conversation are copies of it too.
 
 - It asks the master's `GET /board` every few seconds, hence a request of its own without descriptions and logs
   (`TaskBoard`). The address and the path of the API's key are fixed to those of an installed master: the board is for the person at the master's machine.
@@ -64,14 +64,14 @@ a task's changes are copies of it too.
 - The mod lies in the app's folder of a person. `skipestro dashboard install` writes a hash of its files to `revision.txt`, the master's build
   makes the same (`HerdrMod`), and the overview tells when they differ: `skipestro upgrade` brings both to one version, but only for the person who runs it.
   Neither the master nor an administrator's process may write to that folder, which any program of the person can turn into a link to elsewhere.
-- A card finds its terminal by the label `herdr.tab`, the name of the working copy's folder, which is the task's id. A
-  terminal lives only as long as a turn, so at other times the card opens the pull request or the issue, and
-  without either nothing: a task's log is for an agent to read ([mcp.md](mcp.md)).
-- The steps with a task are where its reason is: for one that waits in the list, for others on the card, never on both.
+- A click on a card opens the conversation with the agent, which there is in every state but a draft's, and which leads to all else of the task.
+- A task finds its terminal by the label `herdr.tab`, the name of the working copy's folder, which is the task's id. A terminal lives only as long
+  as a turn, so at other times nothing leads to it.
+- The steps with a task are where its reason is: for one that waits in the list, for others on the card, never on both. The conversation has them too.
   While a worker has not confirmed a stop the master refuses the next step, so the board tells it (`stopping`) and none is offered.
 - "Write spec" starts a session with `/orchestrate <task id>` in the folder of what the task is on. Its
   tab carries the task's title and is found again by it, so renaming either makes the button start a second session.
-- A task in review is decided on in the tab with its changes, not in the list, so that nothing is merged unseen. The
+- A task in review is decided on in the tab with its changes or that of its conversation, not in the list, so that nothing is merged unseen. The
   changes come from the master ([forge.md](forge.md#the-masters-own-clones)), so that whoever may ask it needs neither a clone nor
   access to the forge, and not from the worker, which may be off.
 - A task that changed nothing has a tab with its report instead, with the same decisions.
@@ -79,3 +79,14 @@ a task's changes are copies of it too.
 - Comments on a diff's lines are kept in Herdr's shared values, as its `localStorage` is apart for each tab and dialog, and are never put on the lines of a pull request. Each
   has its commit and the lines themselves: after another push the numbers may mean other lines, so such a comment is
   shown with its own lines above the diff. They are dropped once the task has ended.
+
+## The conversation
+
+The tab a card opens shows `GET /tasks/{id}/chat` ([tasks.md](tasks.md)) and the comments on its pull requests ([forge.md](forge.md)).
+
+- Herdr's `fetch` gives a mod only whole answers and its `WebSocket` sends no key, so nothing can be streamed to the tab: it asks twice a second while the agent
+  works and the tab is in sight, else every few seconds. The forges are asked twice a minute, and only in sight, since GitHub limits requests.
+- A message to an agent that is not at work sets it to work again and spends tokens, so that is asked about first; with one at work Enter sends at once.
+- A message keeps its id when it is tried again, by which the master knows it. One without an answer may have got through, and is then found among the items.
+- Questions of the agent are answered in its terminal only; the tab leads there.
+- The comments a person made on the diff's lines go with the dialog of the changes, not from here, which the tab says before it sends a task back.

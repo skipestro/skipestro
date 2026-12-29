@@ -12,7 +12,7 @@ namespace Skipestro.Master.Events;
 /// that failed or was cancelled on its worker gets its working copy released there, so that nothing of
 /// it lingers on the machine and a retry starts from a clean one.
 /// </summary>
-public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, TimeProvider timeProvider, ILogger<WorkerEventApplier> logger)
+public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, TimeProvider timeProvider, ILogger<WorkerEventApplier> logger, AgentDrafts? drafts = null)
 {
     public async Task HandleAsync(Envelope envelope, IDbTransaction transaction, CancellationToken cancellationToken)
     {
@@ -49,6 +49,7 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
         {
             MessageTypes.TaskProgress => envelope.PayloadAs<TaskProgress>().Assignment,
             MessageTypes.TaskResult => envelope.PayloadAs<TaskResult>().Assignment,
+            MessageTypes.MessageRead => envelope.PayloadAs<MessageRead>().Assignment,
             _ => assignment,
         };
         if (reported < assignment)
@@ -71,6 +72,9 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
             case MessageTypes.TaskResult:
                 await ApplyResultAsync(envelope, envelope.PayloadAs<TaskResult>(), transaction);
                 break;
+            case MessageTypes.MessageRead:
+                await PersonMessages.MarkReadAsync(transaction, envelope.CorrelationId, envelope.PayloadAs<MessageRead>().MessageId, envelope.CreatedAt);
+                break;
             default:
                 logger.LogWarning("Ignoring unknown message type {Type} from {Sender}.", envelope.Type, envelope.Sender);
                 break;
@@ -80,7 +84,16 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
     private async Task ApplyProgressAsync(Envelope envelope, TaskProgress progress, IDbTransaction transaction)
     {
         var connection = transaction.Connection!;
-        await InsertEventAsync(envelope, progress.Kind.ToString(), progress.Summary ?? progress.SessionId, transaction);
+        await InsertEventAsync(envelope, progress.Kind.ToString(), progress.Summary ?? progress.SessionId, transaction, progress.Detail);
+        if (progress.MessageId is not null)
+        {
+            drafts?.Finish(envelope.Sender, progress.MessageId);
+        }
+
+        if (progress.Kind == ProgressKind.SessionStarted)
+        {
+            await PersonMessages.MarkPromptReadAsync(transaction, envelope.CorrelationId, envelope.CreatedAt);
+        }
 
         await connection.ExecuteAsync(
             """
@@ -157,6 +170,17 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
             return;
         }
 
+        // Written while the run came to its end: the agent goes on with it, rather than a person judging what does not have it yet.
+        if (status == SwarmTaskStatus.InReview && await PersonMessages.GiveWithPromptAsync(transaction, envelope.CorrelationId) is { } unread)
+        {
+            await connection.ExecuteAsync(
+                "UPDATE tasks SET status = @assigned WHERE id = @id",
+                new { assigned = SwarmTaskStatus.Assigned, id = envelope.CorrelationId },
+                transaction);
+            await outbox.EnqueueAsync(transaction, Subjects.WorkerCommands(envelope.Sender), MessageTypes.ContinueTask, envelope.CorrelationId, new ContinueTask(envelope.CorrelationId, unread));
+            await TaskEvents.AddAsync(transaction, envelope.CorrelationId, TaskEvents.Continued, "With a message its agent had not read.", timeProvider.GetUtcNow());
+        }
+
         if (status is SwarmTaskStatus.Failed or SwarmTaskStatus.Cancelled)
         {
             await TaskSessions.EndAsync(transaction, envelope.CorrelationId, status, timeProvider.GetUtcNow());
@@ -198,8 +222,8 @@ public sealed class WorkerEventApplier(Outbox outbox, UsagePricing pricing, Time
             },
             transaction);
 
-    private static Task InsertEventAsync(Envelope envelope, string kind, string? summary, IDbTransaction transaction) =>
-        TaskEvents.InsertAsync(transaction, envelope.CorrelationId, envelope.MessageId.ToString(), kind, summary, envelope.CreatedAt);
+    private static Task InsertEventAsync(Envelope envelope, string kind, string? summary, IDbTransaction transaction, string? text = null) =>
+        TaskEvents.InsertAsync(transaction, envelope.CorrelationId, envelope.MessageId.ToString(), kind, summary, envelope.CreatedAt, text);
 
     private string Now() => timeProvider.GetUtcNow().ToString("O");
 }

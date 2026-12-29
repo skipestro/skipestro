@@ -29,7 +29,7 @@ export function reasonOf(card) {
   const note = card.note ?? "";
   if (card.status === "InReview") return note;
   const wait = waitOf(card);
-  // A click opens the terminal anyway, so where an agent waits is left out before what it asks permission for.
+  // A click opens the conversation, which leads to the terminal, so where an agent waits is left out before what it asks permission for.
   if (wait === "waiting") return `Reason: ${note.replace(/^Waiting in the herdr terminal: /, "")}`;
   // The master's own words for a stopped task, and for a failed one without an error, say what happened already.
   const lead = wait === "failed" ? "Failed" : "Stopped";
@@ -101,6 +101,9 @@ export const diffTab = (change) => `Diff: ${change.branch} (${change.repository}
 
 /** The tab with the report of a task that changed nothing. The id tells tasks of one title apart. */
 export const reportTab = (card) => `Report: ${card.title} (${card.id.slice(0, 8)})`;
+
+/** The tab with the conversation with a task's agent. */
+export const chatTab = (card) => `Chat: ${card.title} (${card.id.slice(0, 8)})`;
 
 /** How long ago a time was, in one unit. */
 export function ago(time, now) {

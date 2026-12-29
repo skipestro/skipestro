@@ -162,11 +162,11 @@ public sealed class NatsAccessTests : IAsyncLifetime
         // The event comes last: the master takes it from its stream at once, which shows here as the same subject again.
         string[] allowed =
         [
-            Subjects.WorkerHeartbeat("w1"), Subjects.Registration("w1"), Subjects.Check("w1"), Subjects.GitSignIn("w1"), Subjects.TaskEvents("w1", "t1"),
+            Subjects.WorkerHeartbeat("w1"), Subjects.WorkerDraft("w1"), Subjects.Registration("w1"), Subjects.Check("w1"), Subjects.GitSignIn("w1"), Subjects.TaskEvents("w1", "t1"),
         ];
         string[] refused =
         [
-            Subjects.WorkerCommands("w1"), Subjects.WorkerCommands("w2"), Subjects.TaskEvents("w2", "t1"), Subjects.WorkerHeartbeat("w2"),
+            Subjects.WorkerCommands("w1"), Subjects.WorkerCommands("w2"), Subjects.TaskEvents("w2", "t1"), Subjects.WorkerHeartbeat("w2"), Subjects.WorkerDraft("w2"),
             Subjects.Registration("w2"), Subjects.Check("w2"), Subjects.GitSignIn("w2"), "_INBOX.x", $"{Subjects.WorkerInbox("w2")}.x",
             $"$JS.API.STREAM.DELETE.{Subjects.CommandsStream}", $"$JS.API.STREAM.INFO.{Subjects.CommandsStream}", $"$JS.API.STREAM.MSG.GET.{Subjects.EventsStream}",
             $"$JS.API.CONSUMER.CREATE.{Subjects.CommandsStream}.mine", $"$JS.API.CONSUMER.MSG.NEXT.{Subjects.CommandsStream}.worker-w2",

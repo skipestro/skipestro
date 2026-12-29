@@ -15,6 +15,9 @@ internal sealed record TurnFolders(string Files, string Events, string SystemPro
     public const string SystemPromptName = "skipestro-system-prompt.md";
 
     public string SystemPromptFile => Path.Combine(SystemPrompt, SystemPromptName);
+
+    /// <summary>Where an agent that <see cref="ITerminalAgent.ReadsInput"/> looks for messages.</summary>
+    public string InputFile => Path.Combine(Files, "input.jsonl");
 }
 
 /// <summary>
@@ -28,6 +31,9 @@ internal interface ITerminalAgent
 
     /// <summary>The tool by which the agent asks the person at the terminal.</summary>
     string QuestionTool { get; }
+
+    /// <summary>Whether the agent takes messages up in the midst of a turn, from lines added to <see cref="TurnFolders.InputFile"/>.</summary>
+    bool ReadsInput => false;
 
     /// <summary>Whether a session could start: the program is there and there is a way to sign in.</summary>
     WorkerComponent Check();

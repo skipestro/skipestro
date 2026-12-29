@@ -28,6 +28,17 @@ public sealed class TaskReview(SqliteDatabase database, IForgeRegistry forges, T
         "Your work on this task was reviewed and is sent back. Work these remarks in, commit what you changed, if anything, and stop. "
         + "If the result is a report rather than changes, end with the whole report again, not only with what is new in it.\n\n";
 
+    // Heads what is left on the pull requests of a task sent back.
+    private const string SentBack = "Sent back to the agent:\n\n";
+
+    /// <summary>
+    /// Whether a comment is one Skipestro left itself. Its author does not tell, as the master may act as a person who comments too.
+    /// What a declined task ended with begins with the comment left then.
+    /// </summary>
+    internal static bool IsOwnComment(string body, string? end) =>
+        body.StartsWith(SentBack.TrimEnd(), StringComparison.Ordinal)
+        || (body.StartsWith("Declined", StringComparison.Ordinal) && end?.StartsWith(body.Trim(), StringComparison.Ordinal) == true);
+
     /// <summary>
     /// Merges the task's pull requests, one after another, and ends the task as done. Only the commits its worker
     /// reported are merged. A pull request that cannot be merged leaves the task in review; those merged before it
@@ -81,25 +92,36 @@ public sealed class TaskReview(SqliteDatabase database, IForgeRegistry forges, T
     /// left as a comment on its pull requests, for whoever reads them later.
     /// </summary>
     public Task<ReviewDecision> SendBackAsync(string id, string? remarks, CancellationToken cancellationToken) =>
+        SendBackAsync(id, PersonMessage.New(remarks?.Trim() ?? ""), cancellationToken);
+
+    /// <inheritdoc cref="SendBackAsync(string, string?, CancellationToken)"/>
+    /// <remarks>The comments that go with the message are on the pull requests already, so only what the person wrote is left there.</remarks>
+    internal Task<ReviewDecision> SendBackAsync(string id, PersonMessage said, CancellationToken cancellationToken) =>
         DecideAsync(
             id,
             async changes =>
             {
-                if (string.IsNullOrWhiteSpace(remarks))
+                if (said.Text.Length == 0)
                 {
                     return Refused("Say what is to be changed.");
                 }
 
-                var outcome = await control.SendBackAsync(id, Remarks + remarks.Trim(), null, cancellationToken);
+                var outcome = await control.SendBackAsync(id, Remarks + said.Text, null, cancellationToken, said);
                 if (outcome != ControlOutcome.Done)
                 {
                     return new ReviewDecision(outcome);
                 }
 
+                var remarks = said.Parts?.Text ?? said.Text;
+                if (remarks.Length == 0)
+                {
+                    return ReviewDecision.Done;
+                }
+
                 // The agent is at work already; a comment that cannot be left must not make the caller send it back twice.
                 try
                 {
-                    await CommentAsync(changes, $"Sent back to the agent:\n\n{remarks.Trim()}", cancellationToken);
+                    await CommentAsync(changes, SentBack + remarks, cancellationToken);
                 }
                 catch (ForgeException ex)
                 {

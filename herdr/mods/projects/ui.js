@@ -1,6 +1,6 @@
-// What the overview and a task's changes both draw and do.
+// What the overview and the tabs of a task both draw and do.
 import { h_flex } from "gpui-base";
-import { openOverlay, theme } from "herdr";
+import { openOverlay, run, spaces, theme } from "herdr";
 import { readComments } from "./comments.js";
 
 /** Orange, which themes have no color for, in the shade that reads well on the theme's background. */
@@ -44,6 +44,13 @@ export function bindSendKeys(cx) {
 /** Opens one of the dialogs. */
 export function ask(form, props, width = 460) {
   openOverlay({ mod: "projects", kind: "dialog", width, props: { form, ...props } });
+}
+
+/** Shows a tab of a task, opened if there is none of its name. */
+export function openTab(name, props) {
+  const tab = spaces().flatMap((s) => s.tabs).find((tab) => tab.name === name);
+  if (tab) run("tab.select", { id: tab.id });
+  else run("tab.new", { name, mod: "projects", props });
 }
 
 /** Asks for a decision on a task in review. */

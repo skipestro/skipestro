@@ -86,6 +86,18 @@ What the worker reports and every step the master takes with a task (assignment,
 retry, review sent back, merge, accept, decline) go into `task_events` through `TaskEvents`, in the transaction of the change they
 record.
 
+## The conversation
+
+`TaskChat` (`GET /tasks/{id}/chat`, `POST /tasks/{id}/messages`) shows the log as a conversation with the agent and gives it what a person writes, which is
+kept in the log too (`PersonMessage`). Such a message is nothing that happened to the task, so whatever goes by the last event has to leave it out.
+
+- The state of the task decides how a message gets to the agent: with the prompt of its next session (queued), with `TellAgent` (assigned,
+  running), by carrying the task on (stopped) or by sending it back (in review). The last two set an agent to work, so they need the caller's word (`resume`).
+- A message is unread until its worker reports it read or, given with a prompt (`with_prompt`), until the session starts. What is
+  unread when a run ends goes with the next one: a success with unread messages goes back to work at once instead of waiting in review, and
+  the end of a session makes what it was given and never read due again.
+- The sender names a message, so that one sent again for want of an answer reaches the agent once.
+
 ## Sessions and runs
 
 Each assignment of a task is a session of its own (`task_sessions`, numbered by the assignment), and what is true of a session only

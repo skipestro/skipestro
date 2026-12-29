@@ -37,7 +37,7 @@ public sealed class TaskExecutorTests : IDisposable
             [MessageTypes.TaskProgress, MessageTypes.TaskProgress, MessageTypes.TaskProgress, MessageTypes.TaskUsage, MessageTypes.TaskResult],
             messages.Select(m => m.Type));
         Assert.Equal([1L, 2L, 3L, 4L, 5L], messages.Select(m => m.Seq));
-        Assert.Equal(TaskExecutor.MaxSummaryLength, messages[2].PayloadAs<TaskProgress>().Summary!.Length);
+        Assert.Equal(5000, messages[2].PayloadAs<TaskProgress>().Summary!.Length);
         Assert.Equal(new TaskUsage("t1", "msg-1", "claude-haiku-5-5", 10, 20, 30, 40), messages[3].PayloadAs<TaskUsage>());
 
         var result = messages[^1].PayloadAs<TaskResult>();
@@ -94,6 +94,77 @@ public sealed class TaskExecutorTests : IDisposable
         var envelope = (await OutboxAsync(db))[^1];
         Assert.Equal(TaskResult.MaxReportLength, envelope.PayloadAs<TaskResult>().Report!.Length);
         Assert.True(ProtocolJson.Serialize(envelope).Length < 1024 * 1024);
+    }
+
+    [Fact]
+    public async Task Message_the_agent_did_not_read_during_its_turn_begins_the_next_one()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        await InsertTaskAsync(db, "t1");
+        await WriteAsync(db, "p-1", "Before.");
+        await WriteAsync(db, "old", "For another assignment.", assignment: 7);
+        var turns = 0;
+        var runtime = new ScriptedRuntime(Run.LeavingChanges() with { Text = "First." }, Run.Committing() with { Text = "Second." })
+        {
+            BeforeResult = () =>
+            {
+                if (turns++ == 0)
+                {
+                    WriteAsync(db, "p-2", "/clear").GetAwaiter().GetResult();
+                    WriteAsync(db, "p-3", "Later.").GetAwaiter().GetResult();
+                }
+            },
+        };
+
+        await Executor(db, runtime).RunAsync(Task("t1"), Ct);
+
+        // The messages come before the request to commit, and are answered in the same session.
+        Assert.Equal(
+            [$"Task t1\n\n{TaskExecutor.MessagesHead}\n\nBefore.", "Message: /clear\n\nLater."],
+            runtime.Requests.Select(r => r.Prompt));
+        Assert.Equal("s-1", runtime.Requests[1].ResumeSessionId);
+        var sent = await OutboxAsync(db);
+        Assert.Equal(["p-1", "p-2", "p-3"], sent.Where(m => m.Type == MessageTypes.MessageRead).Select(m => m.PayloadAs<MessageRead>().MessageId));
+        Assert.Equal("Second.", Assert.Single(sent, m => m.Type == MessageTypes.TaskResult).PayloadAs<TaskResult>().Report);
+    }
+
+    [Fact]
+    public async Task Message_read_during_the_turn_is_not_given_again_and_what_the_agent_writes_is_shown()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        await InsertTaskAsync(db, "t1");
+        var drafts = new Drafts();
+        var runtime = new ScriptedRuntime(Run.Committing(
+            new AgentEvent(AgentEvent.Draft, MessageId: "m-1", Text: "Loo"),
+            new AgentEvent(AgentEvent.AgentMessage, MessageId: "m-1", Text: "Look."),
+            new AgentEvent(AgentEvent.ToolUse, Name: "Read", Text: "a.txt"),
+            new AgentEvent(AgentEvent.MessageRead, MessageId: "p-1")))
+        {
+            AfterStart = () => WriteAsync(db, "p-1", "Now."),
+        };
+
+        await Executor(db, runtime, drafts).RunAsync(Task("t1"), Ct);
+
+        Assert.Equal([new PersonMessage("p-1", "Now.")], Assert.Single(runtime.Offered));
+        Assert.Equal([new MessageDraft("t1", "m-1", "Loo")], drafts.Sent);
+        var sent = await OutboxAsync(db);
+        Assert.Contains(sent, m => m.Type == MessageTypes.TaskProgress && m.PayloadAs<TaskProgress>() is { MessageId: "m-1", Summary: "Look." });
+        Assert.Contains(sent, m => m.Type == MessageTypes.TaskProgress && m.PayloadAs<TaskProgress>() is { Summary: "Read", Detail: "a.txt" });
+        Assert.Single(sent, m => m.Type == MessageTypes.MessageRead);
+    }
+
+    [Fact]
+    public async Task Failed_run_leaves_the_message_it_did_not_read_to_the_master()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        await InsertTaskAsync(db, "t1");
+        var runtime = new ScriptedRuntime(Run.Committing(new AgentEvent(AgentEvent.Error, Message: "Closed."))) { AfterStart = () => WriteAsync(db, "p-1", "Now.") };
+
+        await Executor(db, runtime).RunAsync(Task("t1"), Ct);
+
+        Assert.DoesNotContain(await OutboxAsync(db), m => m.Type == MessageTypes.MessageRead);
+        await using var connection = await db.Database.OpenAsync(Ct);
+        Assert.Equal(0, await connection.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM local_messages"));
     }
 
     [Fact]
@@ -330,7 +401,7 @@ public sealed class TaskExecutorTests : IDisposable
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Only on Windows does an open file keep its folder from being removed.");
         await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
         var clock = new ManualClock();
-        var executor = Executor(db, new ScriptedRuntime(Run.Committing()), clock);
+        var executor = Executor(db, new ScriptedRuntime(Run.Committing()), clock, []);
         await InsertTaskAsync(db, "t1");
         await executor.RunAsync(Task("t1"), Ct);
         await SetStatusAsync(db, "t1", LocalTaskStatus.Releasing);
@@ -571,10 +642,32 @@ public sealed class TaskExecutorTests : IDisposable
         _remote.CommitFile(branch, ".skipestro/hooks/provision-worker.ps1", string.Join(Environment.NewLine, lines));
     }
 
+    private static async Task WriteAsync(TestDatabase db, string id, string text, int assignment = 0)
+    {
+        await using var connection = await db.Database.OpenAsync();
+        await using var transaction = await connection.BeginTransactionAsync();
+        await LocalMessages.AddAsync(transaction, new TellAgent("t1", id, text, assignment));
+        await transaction.CommitAsync();
+    }
+
+    private sealed class Drafts : IDraftSender
+    {
+        public List<MessageDraft> Sent { get; } = [];
+
+        public Task SendAsync(MessageDraft draft, CancellationToken cancellationToken)
+        {
+            Sent.Add(draft);
+            return System.Threading.Tasks.Task.CompletedTask;
+        }
+    }
+
+    private TaskExecutor Executor(TestDatabase db, IAgentRuntime runtime, IDraftSender drafts) =>
+        Executor(db, runtime, TimeProvider.System, [], drafts);
+
     private TaskExecutor Executor(TestDatabase db, IAgentRuntime runtime, params string[] repositories) =>
         Executor(db, runtime, TimeProvider.System, repositories);
 
-    private TaskExecutor Executor(TestDatabase db, IAgentRuntime runtime, TimeProvider clock, params string[] repositories)
+    private TaskExecutor Executor(TestDatabase db, IAgentRuntime runtime, TimeProvider clock, string[] repositories, IDraftSender? drafts = null)
     {
         var options = Options.Create(new WorkerOptions
         {
@@ -595,7 +688,8 @@ public sealed class TaskExecutorTests : IDisposable
             runtime,
             options,
             clock,
-            NullLogger<TaskExecutor>.Instance)
+            NullLogger<TaskExecutor>.Instance,
+            drafts)
         {
             RemoteRetryDelay = TimeSpan.FromMilliseconds(100),
         };
@@ -665,6 +759,11 @@ public sealed class TaskExecutorTests : IDisposable
     {
         public Action? BeforeResult { get; init; }
 
+        public Func<Task>? AfterStart { get; init; }
+
+        /// <summary>What there was to read each time the session started.</summary>
+        public List<IReadOnlyList<PersonMessage>> Offered { get; } = [];
+
         public List<AgentRunRequest> Requests { get; } = [];
 
         public async IAsyncEnumerable<AgentEvent> RunAsync(
@@ -674,6 +773,12 @@ public sealed class TaskExecutorTests : IDisposable
             var run = runs[Requests.Count];
             Requests.Add(request);
             yield return new AgentEvent(AgentEvent.SessionStarted, SessionId: "s-1");
+            if (AfterStart is not null)
+            {
+                await AfterStart();
+                Offered.Add(await request.Messages!(cancellationToken));
+            }
+
             foreach (var agentEvent in run.Events)
             {
                 yield return agentEvent;

@@ -29,9 +29,14 @@ public static partial class Subjects
     /// <summary>All heartbeat subjects, which core NATS carries.</summary>
     public const string AllHeartbeats = "swarm.worker.*.hb";
 
+    /// <summary>All subjects of what agents are writing, which core NATS carries.</summary>
+    public const string AllDrafts = "swarm.worker.*.draft";
+
     public static string WorkerCommands(string workerId) => $"swarm.worker.{Token(workerId)}.cmd";
 
     public static string WorkerHeartbeat(string workerId) => $"swarm.worker.{Token(workerId)}.hb";
+
+    public static string WorkerDraft(string workerId) => $"swarm.worker.{Token(workerId)}.draft";
 
     /// <summary>All events of one worker.</summary>
     public static string AllEventsOf(string workerId) => $"swarm.evt.{Token(workerId)}.>";
@@ -62,11 +67,16 @@ public static partial class Subjects
     }
 
     /// <summary>The worker a heartbeat subject names, or null if the subject is no heartbeat subject.</summary>
-    public static string? HeartbeatSender(string subject)
+    public static string? HeartbeatSender(string subject) => SenderOf(subject, "hb");
+
+    /// <summary>The worker whose agent is writing, or null if the subject is not one of <see cref="AllDrafts"/>.</summary>
+    public static string? DraftSender(string subject) => SenderOf(subject, "draft");
+
+    private static string? SenderOf(string subject, string kind)
     {
         ArgumentNullException.ThrowIfNull(subject);
         var parts = subject.Split('.');
-        return parts is ["swarm", "worker", var id, "hb"] && IsValidToken(id) ? id : null;
+        return parts is ["swarm", "worker", var id, var last] && last == kind && IsValidToken(id) ? id : null;
     }
 
     public static string TaskEvents(string workerId, string taskId) =>
