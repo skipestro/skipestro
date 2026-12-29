@@ -554,15 +554,25 @@ pwsh deploy/install-cli.ps1   # puts the command on your PATH
 ```
 
 Without a clone of the repository, unpack `cli.zip` of a [release](#signed-releases) and run the `install-cli.ps1` in it. `-Releases` names where newer versions
-are looked for; by default that is this project's package in Forgejo. From then on the command brings itself to newer versions, and with it the master and the
+are looked for; by default that is where they were before, or this project's package in Forgejo. From then on the command brings itself to newer versions, and with it the master and the
 dashboard in Herdr where they are installed:
 
 ```powershell
 skipestro versions           # what is installed, and what there is
 skipestro upgrade            # to the latest version
 skipestro upgrade 0.112.0    # or to another that is no older than the installed one
-skipestro upgrade --source artifacts/publish/release   # to a build of your own, which has to be signed
 ```
+
+They come from the source in use. A source is the package in Forgejo, or a folder or address with one release, and has a name:
+
+```powershell
+skipestro source add local D:\Skipestro\artifacts\publish\release   # what publish.ps1 writes; it has to be signed
+skipestro upgrade --source local                                    # from there this once
+skipestro source use local                                          # or from now on
+skipestro source list
+```
+
+The panel tells of newer versions only from the address in the master's settings ([Signed releases](#signed-releases)), never from a folder.
 
 If it is cut short, run it again and it goes on. Other people of the machine run it for their own command and dashboard. The master is upgraded only once, and only that
 takes an administrator, whom Windows asks for.

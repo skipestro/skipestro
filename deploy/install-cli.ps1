@@ -21,8 +21,9 @@ param(
 
     [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'Programs' 'Skipestro' 'Cli'),
 
-    # Where the command looks for newer versions: the package in Forgejo, or a folder or address with a release.
-    [string]$Releases = 'http://localhost:3300/api/packages/Its-my-diy/generic/skipestro'
+    # Where the command looks for newer versions: the package in Forgejo, or a folder or address with a release. By default
+    # where it did before, else that package.
+    [string]$Releases
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,7 +33,11 @@ if (-not (Test-Path $program)) {
     throw "No skipestro command in '$Build'. Run deploy/publish.ps1 first, or point -Build at a build."
 }
 
-& $program install --to $InstallRoot --source $Releases
+if (-not $Releases -and -not (Test-Path (Join-Path $HOME '.skipestro' 'cli.json'))) {
+    $Releases = 'http://localhost:3300/api/packages/Its-my-diy/generic/skipestro'
+}
+
+& $program install --to $InstallRoot @($Releases ? @('--source', $Releases) : @())
 if ($LASTEXITCODE -ne 0) { throw "The command was not installed (exit code $LASTEXITCODE)." }
 
 # Through the registry, where entries such as %USERPROFILE% stay as they are written.

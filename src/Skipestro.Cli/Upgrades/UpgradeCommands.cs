@@ -155,8 +155,7 @@ internal sealed class UpgradeCommands(
     public Task InstallMasterAsync(string? source, string? user, CancellationToken cancellationToken) =>
         master.InstallAsync(Source(source), trust, user, cancellationToken);
 
-    private ReleaseSource Source(string? given) => new(
-        given ?? settings.ReadSource() ?? throw new CliException("Name the address or folder of the releases with --source."), http);
+    private ReleaseSource Source(string? given) => new(SourceCommands.Resolve(settings, given), http);
 
     private static void Clear(string folder)
     {

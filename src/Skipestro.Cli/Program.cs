@@ -131,8 +131,30 @@ install.SetAction((parsed, ct) => GuardAsync(() =>
 
 var source = new Option<string?>("--source")
 {
-    Description = "The address or folder of the releases; by default the one the command was installed with.",
+    Description = "The name of a source of releases, or an address or folder with them; by default the source in use.",
 };
+var sourceName = new Argument<string>("name") { Description = "The source's name." };
+var sourceLocation = new Argument<string>("location") { Description = "The package in Forgejo, or a folder or address with a release." };
+var listSources = new Command("list", "List the sources; a * marks the one in use.");
+listSources.SetAction((_, _) => RunSourcesAsync(sources =>
+{
+    sources.List();
+    return Task.CompletedTask;
+}));
+var addSource = new Command("add", "Add a source. The first one is used at once.") { sourceName, sourceLocation };
+addSource.SetAction((parsed, ct) => RunSourcesAsync(sources => sources.AddAsync(parsed.GetValue(sourceName)!, parsed.GetValue(sourceLocation)!, ct)));
+var useSource = new Command("use", "Take new versions from this source.") { sourceName };
+useSource.SetAction((parsed, _) => RunSourcesAsync(sources =>
+{
+    sources.Use(parsed.GetValue(sourceName)!);
+    return Task.CompletedTask;
+}));
+var removeSource = new Command("remove", "Forget a source.") { sourceName };
+removeSource.SetAction((parsed, _) => RunSourcesAsync(sources =>
+{
+    sources.Remove(parsed.GetValue(sourceName)!);
+    return Task.CompletedTask;
+}));
 var versions = new Command("versions", "Show the installed versions and those there are to upgrade to.") { source, appHome };
 versions.SetAction((parsed, ct) => RunUpgradeAsync(parsed, async upgrades =>
 {
@@ -227,6 +249,7 @@ var root = new RootCommand("Sets up Skipestro: the master, its catalog, its work
     {
         installMaster, uninstallMaster, installElevated, uninstallElevated, savePointElevated, restorePointElevated, removePointsElevated,
     },
+    new Command("source", "Where new versions come from.") { listSources, addSource, useSource, removeSource },
     versions,
     upgrade,
     rollback,
@@ -260,6 +283,12 @@ Task<int> RunAsync(ParseResult parsed, Func<WorkerCommands, Task> run) => Connec
 });
 
 Task<int> RunSetupAsync(ParseResult parsed, Func<WorkerSetup, Task> run) => ConnectAsync(parsed, (_, setup) => run(setup));
+
+async Task<int> RunSourcesAsync(Func<SourceCommands, Task> run)
+{
+    using var http = new HttpClient();
+    return await GuardAsync(() => run(new SourceCommands(new SystemTerminal(), new CliSettings(UserFolder()), ReleaseTrust.BuiltIn, http)));
+}
 
 Task<int> RunUpgradeAsync(ParseResult parsed, Func<UpgradeCommands, Task<int>> run) => RunVersionsAsync(parsed, (upgrades, _) => run(upgrades));
 

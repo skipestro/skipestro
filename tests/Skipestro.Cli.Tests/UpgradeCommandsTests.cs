@@ -197,6 +197,61 @@ public sealed class UpgradeCommandsTests : IDisposable
     }
 
     [Fact]
+    public async Task Source_is_taken_by_its_name()
+    {
+        using var release = Release("2.0.0");
+        var sources = Sources(release.Trust);
+        await sources.AddAsync("forge", $"{Package}/latest", Ct);
+        await sources.AddAsync("local", release.Folder, Ct);
+        _terminal.Lines.Clear();
+        sources.List();
+        Assert.Equal([$"* forge  {Package}", $"  local  {release.Folder}"], _terminal.Lines);
+
+        await Create(release.Trust).UpgradeAsync(null, "Local", [], Ct);
+        sources.Use("local");
+        await Create(release.Trust).UpgradeAsync(null, null, [], Ct);
+        Assert.All(_next.Runs, r => Assert.Equal(["upgrade", "2.0.0", "--source", release.Folder], r));
+        Assert.Equal(2, _next.Runs.Count);
+
+        var unknown = await Assert.ThrowsAsync<CliException>(() => Create(release.Trust).UpgradeAsync(null, "locla", [], Ct));
+        Assert.Contains("only forge, local", unknown.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Source_is_neither_added_twice_nor_removed_while_others_would_be_left_unused()
+    {
+        using var release = Release("2.0.0");
+        var sources = Sources(release.Trust);
+        var empty = Path.Combine(_root, "empty");
+        await sources.AddAsync("local", empty, Ct);
+        Assert.StartsWith("There is no release yet", _terminal.Lines[^1], StringComparison.Ordinal);
+
+        await Assert.ThrowsAsync<CliException>(() => sources.AddAsync("LOCAL", release.Folder, Ct));
+        await Assert.ThrowsAsync<CliException>(() => sources.AddAsync("again", empty, Ct));
+        await Assert.ThrowsAsync<CliException>(() => sources.AddAsync("a/b", release.Folder, Ct));
+
+        await sources.AddAsync("other", release.Folder, Ct);
+        Assert.Throws<CliException>(() => sources.Remove("local"));
+        sources.Remove("other");
+        sources.Remove("local");
+        Assert.Empty(new CliSettings(_root).ReadSources());
+        Assert.Null(new CliSettings(_root).ReadSource());
+    }
+
+    [Fact]
+    public async Task Source_of_before_there_were_names_gets_one_and_stays_in_use()
+    {
+        using var release = Release("2.0.0");
+        Write("cli.json", $$"""{ "source": "{{Package}}" }""");
+
+        await Sources(release.Trust).AddAsync("local", release.Folder, Ct);
+
+        var settings = new CliSettings(_root);
+        Assert.Equal([new NamedSource("forgejo", Package), new NamedSource("local", release.Folder)], settings.ReadSources());
+        Assert.Equal(Package, settings.ReadSource());
+    }
+
+    [Fact]
     public void Installing_copies_the_command_and_remembers_where_versions_come_from()
     {
         using var release = Release("1.0.0");
@@ -234,6 +289,8 @@ public sealed class UpgradeCommandsTests : IDisposable
             _terminal, _next, command, Store, client, client, master, new WorkerRestore(_next, _terminal), dashboard, AnswerAsync, TimeProvider.System);
         return new(_terminal, _next, command, new CliSettings(_root), trust, _forge.Http, AnswerAsync, master, dashboard, points);
     }
+
+    private SourceCommands Sources(ReleaseTrust trust) => new(_terminal, new CliSettings(_root), trust, _forge.Http);
 
     private RestorePointStore Store => new(Path.Combine(_root, "restore-point"));
 
