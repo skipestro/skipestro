@@ -136,6 +136,18 @@ public sealed class WorkspaceTests : IAsyncLifetime
         Assert.Equal(["shop"], Assert.Single(await _registry.ListAsync(Ct)).Workspaces);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Worker_limited_to_nothing_takes_tasks_on_repositories_and_workspaces(bool workspace)
+    {
+        await RegisterAsync("any", [], []);
+        var task = workspace ? await CreateAsync("shop", "Add a page", "") : await _tasks.CreateAsync("backend", "Fix", "", Ct);
+
+        Assert.Equal(1, await _scheduler.AssignQueuedAsync(Ct));
+        Assert.Equal("any", (await _tasks.GetAsync(task.Id, Ct))!.WorkerId);
+    }
+
     [Fact]
     public void Task_in_a_workspace_needs_what_the_workspace_and_its_repositories_require()
     {

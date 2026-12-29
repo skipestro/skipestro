@@ -30,6 +30,18 @@ public sealed class WorkerOptionsTests
     }
 
     [Fact]
+    public void Worker_limited_to_nothing_takes_any_task()
+    {
+        var options = Bind("""{ "Worker": { "Repositories": {}, "Workspaces": [] } }""");
+
+        Assert.Null(options.RefusalOf(null, ["app"]));
+        Assert.Null(options.RefusalOf("shop", ["root", "api"]));
+
+        // Limited to a workspace alone, it takes no repository.
+        Assert.NotNull(Bind("""{ "Worker": { "Workspaces": ["shop"] } }""").RefusalOf(null, ["app"]));
+    }
+
+    [Fact]
     public void Task_is_refused_on_what_the_worker_is_not_allowed_by_its_name()
     {
         var options = Bind("""{ "Worker": { "Repositories": { "app": {} }, "Workspaces": ["shop"] } }""");

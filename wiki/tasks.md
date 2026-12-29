@@ -36,6 +36,9 @@ the agent that ran a session can resume it. The scheduler never falls back to an
 the task waits for. The master takes any agent name, since a worker that has it may register later. Its default models
 are names the default agent knows, so other agents do not get them.
 
+A worker may be limited to some repositories and workspaces, for trust or to try something out; without either it takes all of the catalog. What a
+repository needs of a machine is no reason to limit workers: it would have to be repeated for each of them, and is told by required components.
+
 What a task needs is the union of `Requires` of its workspace, of every repository in its working copy and of its own (`tasks.requires`). The catalog's part is
 read in each round and never kept with the task, so a changed catalog holds for tasks that wait already. Components match by name alone:
 a version that matters belongs into the name. A task that has started stays with its worker whatever becomes of the components there.

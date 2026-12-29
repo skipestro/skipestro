@@ -17,10 +17,11 @@ internal sealed class WorkerOffer(string repositories, string workspaces, string
 
     /// <summary>
     /// Whether it takes tasks on the workspace, or without one on the repository alone. One does not follow from the other:
-    /// what a worker may work on is said for each by its name.
+    /// what a worker is limited to is said for each by its name. One limited to nothing takes all of the catalog.
     /// </summary>
     public bool Serves(string repository, string? workspace) =>
-        workspace is null ? _repositories.Contains(repository) : _workspaces.Contains(workspace);
+        _repositories.Count + _workspaces.Count == 0
+        || (workspace is null ? _repositories.Contains(repository) : _workspaces.Contains(workspace));
 
     /// <summary>What it lacks of the components needed, each with its problem if it is there but not ready.</summary>
     public IReadOnlyList<string> Lacks(IEnumerable<string> needed) =>

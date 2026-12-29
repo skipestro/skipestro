@@ -108,13 +108,13 @@ internal sealed class WorkerSetup(
         await ApplyAsync(id, options, cancellationToken);
     }
 
-    /// <summary>The repositories a worker is to take tasks on, each alone, chosen from the master's catalog and those it has.</summary>
-    public async Task<IReadOnlyList<string>> ChooseRepositoriesAsync(IReadOnlyList<string> current, CancellationToken cancellationToken) =>
-        Choose("Repositories to take tasks on, each alone", await master.GetRepositoriesAsync(cancellationToken), current);
+    /// <summary>The repositories a worker is to be limited to, each alone, chosen from the master's catalog and those it has.</summary>
+    private async Task<IReadOnlyList<string>> ChooseRepositoriesAsync(IReadOnlyList<string> current, CancellationToken cancellationToken) =>
+        Choose("Repositories to limit it to, each alone; none here and no workspaces for all", await master.GetRepositoriesAsync(cancellationToken), current);
 
-    /// <summary>The workspaces a worker is to take tasks on, chosen likewise.</summary>
-    public async Task<IReadOnlyList<string>> ChooseWorkspacesAsync(IReadOnlyList<string> current, CancellationToken cancellationToken) =>
-        Choose("Workspaces to take tasks on, with all their repositories", await master.GetWorkspacesAsync(cancellationToken), current);
+    /// <summary>The workspaces a worker is to be limited to, chosen likewise.</summary>
+    private async Task<IReadOnlyList<string>> ChooseWorkspacesAsync(IReadOnlyList<string> current, CancellationToken cancellationToken) =>
+        Choose("Workspaces to limit it to, with all their repositories", await master.GetWorkspacesAsync(cancellationToken), current);
 
     private IReadOnlyList<string> Choose(string question, IReadOnlyList<string> catalog, IReadOnlyList<string> current) =>
         terminal.Choose(

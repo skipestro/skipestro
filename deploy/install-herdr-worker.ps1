@@ -48,10 +48,11 @@ param(
     # The NATS server of the master, on the first install.
     [string]$NatsUrl = 'nats://127.0.0.1:4222',
 
-    # Repositories of the master's catalog the worker takes tasks on, each alone, added to those in the settings.
+    # Repositories of the master's catalog the worker is limited to, each alone, added to those in the settings.
+    # Without any, and without workspaces, it takes tasks on all of the catalog.
     [string[]]$Repositories = @(),
 
-    # Workspaces of the catalog it takes tasks on, added likewise.
+    # Workspaces of the catalog it is limited to, added likewise.
     [string[]]$Workspaces = @(),
 
     # Remove the program and the settings, agents' credentials among them; the SSH key, the data and the components stay for the next install.
@@ -252,10 +253,6 @@ $values | ConvertTo-Json -Depth 10 | Set-Content -Path $settings -Encoding utf8N
 $env:SKIPESTRO_CONFIG = $settings
 & (Join-Path $folder $program) nats-key
 if ($LASTEXITCODE -ne 0) { throw "The worker could not make its key for NATS (exit code $LASTEXITCODE)." }
-
-if ($values.Worker.Repositories.Count + $values.Worker.Workspaces.Count -eq 0) {
-    Write-Host 'It has no repositories or workspaces, so it gets no tasks.'
-}
 
 Write-Host "Installed $($values.Worker.Id) $version. SSH key for the forge account it pushes as:"
 Write-Host "  $((Get-Content "$sshKey.pub" -Raw).Trim())"

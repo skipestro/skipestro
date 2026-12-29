@@ -49,20 +49,23 @@ public sealed class WorkerOptions
     public TimeSpan ComponentCheckTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// Repositories this worker takes tasks on, each alone, by the name the master's catalog gives them, with the
-    /// credentials to reach them. Where to clone them from comes with each task.
+    /// Repositories this worker is limited to, each alone, by the name the master's catalog gives them, with the
+    /// credentials to reach them. With no <see cref="Workspaces"/> either it takes tasks on all of the catalog.
+    /// Where to clone them from comes with each task.
     /// </summary>
     public Dictionary<string, RepositoryAccess> Repositories { get; set; } = [];
 
     /// <summary>
-    /// Workspaces of the master's catalog this worker takes tasks on, with every repository in them. Being allowed a
+    /// Workspaces of the master's catalog this worker is limited to, with every repository in them. Being allowed a
     /// workspace does not allow tasks on its repositories alone, nor the other way round.
     /// </summary>
     public List<string> Workspaces { get; set; } = [];
 
     /// <summary>Why this worker may not run a task on the workspace, or without one on the repositories; null if it may.</summary>
     public string? RefusalOf(string? workspace, IEnumerable<string> repositories) =>
-        workspace is not null
+        Repositories.Count + Workspaces.Count == 0
+            ? null
+            : workspace is not null
             ? Workspaces.Contains(workspace, StringComparer.Ordinal) ? null : $"Workspace '{workspace}' is not configured on this worker."
             : repositories.FirstOrDefault(name => !Repositories.ContainsKey(name)) is { } missing
             ? $"Repository '{missing}' is not configured on this worker."

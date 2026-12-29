@@ -69,11 +69,8 @@ internal sealed partial class WorkerCommands(
 
         if (machine.WorkerId is null && terminal.Interactive)
         {
-            var given = request.Repositories is { Count: > 0 } || request.Workspaces is { Count: > 0 };
             request = request with
             {
-                Repositories = given ? request.Repositories : await setup.ChooseRepositoriesAsync([], cancellationToken),
-                Workspaces = given ? request.Workspaces : await setup.ChooseWorkspacesAsync([], cancellationToken),
                 Components = request.Components is { Count: > 0 } ? request.Components : await setup.ChooseComponentsAsync(cancellationToken),
             };
         }

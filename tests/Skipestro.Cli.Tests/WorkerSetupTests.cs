@@ -222,6 +222,22 @@ public sealed class WorkerSetupTests : IDisposable
     }
 
     [Fact]
+    public async Task Plan_tells_when_a_worker_comes_to_take_everything_and_when_it_no_longer_does()
+    {
+        await PublishAsync("tool", Tool);
+        Describe("{}");
+        await _setup.PlanAsync(Id, Ct);
+        Assert.Equal(["  - repository app", "  ! takes tasks on everything in the catalog, whatever is added to it"], _terminal.Lines[^2..]);
+
+        await ApplyAsync();
+        Assert.Empty(ReadSettings()["Worker"]!["Repositories"]!.AsObject());
+
+        Describe("{}", "docs");
+        await _setup.PlanAsync(Id, Ct);
+        Assert.Equal(["  + repository docs", "  ! takes tasks on nothing else any more"], _terminal.Lines[^2..]);
+    }
+
+    [Fact]
     public async Task Edited_worker_keeps_the_parameters_of_what_stays_and_is_brought_to_the_choice()
     {
         await PublishAsync("tool", Tool);

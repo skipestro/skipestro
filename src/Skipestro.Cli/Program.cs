@@ -39,8 +39,8 @@ var yesOption = new Option<bool>("--yes", "-y") { Description = "Answer yes to q
 
 var target = new Argument<string>("target") { Description = "The worker's machine and user, as ssh takes it: user@host, or a Host of ~/.ssh/config." };
 var id = new Option<string?>("--id") { Description = "The worker's id on its first installation; by default the computer's name." };
-var repositories = new Option<string[]>("--repository", "-r") { Description = "A repository of the master's catalog it is to take tasks on, alone; may be repeated." };
-var workspaces = new Option<string[]>("--workspace", "-w") { Description = "A workspace of the master's catalog it is to take tasks on; may be repeated." };
+var repositories = new Option<string[]>("--repository", "-r") { Description = "A repository of the master's catalog to limit it to, alone; may be repeated. Without any it takes tasks on all." };
+var workspaces = new Option<string[]>("--workspace", "-w") { Description = "A workspace of the master's catalog to limit it to; may be repeated." };
 var ports = new Option<int[]>("--port") { Description = "A further port of this machine's localhost its machine is to reach; may be repeated." };
 var components = new Option<string[]>("--component") { Description = "A published component to equip it with, such as an agent or a tool; may be repeated." };
 var autostart = new Option<bool>("--autostart") { Description = "Have the master start the worker now and keep it running, also after a crash or a restart of its machine." };

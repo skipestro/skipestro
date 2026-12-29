@@ -14,6 +14,9 @@ internal sealed record WorkerPlan(
     IReadOnlyList<string> AddWorkspaces,
     IReadOnlyList<string> RemoveWorkspaces)
 {
+    /// <summary>That the worker comes to take tasks on all of the catalog, or no longer does; null where neither changes.</summary>
+    public string? Reach { get; init; }
+
     public bool IsEmpty => Install.Count + Remove.Count + AddRepositories.Count + RemoveRepositories.Count + AddWorkspaces.Count + RemoveWorkspaces.Count == 0;
 
     /// <summary>The settings a machine has to be asked for, by value and by presence, to plan for these components or to describe it.</summary>
@@ -83,7 +86,15 @@ internal sealed record WorkerPlan(
             [.. description.Repositories.Except(worker.Repositories, StringComparer.OrdinalIgnoreCase)],
             [.. worker.Repositories.Except(description.Repositories, StringComparer.OrdinalIgnoreCase)],
             [.. description.Workspaces.Except(worker.Workspaces, StringComparer.Ordinal)],
-            [.. worker.Workspaces.Except(description.Workspaces, StringComparer.Ordinal)]);
+            [.. worker.Workspaces.Except(description.Workspaces, StringComparer.Ordinal)])
+        {
+            Reach = (worker.Repositories.Count + worker.Workspaces.Count, description.Repositories.Count + description.Workspaces.Count) switch
+            {
+                (> 0, 0) => "takes tasks on everything in the catalog, whatever is added to it",
+                (0, > 0) => "takes tasks on nothing else any more",
+                _ => null,
+            },
+        };
     }
 
     public IEnumerable<string> Lines()
@@ -116,6 +127,11 @@ internal sealed record WorkerPlan(
         foreach (var workspace in RemoveWorkspaces)
         {
             yield return $"  - workspace {workspace}";
+        }
+
+        if (Reach is not null)
+        {
+            yield return $"  ! {Reach}";
         }
     }
 

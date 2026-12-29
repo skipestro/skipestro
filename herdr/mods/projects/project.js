@@ -119,7 +119,9 @@ export class ProjectForm {
     let list = null;
     try { [list] = await workers(); } catch { /* the check says more */ }
     await Promise.all(this.checks.map(async (check) => {
-      const unserved = list?.length && !list.some((worker) => worker.repositories?.includes(check.name));
+      // A worker limited to nothing takes everything.
+      const serves = ({ repositories = [], workspaces = [] }) => repositories.length + workspaces.length === 0 || repositories.includes(check.name);
+      const unserved = list?.length && !list.some(serves);
       check.unserved = unserved ? `No worker takes tasks on it yet: skipestro worker edit ${list.length === 1 ? list[0].id : "<worker>"}` : null;
       try {
         const { code, stdout, stderr } = await exec("skipestro", ["repository", "check", check.name], { timeout: 180000 });

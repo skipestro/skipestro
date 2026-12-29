@@ -74,9 +74,10 @@ characters, refused by git or another task's branch in the repository), the bran
 parts the task has none of, and the task's log says why. To choose a name yourself, give `branches` in `POST /tasks` or the MCP
 `create_task` and `queue_draft`; one that git refuses or another task has is refused with the reason.
 
-Tell the worker which catalog repositories it takes tasks on, each alone, and how it reaches them. The machine's SSH key in
+The worker takes tasks on everything in the catalog, unless `Worker:Repositories` or `Worker:Workspaces` limit it to some of it. Tell it how it reaches the
+repositories. The machine's SSH key in
 `Worker:SshKeyPath` serves every repository that names no key of its own; a repository's `SshKeyPath` overrides it,
-and an empty one means none, for a remote git can reach on its own (e.g. a local path):
+and an empty one means none, for a remote git can reach on its own (e.g. a local path). A repository named there is one the worker is limited to, each alone:
 
 ```powershell
 $env:Worker__SshKeyPath = "C:\keys\worker_key"
@@ -84,7 +85,7 @@ $env:Worker__Repositories__app__SshKeyPath = ""   # a key of its own, none (empt
 dotnet run --project src/Skipestro.Worker
 ```
 
-Workspaces it takes tasks on ([Workspaces](#workspaces)) are listed apart, in `Worker:Workspaces`; their repositories need no entry of
+Workspaces it is limited to ([Workspaces](#workspaces)) are listed apart, in `Worker:Workspaces`; their repositories need no entry of
 their own unless one has a key of its own.
 
 The worker registers with the master, then waits for tasks. It keeps one bare clone per repository under
@@ -310,7 +311,7 @@ skipestro workspace add shop --root shop --member backend --member frontend --me
 ```
 
 A task is on a repository, which it works on alone, or on a workspace, whose root and members it gets all. For another set of
-repositories make another workspace; a repository may be in several. The worker must be allowed just that: `shop` among its
+repositories make another workspace; a repository may be in several. A worker that is limited must be allowed just that: `shop` among its
 workspaces gives it no tasks on `backend` alone, and `backend` among its repositories none on `shop`. The working copy has the root's
 worktree on top and each member's inside it, each on the task's branch in that repository, and the agent commits in each
 repository it changes. Every repository whose
@@ -341,8 +342,7 @@ A repository or workspace removed from the catalog leaves its projects too.
 
 In the panel "+ New project" does the same, and adds repositories to the catalog from your folders: it takes the address from `origin`, and the name, the
 base branch and the forge from the master, all of which you can change. Workers may need another address than you: with a GitHub App they get tokens only over
-HTTPS, so take the forge's where it is offered. A right click on a project's name changes or removes it. A new repository also has to be given to a worker, with
-`skipestro worker edit <id>`.
+HTTPS, so take the forge's where it is offered. A right click on a project's name changes or removes it.
 
 ### Components
 
@@ -418,6 +418,9 @@ writes it, `skipestro worker export <id>` does so for a worker from before:
   "components": { "docker": {}, "qwen": { "model": "qwen3-coder" } }
 }
 ```
+
+With neither repositories nor workspaces it takes tasks on everything in the catalog, also on what is added later. Limit a worker that is not to see all code, or
+that is there to try something; what a repository needs of a machine belongs into its [required components](#components) instead.
 
 ```powershell
 skipestro worker edit laptop      # choose its repositories, workspaces and components from lists, then apply
@@ -606,7 +609,7 @@ skipestro worker add user@host              # a worker, see Installing a worker 
 skipestro worker start <id>                 # once its SSH key is on the forge
 ```
 
-A repository or workspace added later is given to a worker with `skipestro worker edit <id>`.
+A repository or workspace added later is given to a worker that is limited to some with `skipestro worker edit <id>`.
 
 A build that is not signed is installed by the script behind it, `pwsh deploy/install-master.ps1`, as administrator after `deploy/publish.ps1`. It puts no last version back.
 
@@ -685,7 +688,8 @@ skipestro worker remove <id>                               # closes the tunnel; 
 
 It adds the machine to Herdr, lets the master's key in there for port forwarding and for starting and stopping the worker,
 has the master open its tunnel to NATS and the forge (`--port` adds ports), installs the worker, and has [NATS let it in](#keys-for-nats).
-A new worker's repositories, workspaces and components are chosen from lists unless they are given; `skipestro worker edit <id>` changes them later.
+A new worker's components are chosen from a list unless they are given. It takes tasks on everything in the catalog unless `--repository` and `--workspace` limit it;
+`skipestro worker edit <id>` changes all of that later.
 Every step is skipped where it is done already, so run it again after a failure, or, with the worker stopped, to change its
 settings. The worker's user must not be an administrator there.
 
