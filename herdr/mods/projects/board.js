@@ -102,6 +102,9 @@ export const diffTab = (change) => `Diff: ${change.branch} (${change.repository}
 /** The tab with the report of a task that changed nothing. The id tells tasks of one title apart. */
 export const reportTab = (card) => `Report: ${card.title} (${card.id.slice(0, 8)})`;
 
+/** The tab with the conversation with a task's agent. */
+export const chatTab = (card) => `Chat: ${card.title} (${card.id.slice(0, 8)})`;
+
 /** How long ago a time was, in one unit. */
 export function ago(time, now) {
   const minutes = minutesSince(time, now);

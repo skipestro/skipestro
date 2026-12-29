@@ -283,6 +283,13 @@ agent's report instead: "View report" in Herdr shows it.
 - **Decline** (`POST /tasks/<id>/decline`, optionally with `{"message": "..."}`) closes the pull requests without
   merging and cancels the task.
 
+### Talking to the agent
+
+**Chat** in the overview opens the conversation with a task's agent: what it says as it says it, its tool calls, and the comments on the pull requests.
+What you write there reaches the agent while it works (Claude Code reads it after its turn, Qwen Code before its next step). For a task that is in review or
+stopped you are asked first, as the message sets the agent to work again. Tick the comments that are to go along with the message. One tick beside it means that the
+master has it, two that the agent has read it. Questions of the agent itself are answered in its terminal.
+
 ### Stopping a task
 
 A queued, assigned or running task can be stopped with the **Stop** button in the overview or

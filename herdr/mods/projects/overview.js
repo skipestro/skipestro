@@ -2,11 +2,11 @@
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, notify, panes, readTextFile, run, setShared, shared, spaces, terminals, theme } from "herdr";
-import { COLUMNS, ago, attentionOf, columnOf, diffTab, iconOf, isOf, placeOf, reasonOf, reportTab, reviewsOf, spent, stateOf, stepsOf, tabOf, targetOf, timeOf, versionLine, waitOf } from "./board.js";
+import { COLUMNS, ago, attentionOf, chatTab, columnOf, diffTab, iconOf, isOf, placeOf, reasonOf, reportTab, reviewsOf, spent, stateOf, stepsOf, tabOf, targetOf, timeOf, versionLine, waitOf } from "./board.js";
 import { dropComments } from "./comments.js";
 import { folderFor } from "./folders.js";
 import { cards, lastProjects, post, projects, update } from "./master.js";
-import { action, ask, orange } from "./ui.js";
+import { action, ask, openTab, orange } from "./ui.js";
 
 /** A card has room for the beginning of a note; the task's log has the rest. */
 const short = (note) => note?.length > 140 ? `${note.slice(0, 139)}…` : note ?? "";
@@ -46,11 +46,12 @@ export class Overview {
     });
   }
 
-  // A pane without a name is headed by its mod's, "projects". Only the overview and the tasks' changes and reports are in panes: the
+  // A pane without a name is headed by its mod's, "projects". Only the overview and the tabs of tasks are in panes: the
   // panel is a block of the layout, and the dialogs are overlays.
   namePane() {
     const tabs = new Map(spaces().flatMap((s) => s.tabs).map((tab) => [tab.id, tab.name ?? ""]));
-    const nameOf = (tab) => tabs.get(tab)?.startsWith("Diff: ") ? "Changes" : tabs.get(tab)?.startsWith("Report: ") ? "Report" : "Tasks";
+    const names = { Diff: "Changes", Report: "Report", Chat: "Chat" };
+    const nameOf = (tab) => names[tabs.get(tab)?.split(": ")[0]] ?? "Tasks";
     for (const { pane, tab } of panes().filter((p) => p.mod === "projects" && !p.name)) run("pane.rename", { pane, name: nameOf(tab) });
   }
 
@@ -97,7 +98,7 @@ export class Overview {
     const tab = tabOf(card.id, panes(), terminals());
     if (tab) { run("tab.select", { id: tab }); return; }
     const url = card.changes?.find((change) => change.pullRequestUrl)?.pullRequestUrl || card.issueUrl;
-    if (url) cx.open_url(url);
+    if (url) cx.open_url(url); else if (card.status !== "Draft") this.openChat(card);
   }
 
   /** Takes a step with a task, after a dialog if it needs one. */
@@ -117,19 +118,18 @@ export class Overview {
     });
   }
 
+  /** The conversation with the task's agent, which a draft has none of, and what a person can do with the task. */
   renderSteps(card, steps) {
-    return h_flex().flex_wrap().gap(5).children(steps.map((step) =>
+    return h_flex().flex_wrap().gap(5).child(action(`chat-${card.id}`, "Chat", () => this.openChat(card))).children(steps.map((step) =>
       action(`${step.command}-${card.id}`, step.label, this.busy.has(card.id) ? null : (cx) => this.take(step, card, cx))));
   }
 
   openDiff(card, change) {
-    this.openTab(diffTab(change), { view: "diff", task: card.id, repository: change.repository });
+    openTab(diffTab(change), { view: "diff", task: card.id, repository: change.repository });
   }
 
-  openTab(name, props) {
-    const tab = spaces().flatMap((s) => s.tabs).find((tab) => tab.name === name);
-    if (tab) run("tab.select", { id: tab.id });
-    else run("tab.new", { name, mod: "projects", props });
+  openChat(card) {
+    openTab(chatTab(card), { view: "chat", task: card.id });
   }
 
   /**
@@ -196,8 +196,8 @@ export class Overview {
           .child(div().flex_1().min_w(0).text_color(this.stateColor(waitOf(card))).child(about.at(-1) ?? ""))))
         .when(changed, (el) => el.child(this.renderChanges(card)))
         // Like changes, a report is decided on where it is read.
-        .when(review && !changed, (el) => el.child(h_flex().child(action(`report-${card.id}`, "View report", () => this.openTab(reportTab(card), { view: "report", task: card.id })))))
-        .when(steps.length > 0, (el) => el.child(this.renderSteps(card, steps)));
+        .when(review && !changed, (el) => el.child(h_flex().child(action(`report-${card.id}`, "View report", () => openTab(reportTab(card), { view: "report", task: card.id })))))
+        .child(this.renderSteps(card, steps));
     };
     const count = (title, list, color) => h_flex().gap(6).text_color(color).child(title).child(div().text_color(t.dim).child(String(list.length)));
     // A long list scrolls, so that the board keeps half of the panel.
@@ -228,7 +228,7 @@ export class Overview {
         .child(div().flex_none().child([...spent(card), timeOf(card, Date.now())].join(" · "))))
       // Why a task waits is said once, in the list above the board.
       .when(Boolean(card.note) && !wait, (el) => el.child(div().text_size(11.5).text_color(t.muted).child(short(card.note))))
-      .when(steps.length > 0, (el) => el.child(this.renderSteps(card, steps)))
+      .when(!wait && card.status !== "Draft", (el) => el.child(this.renderSteps(card, steps)))
       .when(card.status === "Draft", (el) => el.child(h_flex()
         .child(action(`spec-${card.id}`, this.specTab(card).tab ? "Open spec" : "Write spec", (cx) => this.writeSpec(card, cx)))));
   }

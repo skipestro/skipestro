@@ -56,6 +56,12 @@ export async function report(id) {
   return (await response.json()).report ?? null;
 }
 
+/** The conversation with a task's agent: the items after one, with all messages of people. */
+export const chat = async (id, after) => found(await answerOf(`/tasks/${id}/chat?after=${after}`), "The master does not have this task, or is too old to show conversations.");
+
+/** What was written on a task's pull requests. */
+export const comments = async (id) => found(await answerOf(`/tasks/${id}/comments`), "The master does not have this task.");
+
 /** The registered workers, and the tunnels to the machines the master can start and stop them on. */
 export async function workers() {
   return Promise.all(["/workers", "/tunnels"].map(async (path) => {
