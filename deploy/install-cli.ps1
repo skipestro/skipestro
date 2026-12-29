@@ -21,7 +21,7 @@ param(
 
     [string]$InstallRoot = (Join-Path $env:LOCALAPPDATA 'Programs' 'Skipestro' 'Cli'),
 
-    # Where the command looks for newer versions: a package in Forgejo, or a folder or address with a release. By default
+    # Where the command looks for newer versions: a repository on GitHub, or a folder or address with a release. By default
     # where it did before; else nowhere, until skipestro source add names a place.
     [string]$Releases
 )

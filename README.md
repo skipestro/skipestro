@@ -574,7 +574,7 @@ skipestro upgrade            # to the latest version
 skipestro upgrade 0.112.0    # or to another that is no older than the installed one
 ```
 
-They come from the source in use. A source is a repository on GitHub, a package in Forgejo, or a folder or address with one release, and has a name:
+They come from the source in use. A source is a repository on GitHub, or a folder or address with one release, and has a name:
 
 ```powershell
 skipestro source add ci https://github.com/skipestro/skipestro --prereleases   # without --prereleases only the releases that are none
@@ -682,20 +682,6 @@ after its address, or an `https` address that serves the files (`http` on localh
 ```json
 "Master": { "Releases": { "Source": "https://github.com/skipestro/skipestro#prereleases" } }
 ```
-
-Releases can also go to the packages of a user or an organization on Forgejo, by hand:
-
-```powershell
-pwsh deploy/release.ps1 -Url https://forge.example -Owner acme
-```
-
-It releases what is on `master` of the clone's `origin` and nothing else: runs all tests, builds, signs, and uploads the release under its
-version and as `latest`, in `https://forge.example/api/packages/acme/generic/skipestro`. If it was cut off, run it again. It needs a Forgejo token with the
-scope `write:package`, of a user who may write to the organization, in `~\.skipestro\forgejo-token`.
-
-Every release takes some 200 MB, in Forgejo's backups too. A cleanup rule in the organization's settings (**Packages**)
-removes old ones: type *Generic*, apply the pattern to the full package name, keep the most recent 3 and those matching
-`skipestro/latest`, remove those matching `skipestro/.+`.
 
 The master looks there every ten minutes. The dashboard in Herdr shows its version and tells of a newer one; without
 Herdr, `GET /update` does. Installing it is for `skipestro upgrade`.
