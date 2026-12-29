@@ -117,8 +117,6 @@ public sealed class PollingForgeWatcherTests
 
         public Task<SourceIssue?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken) => throw new NotSupportedException();
-
         public Task CloseIssueAsync(string project, long issue, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<PullRequest> FindOrCreatePullRequestAsync(string project, string head, string baseBranch, string title, string body, CancellationToken cancellationToken) =>

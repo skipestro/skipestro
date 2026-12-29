@@ -73,7 +73,7 @@ public sealed class GitHubAppTests : IDisposable
         const string comments = "POST /repos/team/app/issues/5/comments";
         _gitHub.On(comments, """{"message":"Bad credentials"}""", HttpStatusCode.Unauthorized);
 
-        var failure = await Assert.ThrowsAsync<ForgeException>(() => _adapter.CommentAsync("team/app", 5, "Hi", Ct));
+        var failure = await Assert.ThrowsAsync<ForgeException>(() => _adapter.CommentPullRequestAsync("team/app", 5, "Hi", Ct));
 
         Assert.Contains("401", failure.Message, StringComparison.Ordinal);
         Assert.Equal(

@@ -156,8 +156,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
 
     /// <summary>
     /// Queues a failed or cancelled task again, as a new session on whichever worker takes it: the master
-    /// forgets what it pushed before (the new session starts from the task branches), and its issue, if it
-    /// has one, is told it is taken again. A <paramref name="note"/> goes to the new session with the task.
+    /// forgets what it pushed before (the new session starts from the task branches). A <paramref name="note"/> goes to the new session with the task.
     /// </summary>
     public async Task<RetryOutcome> RetryAsync(string id, CancellationToken cancellationToken, string? note = null)
     {
@@ -166,7 +165,7 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
         var requeued = await connection.ExecuteAsync(
             """
             UPDATE tasks
-            SET status = @queued, error = NULL, pending_message = @message, issue_reported = NULL, updated_at = @now
+            SET status = @queued, error = NULL, pending_message = @message, updated_at = @now
             WHERE id = @id AND status IN (@failed, @cancelled)
             """,
             new

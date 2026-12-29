@@ -38,7 +38,7 @@ public sealed record ChangesRequested(long ReviewId, string Body, IReadOnlyList<
 public sealed record PullRequestStatus(PullRequestState State, IReadOnlyList<ChangesRequested> ChangeRequests);
 
 /// <summary>
-/// Where tasks may come from: issues, kept informed through comments. A project is the repository's path on the forge, e.g. <c>team/app</c>.
+/// Where tasks may come from: issues, closed once their tasks are done. A project is the repository's path on the forge, e.g. <c>team/app</c>.
 /// </summary>
 /// <remarks>Every call fails with a <see cref="ForgeException"/> and nothing else, unless it was cancelled.</remarks>
 public interface IIssueTracker
@@ -51,8 +51,6 @@ public interface IIssueTracker
 
     /// <summary>The issue, open or closed, or null if the forge has none by that number, be it a pull request.</summary>
     Task<SourceIssue?> GetIssueAsync(string project, long issue, CancellationToken cancellationToken);
-
-    Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken);
 
     /// <summary>Closes the issue; closing a closed issue does nothing.</summary>
     Task CloseIssueAsync(string project, long issue, CancellationToken cancellationToken);
@@ -86,9 +84,7 @@ public interface IForge
     /// <summary>Closes the pull request without merging it.</summary>
     Task ClosePullRequestAsync(string project, long number, CancellationToken cancellationToken);
 
-    /// <summary>
-    /// Leaves a comment on the pull request. Not the same as commenting on an issue: only some forges number the two together.
-    /// </summary>
+    /// <summary>Leaves a comment on the pull request.</summary>
     Task CommentPullRequestAsync(string project, long number, string body, CancellationToken cancellationToken);
 
     /// <summary>Replaces the pull request's description.</summary>

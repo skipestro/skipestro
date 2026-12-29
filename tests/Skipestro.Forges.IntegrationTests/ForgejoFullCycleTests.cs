@@ -94,9 +94,6 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             var commit = await _forgejo.GetAsync($"repos/{project}/git/commits/{task.Changes.Single().CommitSha}");
             Assert.Equal("Swarm Bot [worker-1]", (string)commit["commit"]!["author"]!["name"]!);
             Assert.Equal("bot@localhost", (string)commit["commit"]!["author"]!["email"]!);
-            await WaitUntilAsync(async () => (await _forgejo.CommentsAsync(project, issue)) is [var taken, var review]
-                && taken.StartsWith("Taken by Skipestro", StringComparison.Ordinal)
-                && review.Contains((string)pull["html_url"]!, StringComparison.Ordinal), "issue told it is taken and in review");
 
             // The master shows the change from a clone of its own, which it reads with the bot's token: its key is known to nobody.
             var address = $"/tasks/{task.Task.Id}/diff";
@@ -116,8 +113,6 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
                 && t.Changes.Single().CommitSha != firstCommit, "reworked after the review");
             // Forgejo updates a pull request from a push in the background.
             await WaitUntilAsync(async () => (await _forgejo.GetAsync($"repos/{project}/pulls/{pullNumber}/commits")).AsArray().Count == 2, "two commits in the pull request");
-            await WaitUntilAsync(async () => (await _forgejo.CommentsAsync(project, issue)) is [_, _, var reworked]
-                && reworked.StartsWith("Review worked in", StringComparison.Ordinal), "issue told the review is worked in");
             var file = await _forgejo.GetAsync($"repos/{project}/contents/fake-agent.txt?ref=agent/{task.Task.Id}");
             Assert.Contains("Mention the review in the file.", Encoding.UTF8.GetString(Convert.FromBase64String((string)file["content"]!)), StringComparison.Ordinal);
             Assert.Equal(0.5m, task.Task.CostUsd);
@@ -126,6 +121,7 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             await _forgejo.MergeAsync(project, pullNumber);
             await WaitForAsync(client, t => t.Task.Id == task.Task.Id && t.Task.Status == SwarmTaskStatus.Done, "done");
             await WaitUntilAsync(async () => (string?)(await _forgejo.GetAsync($"repos/{project}/issues/{issue}"))["state"] == "closed", "issue closed");
+            Assert.Empty(await _forgejo.CommentsAsync(project, issue));
             await WaitUntilAsync(() => Task.FromResult(!Directory.Exists(Path.Combine(_root, "workspaces", "tasks", task.Task.Id))), "working copy released");
         }
         finally
@@ -205,7 +201,6 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             var apiBody = (string)(await _forgejo.GetAsync($"repos/{projects["api"]}/pulls/{(long)apiPull["number"]!}"))["body"]!;
             Assert.Contains($"/issues/{issue}", apiBody, StringComparison.Ordinal);
             Assert.Contains((string)rootPull["html_url"]!, apiBody, StringComparison.Ordinal);
-            await WaitUntilAsync(async () => (await _forgejo.CommentsAsync(projects["shop"], issue))[^1].StartsWith("Ready for review", StringComparison.Ordinal), "issue told it is in review");
 
             // Merging the member first leaves the issue open; merging the root as well ends the task.
             await _forgejo.MergeAsync(projects["api"], (long)apiPull["number"]!);
@@ -257,18 +252,17 @@ public sealed class ForgejoFullCycleTests : IAsyncLifetime
             }
 
             await QueueDraftAsync(client);
-            static bool Failure(string comment) => comment.StartsWith("The agent could not finish this", StringComparison.Ordinal);
-
             var task = await WaitForAsync(client, t => t.Task.Status == SwarmTaskStatus.Failed, "failed");
-            await WaitUntilAsync(async () => (await _forgejo.CommentsAsync(project, issue)).Count(Failure) == 1, "issue told of the failure");
 
             using (var retry = await client.PostAsync($"/tasks/{task.Task.Id}/retry", null, Ct))
             {
                 Assert.Equal(System.Net.HttpStatusCode.OK, retry.StatusCode);
             }
 
-            // The same issue stays open: only the master's retry runs the task again, and it fails again.
-            await WaitUntilAsync(async () => (await _forgejo.CommentsAsync(project, issue)).Count(Failure) == 2, "issue told of the second failure");
+            // The same issue stays open and hears nothing of it: only the master's retry runs the task again, and it fails again.
+            await WaitForAsync(client, t => t.Task.Status == SwarmTaskStatus.Failed && t.Task.UpdatedAt > task.Task.UpdatedAt, "failed again");
+            Assert.Equal("open", (string?)(await _forgejo.GetAsync($"repos/{project}/issues/{issue}"))["state"]);
+            Assert.Empty(await _forgejo.CommentsAsync(project, issue));
             Assert.Single((await client.GetFromJsonAsync<List<TaskView>>("/tasks", Ct))!);
             using var missing = await client.PostAsync("/tasks/nope/retry", null, Ct);
             Assert.Equal(System.Net.HttpStatusCode.NotFound, missing.StatusCode);

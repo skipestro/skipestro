@@ -40,8 +40,8 @@ before a task ends or goes back to work, the forges are asked anew, for all its 
 The watcher deals with its forge's failures itself and its stream never ends; `ForgeSyncService` starts one anew that broke off all
 the same, which is a fault to be mended.
 
-When the catalog changes something about a forge (its settings, its repositories), it is followed anew: the loops before end after what they are doing, as
-a comment written but not noted would be written twice, and the new ones start once they have.
+When the catalog changes something about a forge (its settings, its repositories), it is followed anew: the loops before end after what they are doing, and
+the new ones start once they have, so that no two of them write to one forge.
 
 ## Issues become drafts
 
@@ -133,15 +133,14 @@ asked for. A clone rather than the forge's API: one way for every forge and for 
 `TaskControl.EndFromForgeAsync` ends a task at once (`ReleaseTask` to its worker) unless its session runs. A running
 one is stopped first (`CancelTask`), with the end it is to have kept in `tasks.end_status` / `end_reason`;
 `WorkerEventApplier` applies that end on the worker's result, whatever its outcome, so the run's own result never
-wins over the forge's decision, and the first decision made while it stops is the one kept. While an end is pending the issue is not told of the stop, which a person did not
-ask for. A person's stop, continue, requeue or cancel clears a pending end.
+wins over the forge's decision, and the first decision made while it stops is the one kept. A person's stop, continue, requeue or cancel clears a pending end.
 
-## Issue comments
+## What an issue is told
 
-Each issue is told of its task's state by comments (`issue_reported`), but not of the agent's questions, which are asked
-in its terminal ([hc-runtime.md](hc-runtime.md)). Of the report of a task that changed nothing they say only that it waits in
-the master: it is written for the person who gave the task, and may tell of things the readers of the issue should not see. The issue closes only
-once it is accepted.
+Nothing: write no comments on issues. Anybody may read those of a public repository, and what the master knows of a task (errors with a
+hook's output or a terminal's screen, an agent's report) is for the person who gave it. An issue is only closed (`tasks.issue_closed`) once its task is done,
+since the forge does so itself only for a pull request in the same repository. The pull request names the issue, which is how the issue's readers find it;
+the comments there are a person's own words, from a review.
 
 What a forge refuses, `ForgePublisher` tries again after a pause that doubles up to half an hour, for each task and step apart. The pauses are
 kept in memory only: a restart of the master, or a change to the forge in the catalog, has everything tried at once.
@@ -150,4 +149,4 @@ kept in memory only: a restart of the master, or a change to the forge in the ca
 
 The state lives in SQLite only, no labels carry it; a failed or cancelled task is retried from the master, never
 from the issue ([tasks.md](tasks.md)). Forge calls are outside transactions and repeatable;
-`tasks.issue_reported`, `task_changes.pr_number` and `task_changes.pr_body` record what is done.
+`tasks.issue_closed`, `task_changes.pr_number` and `task_changes.pr_body` record what is done.

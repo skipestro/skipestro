@@ -38,7 +38,7 @@
   agent's system prompt and settings, questions to a person
 - [herdr-panel.md](herdr-panel.md) — the panel of projects, workspaces and sessions in the Herdr app, the list of
   workers, and the overview with the task board
-- [forge.md](forge.md) — Forgejo and GitHub: issues imported as tasks, pull requests, reviews, issue comments
+- [forge.md](forge.md) — Forgejo and GitHub: issues imported as tasks, pull requests, reviews, what issues are told
 - [mcp.md](mcp.md) — the `/mcp` server for agents such as Claude Code, `wait_for_task`
 - [deployment.md](deployment.md) — the master's service, workers on other machines and the tunnels to them, the
   `skipestro` command, node configuration, versions from GitVersion, publish and install scripts

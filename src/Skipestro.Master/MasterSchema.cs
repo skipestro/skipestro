@@ -549,5 +549,13 @@ internal static class MasterSchema
                 workspaces   TEXT NOT NULL
             );
             """),
+        new(
+            51,
+            "issues only closed, no longer reported on",
+            """
+            ALTER TABLE tasks ADD COLUMN issue_closed INTEGER NOT NULL DEFAULT 0;
+            UPDATE tasks SET issue_closed = 1 WHERE issue_reported = 'done';
+            ALTER TABLE tasks DROP COLUMN issue_reported;
+            """),
     ];
 }

@@ -89,7 +89,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     public ValueTask DisposeAsync() => _db.DisposeAsync();
 
     [Fact]
-    public async Task Issue_with_the_label_becomes_one_draft_that_waits_for_a_person_and_is_told_nothing()
+    public async Task Issue_with_the_label_becomes_one_draft_that_waits_for_a_person()
     {
         _forge.Issues.Add(new FakeIssue(7, "Add a file", "Please.", ["bug"]));
         _forge.Issues.Add(new FakeIssue(8, "Not ours", "", [], imported: false));
@@ -101,16 +101,12 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         var draft = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.Equal((SwarmTaskStatus.Draft, "Add a file", "Please.\n\nIssue: https://forge/team/app/issues/7"), (draft.Status, draft.Title, draft.Description));
-        Assert.Empty(_forge.Issues[0].Comments);
 
         await _drafts.QueueAsync(draft.Id, null, Ct);
         await _sync.FollowIssuesAsync(Ct);
-        await _sync.SyncIssuesAsync(Ct);
-        await _sync.SyncIssuesAsync(Ct);
 
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.Equal((draft.Id, SwarmTaskStatus.Queued), (task.Id, task.Status));
-        Assert.Equal($"Taken by Skipestro as task `{task.Id}`.", Assert.Single(_forge.Issues[0].Comments));
     }
 
     [Theory]
@@ -342,13 +338,11 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         await _sync.OpenPullRequestsAsync(Ct);
         await _sync.OpenPullRequestsAsync(Ct);
-        await _sync.SyncIssuesAsync(Ct);
 
         var pull = Assert.Single(_forge.Pulls);
         Assert.Equal($"agent/{task.Id}", pull.Head);
         Assert.StartsWith("Closes #7", pull.Body, StringComparison.Ordinal);
         Assert.Equal(pull.Url, Assert.Single(await _tasks.GetChangesAsync(task.Id, Ct)).PullRequestUrl);
-        Assert.Contains(pull.Url, _forge.Issues[0].Comments[^1], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -471,25 +465,6 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     private async Task<string> LastContinuedAsync() => (await CommandsAsync(MessageTypes.ContinueTask))[^1].Envelope.PayloadAs<ContinueTask>().Message;
 
     [Fact]
-    public async Task Issue_is_told_once_when_a_review_is_worked_in()
-    {
-        var task = await InReviewWithPullRequestAsync();
-        await _sync.SyncIssuesAsync(Ct);
-        _forge.Pulls[0].ChangeRequests.Add(new ChangesRequested(41, "Rename it.", []));
-        await _sync.CheckPullRequestsAsync(Ct);
-        await _sync.SyncIssuesAsync(Ct);
-
-        await ResultAsync(task.Id, 2, new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", $"agent/{task.Id}", "def")], "s-1"));
-        await _sync.SyncIssuesAsync(Ct);
-        await _sync.SyncIssuesAsync(Ct);
-
-        var url = _forge.Pulls[0].Url;
-        Assert.Equal(
-            [$"Ready for review: {url}", $"Review worked in: {url}"],
-            _forge.Issues[0].Comments);
-    }
-
-    [Fact]
     public async Task Review_of_a_task_whose_worker_left_queues_it_with_the_review_in_the_prompt()
     {
         var task = await InReviewWithPullRequestAsync();
@@ -554,7 +529,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         Assert.Equal(SwarmTaskStatus.Cancelled, (await _tasks.GetAsync(task.Id, Ct))!.Status);
         Assert.Single(await CommandsAsync(MessageTypes.ReleaseTask));
-        Assert.Contains("cancelled", _forge.Issues[0].Comments[^1], StringComparison.Ordinal);
+        Assert.False(_forge.Issues[0].Closed);
     }
 
     [Fact]
@@ -573,7 +548,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         Assert.Equal(SwarmTaskStatus.Stopped, stopping.Status);
         Assert.Single(await CommandsAsync(MessageTypes.CancelTask));
         Assert.Empty(await CommandsAsync(MessageTypes.ReleaseTask));
-        Assert.DoesNotContain(_forge.Issues[0].Comments, c => c.Contains("stopped", StringComparison.Ordinal));
+        Assert.False(_forge.Issues[0].Closed);
         Assert.Equal((TaskEvents.Stopped, ForgeObserver.AllMerged), Last(await _tasks.GetEventsAsync(task.Id, Ct)));
 
         await ResultAsync(task.Id, 2, new TaskResult(task.Id, TaskOutcome.Cancelled, [], "s-1"));
@@ -634,7 +609,6 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         var view = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.Equal((task.Id, SwarmTaskStatus.Cancelled, "The issue was closed."), (view.Id, view.Status, view.Error));
         Assert.Empty(await CommandsAsync(MessageTypes.ReleaseTask));
-        Assert.Equal("The task is cancelled. The issue was closed.", _forge.Issues[0].Comments[^1]);
     }
 
     [Fact]
@@ -695,24 +669,22 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Failed_task_stays_failed_on_its_issue_until_started_again()
+    public async Task Failed_task_stays_failed_until_started_again()
     {
         var task = await AssignedFromIssueAsync();
         await ResultAsync(task.Id, 1, new TaskResult(task.Id, TaskOutcome.Failed, [], Error: "boom"));
         await _sync.SyncIssuesAsync(Ct);
-        Assert.Contains("boom", _forge.Issues[0].Comments[^1], StringComparison.Ordinal);
+        Assert.False(_forge.Issues[0].Closed);
 
         await _sync.FollowIssuesAsync(Ct);
         Assert.Equal(SwarmTaskStatus.Failed, (await _tasks.GetAsync(task.Id, Ct))!.Status);
 
         Assert.Equal(RetryOutcome.Queued, await _tasks.RetryAsync(task.Id, Ct));
-        await _sync.SyncIssuesAsync(Ct);
 
         var view = (await _tasks.GetAsync(task.Id, Ct))!;
         Assert.Equal(SwarmTaskStatus.Queued, view.Status);
         Assert.Null(view.WorkerId);
         Assert.Null(view.Error);
-        Assert.StartsWith("Taken by Skipestro", _forge.Issues[0].Comments[^1], StringComparison.Ordinal);
         Assert.Equal(RetryOutcome.NotEnded, await _tasks.RetryAsync(task.Id, Ct));
         Assert.Equal(RetryOutcome.NotFound, await _tasks.RetryAsync("nope", Ct));
     }
@@ -757,7 +729,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Issue_of_a_task_on_another_repository_is_told_and_closed_where_it_is()
+    public async Task Issue_of_a_task_on_another_repository_is_closed_where_it_is()
     {
         _forges["shop"].Issues.Add(new FakeIssue(3, "Show totals", "", ["repo:api"]));
         await QueueIssuesAsync();
@@ -775,7 +747,6 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         Assert.StartsWith("Part of https://forge/team/shop/issues/3", pull.Body, StringComparison.Ordinal);
         Assert.Equal(SwarmTaskStatus.Done, (await _tasks.GetAsync(task.Id, Ct))!.Status);
         Assert.True(_forges["shop"].Issues[0].Closed);
-        Assert.StartsWith("Taken by Skipestro", _forges["shop"].Issues[0].Comments[0], StringComparison.Ordinal);
     }
 
     [Theory]
@@ -788,8 +759,6 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         var forge = _forges[repository];
         forge.Issues.Add(new FakeIssue(3, "Show totals", "", [.. labels]));
         await _sync.FollowIssuesAsync(Ct);
-        await _sync.SyncIssuesAsync(Ct);
-        Assert.Empty(forge.Issues[0].Comments);
         var draft = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.EndsWith(reason, draft.Error, StringComparison.Ordinal);
         Assert.EndsWith(reason, Assert.Single((await _drafts.QueueAsync(draft.Id, null, Ct)).Errors["issue"]), StringComparison.Ordinal);
@@ -891,29 +860,29 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Issue_that_cannot_be_told_holds_up_no_other()
+    public async Task Issue_that_cannot_be_closed_holds_up_no_other()
     {
         _forge.Issues.Add(new FakeIssue(7, "One", "", []) { Locked = true });
         _forge.Issues.Add(new FakeIssue(8, "Two", "", []));
         await QueueIssuesAsync();
+        await ExecuteAsync("UPDATE tasks SET status = 'Done'", new { });
 
         await _sync.SyncIssuesAsync(Ct);
-        Assert.Empty(_forge.Issues[0].Comments);
-        Assert.Single(_forge.Issues[1].Comments);
+        Assert.Equal([false, true], _forge.Issues.Select(i => i.Closed));
 
         _forge.Issues[0].Locked = false;
         _publisherClock.Now += TimeSpan.FromMinutes(1);
         await _sync.SyncIssuesAsync(Ct);
-        Assert.Single(_forge.Issues[0].Comments);
-        Assert.Single(_forge.Issues[1].Comments);
+        Assert.Equal([true, true], _forge.Issues.Select(i => i.Closed));
     }
 
     [Fact]
-    public async Task Issue_that_cannot_be_told_is_asked_ever_more_rarely_until_there_is_something_else_to_tell()
+    public async Task Issue_that_cannot_be_closed_is_tried_ever_more_rarely()
     {
         var issue = new FakeIssue(7, "One", "", []) { Locked = true };
         _forge.Issues.Add(issue);
         await QueueIssuesAsync();
+        await ExecuteAsync("UPDATE tasks SET status = 'Done'", new { });
 
         var asked = new List<int>();
         for (var minute = 0; minute <= 100; minute++)
@@ -929,15 +898,21 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         }
 
         Assert.Equal([0, 1, 3, 7, 15, 31, 61, 91], asked);
+    }
 
-        issue.Locked = false;
+    [Fact]
+    public async Task Issue_opened_again_after_its_task_was_done_stays_open()
+    {
+        _forge.Issues.Add(new FakeIssue(7, "One", "", []));
+        await QueueIssuesAsync();
+        await ExecuteAsync("UPDATE tasks SET status = 'Done'", new { });
         await _sync.SyncIssuesAsync(Ct);
-        Assert.Empty(issue.Comments);
-        await _scheduler.AssignQueuedAsync(Ct);
-        var task = Assert.Single(await _tasks.ListAsync(Ct));
-        await ResultAsync(task.Id, 1, new TaskResult(task.Id, TaskOutcome.Failed, [], Error: "boom"));
+        Assert.True(_forge.Issues[0].Closed);
+
+        _forge.Issues[0].Closed = false;
         await _sync.SyncIssuesAsync(Ct);
-        Assert.StartsWith("The agent could not finish this", Assert.Single(issue.Comments), StringComparison.Ordinal);
+
+        Assert.False(_forge.Issues[0].Closed);
     }
 
     [Fact]
@@ -964,9 +939,9 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         await service.StartAsync(Ct);
         await UntilAsync(async () => (await _tasks.ListAsync(Ct)).Count == 1);
         await _drafts.QueueAsync((await _tasks.ListAsync(Ct))[0].Id, null, Ct);
-        await UntilAsync(() => Task.FromResult(_forge.Issues[0].Comments.Count > 0));
+        await ExecuteAsync("UPDATE tasks SET status = 'Done'", new { });
+        await UntilAsync(() => Task.FromResult(_forge.Issues[0].Closed));
         await service.StopAsync(Ct);
-        Assert.StartsWith("Taken by Skipestro", Assert.Single(_forge.Issues[0].Comments), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1013,9 +988,8 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         await _sync.SyncIssuesAsync(Ct);
 
         Assert.Equal(SwarmTaskStatus.Cancelled, (await _tasks.GetAsync(task.Id, Ct))!.Status);
-        var issue = _forges["shop"].Issues[0];
-        Assert.Equal("The task is cancelled. Closed without merging: api. Already merged: shop.", issue.Comments[^1]);
-        Assert.False(issue.Closed);
+        Assert.Equal("Closed without merging: api. Already merged: shop.", (await _tasks.GetAsync(task.Id, Ct))!.Error);
+        Assert.False(_forges["shop"].Issues[0].Closed);
     }
 
     [Fact]
@@ -1152,15 +1126,11 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Issue_of_a_task_without_changes_is_told_of_the_report_but_not_what_it_says_and_closes_once_accepted()
+    public async Task Issue_of_a_task_without_changes_closes_once_its_report_is_accepted()
     {
         var task = await ReportedAsync("It is forty-two.");
         await _sync.SyncIssuesAsync(Ct);
-        await _sync.SyncIssuesAsync(Ct);
 
-        var comment = Assert.Single(_forge.Issues[0].Comments);
-        Assert.Contains($"`{task.Id}`", comment, StringComparison.Ordinal);
-        Assert.DoesNotContain("forty-two", comment, StringComparison.Ordinal);
         Assert.Empty(_forge.Pulls);
         Assert.False(_forge.Issues[0].Closed);
 
@@ -1172,25 +1142,15 @@ public sealed class ForgeFlowTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Report_sent_back_is_told_anew_and_changes_made_then_get_a_pull_request()
+    public async Task Changes_made_after_a_report_was_sent_back_get_a_pull_request()
     {
         var task = await ReportedAsync("It is 42.");
-        await _sync.SyncIssuesAsync(Ct);
-        Assert.Equal(ReviewDecision.Done, await _review.SendBackAsync(task.Id, "Why?", Ct));
-        await _sync.SyncIssuesAsync(Ct);
-        await ResultAsync(task.Id, 2, new TaskResult(task.Id, TaskOutcome.Succeeded, [], "s-1", Report: "Six by seven."));
-        await _sync.SyncIssuesAsync(Ct);
-
-        Assert.Equal(2, _forge.Issues[0].Comments.Count);
-        Assert.Equal(_forge.Issues[0].Comments[0], _forge.Issues[0].Comments[1]);
-
         Assert.Equal(ReviewDecision.Done, await _review.SendBackAsync(task.Id, "Write it down.", Ct));
-        await _sync.SyncIssuesAsync(Ct);
-        await ResultAsync(task.Id, 3, new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", $"agent/{task.Id}", "abc")], "s-1", Report: "Wrote it."));
-        await _sync.OpenPullRequestsAsync(Ct);
-        await _sync.SyncIssuesAsync(Ct);
+        await ResultAsync(task.Id, 2, new TaskResult(task.Id, TaskOutcome.Succeeded, [new RepositoryChange("app", $"agent/{task.Id}", "abc")], "s-1", Report: "Wrote it."));
 
-        Assert.Equal($"Review worked in: {Assert.Single(_forge.Pulls).Url}", _forge.Issues[0].Comments[^1]);
+        await _sync.OpenPullRequestsAsync(Ct);
+
+        Assert.Single(_forge.Pulls);
     }
 
     [Fact]
@@ -1367,7 +1327,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         {
             foreach (var forge in forges.Forges)
             {
-                await publisher.UpdateIssuesAsync(forge, cancellationToken);
+                await publisher.CloseIssuesAsync(forge, cancellationToken);
             }
         }
 
@@ -1412,13 +1372,12 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         /// <summary>Whether it has the label that has it taken, besides the others.</summary>
         public bool Imported { get; set; } = imported;
-        public List<string> Comments { get; } = [];
         public bool Closed { get; set; }
 
-        /// <summary>Set to have the forge refuse comments on it.</summary>
+        /// <summary>Set to have the forge refuse to close it.</summary>
         public bool Locked { get; set; }
 
-        /// <summary>How many comments were refused.</summary>
+        /// <summary>How often that was refused.</summary>
         public int Refused { get; set; }
     }
 
@@ -1438,7 +1397,7 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         public string? MergedCommit { get; set; }
     }
 
-    /// <summary>One project of a forge in memory: issues with labels and comments, pull requests with states and reviews.</summary>
+    /// <summary>One project of a forge in memory: issues with labels, pull requests with states and reviews.</summary>
     private sealed class InMemoryForge(string project) : IIssueTracker, IForge
     {
         public string Project { get; } = project;
@@ -1460,19 +1419,6 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         private SourceIssue Read(FakeIssue issue) =>
             new(issue.Number, issue.Title, issue.Body, $"https://forge/{Project}/issues/{issue.Number}", issue.Imported ? [.. issue.Labels, "agent"] : [.. issue.Labels], !issue.Closed);
-
-        public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken)
-        {
-            var found = Issues.Single(i => i.Number == issue);
-            if (found.Locked)
-            {
-                found.Refused++;
-                throw new ForgeException("locked");
-            }
-
-            found.Comments.Add(body);
-            return Task.CompletedTask;
-        }
 
         public Task CommentPullRequestAsync(string project, long number, string body, CancellationToken cancellationToken)
         {
@@ -1545,7 +1491,14 @@ public sealed class ForgeFlowTests : IAsyncLifetime
 
         public Task CloseIssueAsync(string project, long issue, CancellationToken cancellationToken)
         {
-            Issues.Single(i => i.Number == issue).Closed = true;
+            var found = Issues.Single(i => i.Number == issue);
+            if (found.Locked)
+            {
+                found.Refused++;
+                throw new ForgeException("locked");
+            }
+
+            found.Closed = true;
             return Task.CompletedTask;
         }
 

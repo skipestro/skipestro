@@ -92,7 +92,7 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Issue_is_found_told_and_closed()
+    public async Task Issue_is_found_and_closed()
     {
         var number = (long)(await PostAsync("issues", new { title = "Skipestro test", body = "Closed by the test." }))["number"]!;
         _issues.Add(number);
@@ -101,7 +101,6 @@ public sealed class GitHubAdapterTests : IAsyncLifetime
         Assert.Equal(("Skipestro test", "Closed by the test."), (found.Title, found.Body));
         Assert.Equal(new IssueAddress(Project, number), Adapter.FindAddress(found.Url));
 
-        await Adapter.CommentAsync(Project, number, "Taken.", Ct);
         Assert.True((await Adapter.GetIssueAsync(Project, number, Ct))!.Open);
 
         await Adapter.CloseIssueAsync(Project, number, Ct);

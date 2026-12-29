@@ -40,7 +40,7 @@ public sealed class ForgejoFailureTests
             return response;
         });
 
-        var failure = await Assert.ThrowsAsync<ForgeException>(() => adapter.CommentAsync("team/app", 1, "Hi", Ct));
+        var failure = await Assert.ThrowsAsync<ForgeException>(() => adapter.CommentPullRequestAsync("team/app", 1, "Hi", Ct));
 
         Assert.Contains("429", failure.Message, StringComparison.Ordinal);
         Assert.Contains("slow down", failure.Message, StringComparison.Ordinal);

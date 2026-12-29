@@ -40,16 +40,14 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
     }
 
     [Fact]
-    public async Task Comment_is_added_and_issue_closed_once()
+    public async Task Issue_is_closed_once()
     {
         var project = await fixture.RepositoryAsync();
         var number = await fixture.Server.CreateIssueAsync(project, "Fix", "");
 
-        await fixture.Adapter.CommentAsync(project, number, "Taken.", Ct);
         await fixture.Adapter.CloseIssueAsync(project, number, Ct);
         await fixture.Adapter.CloseIssueAsync(project, number, Ct);
 
-        Assert.Equal(["Taken."], await fixture.Server.CommentsAsync(project, number));
         Assert.Empty(await fixture.Adapter.FetchOpenAsync(project, Ct));
     }
 

@@ -164,8 +164,7 @@ curl -H "$AUTH" -X POST http://localhost:5080/tasks/import -H "Content-Type: app
 ```
 
 where `{"issue": "7", "repository": "app"}` does as well. The task's state lives in the
-master and is shown in the overview in Herdr, and the master tells the issue by comments when the task is queued, when the pull request waits for review, when
-a review is worked in, and why the task failed or was cancelled. The pull request says `Closes #<issue>`, so
+master and is shown in the overview in Herdr; nothing of it is written on the issue, which others may read. The pull request says `Closes #<issue>`, so
 merging it closes the issue and ends the task. A review that requests changes, by someone with write access, sends its comments to the same agent session, which pushes to the
 same pull request; closing the pull request without merging cancels the task. A failed or cancelled task is
 started again from the master, with the button in the overview or `curl -H "$AUTH" -X POST http://localhost:5080/tasks/<id>/retry`,
@@ -186,7 +185,7 @@ The task works on the issue's repository. A label puts it elsewhere: `repo:backe
 says why and cannot be queued as it stands until the labels are right. Each changed repository gets its own
 pull request; every one links the issue and the task's other pull requests. The task is done once all of them are
 merged, and the master then closes the issue itself. Reviews on any of them go back to the same session, grouped by
-repository; one closed without merging cancels the task, and the issue's comment says which were merged already.
+repository; one closed without merging cancels the task, whose error says which were merged already.
 
 A task runs on the agent `Master:DefaultAgent` names (`claude` unless set) or on the one it asks for: `agent` in
 `POST /tasks` and in the MCP tools `create_task` and `queue_draft`. It waits for a worker
@@ -275,7 +274,7 @@ come back, though its issue still has the label, unless it is asked for.
 
 A task in review is decided on with its pull requests on the forge, or without leaving the master, beside its changes in
 Herdr or with the API. A task that needed no changes, such as a question or an investigation, comes to review with its
-agent's report instead: "View report" in Herdr shows it; the task's issue is told only that there is one.
+agent's report instead: "View report" in Herdr shows it.
 
 - **Accept** (`POST /tasks/<id>/accept`) merges its pull requests, each the way its repository merges by default, and
   the task is `Done`. If one cannot be merged, for a conflict say, the answer tells why and the task stays in review.
@@ -290,7 +289,7 @@ A queued, assigned or running task can be stopped with the **Stop** button in th
 `curl -H "$AUTH" -X POST http://localhost:5080/tasks/<id>/stop`, without stopping the worker service and the other tasks on it.
 The worker cancels the session and pushes nothing: what the agent committed in that run stays in the worker's working
 copy. The task is `Stopped` (shown as stopping until the worker confirms), holds no slot and waits on its worker with
-no time limit; its issue is told. A stopped task has three ways out, each a button in the overview:
+no time limit. A stopped task has three ways out, each a button in the overview:
 
 - **Continue** (`POST /tasks/<id>/continue`) carries on in the same session on the same worker, with the working copy
   as it was left; a task stopped before its session started is queued again.

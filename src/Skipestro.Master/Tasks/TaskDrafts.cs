@@ -186,7 +186,7 @@ public sealed class TaskDrafts(SqliteDatabase database, IForgeRegistry forges, I
         var queued = await connection.ExecuteAsync(
             """
             UPDATE tasks SET status = @queued, title = @title, description = @description, agent = @agent, model = @model, repository = @Top,
-                             workspace = @Workspace, requires = @requires, error = NULL, issue_reported = NULL, updated_at = @now
+                             workspace = @Workspace, requires = @requires, error = NULL, updated_at = @now
             WHERE id = @id AND status = @draft
             """,
             new

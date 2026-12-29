@@ -267,7 +267,7 @@ public sealed class SwarmTools(
 
     [McpServerTool(Name = "queue_draft")]
     [Description("Queues a draft for an agent, with the spec worked out for it: the same task goes on, no other is created. The issue it " +
-        "follows, if any, is told and closed as the task goes on.")]
+        "follows, if any, is closed once the task is done.")]
     public async Task<TaskView> QueueDraftAsync(
         [Description("The draft's task id.")] string id,
         [Description("What the agent is to do, in place of the draft's text.")] string description,

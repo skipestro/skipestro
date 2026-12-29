@@ -215,7 +215,7 @@ public sealed class GitHubAdapterTests : IDisposable
             response.Headers.Add("x-ratelimit-reset", _clock.Now.AddMinutes(20).ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
         });
 
-        var limited = await Assert.ThrowsAsync<ForgeException>(() => _adapter.CommentAsync("team/app", 5, "Hi", Ct));
+        var limited = await Assert.ThrowsAsync<ForgeException>(() => _adapter.CommentPullRequestAsync("team/app", 5, "Hi", Ct));
         Assert.InRange(limited.RetryAfter!.Value, TimeSpan.FromMinutes(19), TimeSpan.FromMinutes(20));
 
         _clock.Now += TimeSpan.FromMinutes(15);
@@ -241,7 +241,7 @@ public sealed class GitHubAdapterTests : IDisposable
             response.Headers.RetryAfter = retryAfter is { } seconds ? new RetryConditionHeaderValue(TimeSpan.FromSeconds(seconds)) : null;
         });
 
-        var failure = await Assert.ThrowsAsync<ForgeException>(() => _adapter.CommentAsync("team/app", 5, "Hi", Ct));
+        var failure = await Assert.ThrowsAsync<ForgeException>(() => _adapter.CommentPullRequestAsync("team/app", 5, "Hi", Ct));
 
         Assert.Equal(pause is { } expected ? TimeSpan.FromSeconds(expected) : null, failure.RetryAfter);
         if (pause is null)

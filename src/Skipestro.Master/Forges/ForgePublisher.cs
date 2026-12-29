@@ -9,8 +9,8 @@ using Skipestro.Messaging.Sqlite;
 namespace Skipestro.Master.Forges;
 
 /// <summary>
-/// Shows on a forge what became of the tasks: opens pull requests for pushed branches, and tells issues of their tasks by
-/// comments. A task's state lives in the master's database only.
+/// Shows on a forge what became of the tasks: opens pull requests for pushed branches, and closes the issues of tasks that are
+/// done. Nothing else is told there: a task's state and its errors stay in the master, as anybody may read a public issue.
 /// </summary>
 /// <remarks>
 /// Every forge call is repeatable: a step that fails, or a crash between a forge call and the database
@@ -26,20 +26,6 @@ public sealed class ForgePublisher(SqliteDatabase database, TimeProvider timePro
     /// was mended there is tried at once. A forge has one loop, so nothing here is used by two at a time.
     /// </summary>
     private readonly ConditionalWeakTable<ConnectedForge, Dictionary<(string TaskId, string Step), Pause>> _pauses = [];
-
-    /// <summary>What was last reported on an issue, kept in <c>tasks.issue_reported</c>.</summary>
-    private static class Reported
-    {
-        public const string InProgress = "in-progress";
-        public const string Review = "review";
-
-        /// <summary>Back at work on a review, after the task was reported in review.</summary>
-        public const string Rework = "rework";
-        public const string Failed = "failed";
-        public const string Done = "done";
-        public const string Cancelled = "cancelled";
-        public const string Stopped = "stopped";
-    }
 
     /// <summary>
     /// Opens a pull request for every branch pushed to the forge by a task in review that has none yet, into the
@@ -104,57 +90,34 @@ public sealed class ForgePublisher(SqliteDatabase database, TimeProvider timePro
         }
     }
 
-    /// <summary>
-    /// Tells each issue where its task stands, by a comment whenever that changes in a way a person
-    /// should know of, and closes the issue once the task is done.
-    /// </summary>
-    public async Task UpdateIssuesAsync(ConnectedForge forge, CancellationToken cancellationToken)
+    /// <summary>Closes the issue of each task that is done, once: a person may open it again.</summary>
+    public async Task CloseIssuesAsync(ConnectedForge forge, CancellationToken cancellationToken)
     {
         List<IssueRow> rows;
         await using (var connection = await database.OpenAsync(cancellationToken))
         {
             rows = (await connection.QueryAsync<IssueRow>(
                 """
-                SELECT t.id AS TaskId, t.issue_repository AS Repository, t.status AS Status, t.issue_number AS IssueNumber,
-                       t.issue_reported AS Reported, t.error AS Error, t.end_status AS EndStatus,
-                       (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id) AS Changes,
-                       (SELECT COUNT(*) FROM task_changes c WHERE c.task_id = t.id AND c.pr_number IS NULL) AS ChangesWithoutPullRequest,
-                       (SELECT GROUP_CONCAT(c.pr_url, ' ') FROM task_changes c WHERE c.task_id = t.id) AS PullRequestUrls
-                FROM tasks t
-                WHERE t.issue_number IS NOT NULL AND t.status <> @draft AND t.issue_repository IN @repositories
+                SELECT id AS TaskId, issue_repository AS Repository, issue_number AS IssueNumber
+                FROM tasks
+                WHERE issue_number IS NOT NULL AND status = @done AND issue_closed = 0 AND issue_repository IN @repositories
                 """,
-                new { draft = SwarmTaskStatus.Draft, repositories = forge.Repositories.Select(r => r.Name) })).ToList();
+                new { done = SwarmTaskStatus.Done, repositories = forge.Repositories.Select(r => r.Name) })).ToList();
         }
 
         foreach (var row in rows)
         {
-            // A task stopped on its way to an end is told once it has ended, not as stopped by a person.
-            var wanted = Stage(row);
-            if (row.EndStatus is null && row.Reported != wanted)
-            {
-                var repository = forge.Repositories.Single(r => r.Name == row.Repository);
-                await TryAsync(forge, row.TaskId, wanted, () => UpdateIssueAsync(repository, row, wanted, cancellationToken), cancellationToken);
-            }
+            var repository = forge.Repositories.Single(r => r.Name == row.Repository);
+            await TryAsync(forge, row.TaskId, "issue", () => CloseIssueAsync(repository, row, cancellationToken), cancellationToken);
         }
     }
 
-    private async Task UpdateIssueAsync(ForgeRepository repository, IssueRow row, string wanted, CancellationToken cancellationToken)
+    private async Task CloseIssueAsync(ForgeRepository repository, IssueRow row, CancellationToken cancellationToken)
     {
-        if (wanted == Reported.Done)
-        {
-            // A pull request outside the issue's repository cannot close it.
-            await repository.Issues.CloseIssueAsync(repository.Project, row.IssueNumber, cancellationToken);
-        }
-
-        if (Comment(row, wanted) is { } comment)
-        {
-            await repository.Issues.CommentAsync(repository.Project, row.IssueNumber, comment, cancellationToken);
-        }
-
+        // The forge does so itself only for a pull request in the issue's own repository.
+        await repository.Issues.CloseIssueAsync(repository.Project, row.IssueNumber, cancellationToken);
         await using var connection = await database.OpenAsync(cancellationToken);
-        await connection.ExecuteAsync(
-            "UPDATE tasks SET issue_reported = @wanted WHERE id = @TaskId",
-            new { wanted, row.TaskId });
+        await connection.ExecuteAsync("UPDATE tasks SET issue_closed = 1 WHERE id = @TaskId", new { row.TaskId });
     }
 
     /// <summary>
@@ -223,42 +186,11 @@ public sealed class ForgePublisher(SqliteDatabase database, TimeProvider timePro
 
     private sealed record Pause(TimeSpan Length, DateTimeOffset Until);
 
-    private static string Stage(IssueRow row) => row.Status switch
-    {
-        SwarmTaskStatus.InReview when row.ChangesWithoutPullRequest == 0 => Reported.Review,
-        SwarmTaskStatus.Failed => Reported.Failed,
-        SwarmTaskStatus.Done => Reported.Done,
-        SwarmTaskStatus.Cancelled => Reported.Cancelled,
-        SwarmTaskStatus.Stopped => Reported.Stopped,
-        _ when row.Reported is Reported.Review or Reported.Rework => Reported.Rework,
-        _ => Reported.InProgress,
-    };
-
-    private static string? Comment(IssueRow row, string wanted) => wanted switch
-    {
-        Reported.Review when row.Changes == 0 => $"The agent changed nothing. Its report waits in the master for a person to decide on it: task `{row.TaskId}`.",
-        Reported.Review when row.Reported == Reported.Rework => $"Review worked in: {row.PullRequestUrls}",
-        Reported.Review => $"Ready for review: {row.PullRequestUrls}",
-        Reported.Failed => $"The agent could not finish this: {row.Error}",
-        Reported.InProgress when row.Reported is null => $"Taken by Skipestro as task `{row.TaskId}`.",
-        Reported.Cancelled => $"The task is cancelled. {row.Error}".Trim(),
-        Reported.Stopped => "The task was stopped by a person; its work waits on the worker until it is continued, queued again or cancelled.",
-        Reported.InProgress when row.Reported == Reported.Stopped => "The task goes on.",
-        _ => null,
-    };
-
     private sealed class IssueRow
     {
         public string TaskId { get; init; } = "";
         public string Repository { get; init; } = "";
-        public string Status { get; init; } = "";
         public long IssueNumber { get; init; }
-        public string? Reported { get; init; }
-        public string? Error { get; init; }
-        public string? EndStatus { get; init; }
-        public long Changes { get; init; }
-        public long ChangesWithoutPullRequest { get; init; }
-        public string? PullRequestUrls { get; init; }
     }
 
     /// <summary>A pushed branch of a task in review, with its pull request once there is one.</summary>

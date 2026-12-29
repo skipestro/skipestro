@@ -54,9 +54,6 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
     private static SourceIssue Issue(IssueDto issue) =>
         new(issue.Number, issue.Title, issue.Body ?? "", issue.HtmlUrl, (issue.Labels ?? []).Select(l => l.Name).ToList(), issue.State == "open");
 
-    public Task CommentAsync(string project, long issue, string body, CancellationToken cancellationToken) =>
-        _api.SendAsync(HttpMethod.Post, $"repos/{project}/issues/{issue}/comments", new { body }, cancellationToken);
-
     public Task CloseIssueAsync(string project, long issue, CancellationToken cancellationToken) =>
         _api.SendAsync(HttpMethod.Patch, $"repos/{project}/issues/{issue}", new { state = "closed" }, cancellationToken);
 
@@ -151,7 +148,7 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
 
     // Forgejo keeps the comments of a pull request with those of its issue, under one number.
     public Task CommentPullRequestAsync(string project, long number, string body, CancellationToken cancellationToken) =>
-        CommentAsync(project, number, body, cancellationToken);
+        _api.SendAsync(HttpMethod.Post, $"repos/{project}/issues/{number}/comments", new { body }, cancellationToken);
 
     public void Dispose() => _api.Dispose();
 

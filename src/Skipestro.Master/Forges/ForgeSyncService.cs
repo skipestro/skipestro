@@ -119,7 +119,7 @@ public sealed class ForgeSyncService(
         do
         {
             await StepAsync(forge, "Opening pull requests", () => publisher.OpenPullRequestsAsync(forge, stoppingToken), stoppingToken);
-            await StepAsync(forge, "Updating issues", () => publisher.UpdateIssuesAsync(forge, stoppingToken), stoppingToken);
+            await StepAsync(forge, "Updating issues", () => publisher.CloseIssuesAsync(forge, stoppingToken), stoppingToken);
         }
         while (await timer.WaitForNextTickAsync(stop));
     }
