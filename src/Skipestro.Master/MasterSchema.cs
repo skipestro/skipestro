@@ -579,5 +579,12 @@ internal static class MasterSchema
             ALTER TABLE task_events ADD COLUMN with_prompt INTEGER NOT NULL DEFAULT 0;
             CREATE UNIQUE INDEX task_events_person ON task_events (task_id, message_id) WHERE kind = 'PersonMessage';
             """),
+        new(
+            54,
+            "comments on pull requests given to an agent",
+            """
+            -- Of a person's message with comments: JSON of what the person wrote and of the comments, which the text holds as one.
+            ALTER TABLE task_events ADD COLUMN parts TEXT;
+            """),
     ];
 }

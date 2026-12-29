@@ -95,22 +95,53 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
             _ => PullRequestState.Open,
         };
 
-        var reviews = await _api.GetAllAsync<ReviewDto>(page => $"repos/{project}/pulls/{number}/reviews?page={page}&limit={PageSize}", PageSize, cancellationToken);
-
-        // Official is the decision of one whose word counts, which takes the right to write; the bot may not ask for the rights of
-        // others. A reviewer's next decision, an approval too, has Forgejo dismiss the one before.
         var requests = new List<ChangesRequested>();
-        foreach (var review in reviews.Where(r => r is { State: "REQUEST_CHANGES", Official: true, Dismissed: false }).OrderBy(r => r.Id))
+        foreach (var review in (await ReviewsAsync(project, number, cancellationToken)).Where(IsStanding).OrderBy(r => r.Id))
         {
-            var comments = await _api.GetAsync<List<ReviewCommentDto>>($"repos/{project}/pulls/{number}/reviews/{review.Id}/comments", cancellationToken);
+            var comments = await ReviewCommentsAsync(project, number, review.Id, cancellationToken);
             requests.Add(new ChangesRequested(
                 review.Id,
                 review.Body ?? "",
-                comments.Select(c => new ReviewComment(c.Id, c.Path ?? "", c.Position is > 0 ? c.Position : c.OriginalPosition, c.Body ?? "")).ToList()));
+                comments.Select(c => new ReviewComment(c.Id, c.Path ?? "", LineOf(c), c.Body ?? "")).ToList()));
         }
 
         return new PullRequestStatus(state, requests);
     }
+
+    public async Task<IReadOnlyList<PullRequestComment>> GetCommentsAsync(string project, long number, CancellationToken cancellationToken)
+    {
+        // Forgejo keeps the comments of a pull request with those of its issue, under one number, and gives them all at once.
+        var plain = await _api.GetAsync<List<CommentDto>>($"repos/{project}/issues/{number}/comments", cancellationToken);
+        var all = plain.ConvertAll(c => new PullRequestComment($"comment-{c.Id}", c.User?.Login ?? "", c.CreatedAt, null, null, c.Body ?? "", null));
+
+        // A pending review is one its author has yet to submit, which Forgejo shows to nobody else.
+        foreach (var review in (await ReviewsAsync(project, number, cancellationToken)).Where(r => r.State is not ("PENDING" or "REQUEST_REVIEW")))
+        {
+            var asked = IsStanding(review);
+            all.Add(new PullRequestComment($"review-{review.Id}", review.User?.Login ?? "", review.SubmittedAt ?? default, null, null, review.Body ?? "", null, review.Id, asked));
+            if (review.CommentsCount > 0)
+            {
+                all.AddRange((await ReviewCommentsAsync(project, number, review.Id, cancellationToken)).Select(c =>
+                    new PullRequestComment($"line-{c.Id}", c.User?.Login ?? "", c.CreatedAt, c.Path, LineOf(c), c.Body ?? "", null, review.Id, asked)));
+            }
+        }
+
+        return all.Where(c => !string.IsNullOrWhiteSpace(c.Body)).OrderBy(c => c.At).ToList();
+    }
+
+    /// <summary>
+    /// Official is the decision of one whose word counts, which takes the right to write; the bot may not ask for the rights of
+    /// others. A reviewer's next decision, an approval too, has Forgejo dismiss the one before.
+    /// </summary>
+    private static bool IsStanding(ReviewDto review) => review is { State: "REQUEST_CHANGES", Official: true, Dismissed: false };
+
+    private static long? LineOf(ReviewCommentDto comment) => comment.Position is > 0 ? comment.Position : comment.OriginalPosition;
+
+    private Task<List<ReviewDto>> ReviewsAsync(string project, long number, CancellationToken cancellationToken) =>
+        _api.GetAllAsync<ReviewDto>(page => $"repos/{project}/pulls/{number}/reviews?page={page}&limit={PageSize}", PageSize, cancellationToken);
+
+    private Task<List<ReviewCommentDto>> ReviewCommentsAsync(string project, long number, long review, CancellationToken cancellationToken) =>
+        _api.GetAsync<List<ReviewCommentDto>>($"repos/{project}/pulls/{number}/reviews/{review}/comments", cancellationToken);
 
     public async Task<string?> MergePullRequestAsync(string project, long number, string headCommit, CancellationToken cancellationToken)
     {
@@ -146,7 +177,6 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
     public Task ClosePullRequestAsync(string project, long number, CancellationToken cancellationToken) =>
         _api.SendAsync(HttpMethod.Patch, $"repos/{project}/pulls/{number}", new { state = "closed" }, cancellationToken);
 
-    // Forgejo keeps the comments of a pull request with those of its issue, under one number.
     public Task CommentPullRequestAsync(string project, long number, string body, CancellationToken cancellationToken) =>
         _api.SendAsync(HttpMethod.Post, $"repos/{project}/issues/{number}/comments", new { body }, cancellationToken);
 
@@ -177,7 +207,11 @@ public sealed class ForgejoAdapter : IIssueTracker, IForge, IDisposable
 
     private sealed record PullDto(long Number, string HtmlUrl, string State, bool Merged, BranchDto Head);
 
-    private sealed record ReviewDto(long Id, string State, string? Body, bool Dismissed, bool Official);
+    private sealed record UserDto(string Login);
 
-    private sealed record ReviewCommentDto(long Id, string? Path, long? Position, long? OriginalPosition, string? Body);
+    private sealed record CommentDto(long Id, UserDto? User, string? Body, DateTimeOffset CreatedAt);
+
+    private sealed record ReviewDto(long Id, UserDto? User, string State, string? Body, bool Dismissed, bool Official, int CommentsCount, DateTimeOffset? SubmittedAt);
+
+    private sealed record ReviewCommentDto(long Id, UserDto? User, string? Path, long? Position, long? OriginalPosition, string? Body, DateTimeOffset CreatedAt);
 }

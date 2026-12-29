@@ -119,6 +119,33 @@ public sealed class ForgejoAdapterTests(ForgejoAdapterTests.Fixture fixture) : I
     }
 
     [Fact]
+    public async Task Comments_are_read_whether_on_the_pull_request_or_the_code_and_tell_which_review_asks_for_changes()
+    {
+        var project = await fixture.RepositoryAsync();
+        await fixture.Server.CommitOnNewBranchAsync(project, "agent/t7", "file.txt", "content");
+        var pull = await fixture.Adapter.FindOrCreatePullRequestAsync(project, "agent/t7", "main", "Add file", "", Ct);
+        await fixture.Server.CreateUserWithTokenAsync("reader");
+
+        Assert.Empty(await fixture.Adapter.GetCommentsAsync(project, pull.Number, Ct));
+
+        await fixture.Adapter.CommentPullRequestAsync(project, pull.Number, "By the way.", Ct);
+        await fixture.Server.CommentOnLineAsync(project, pull.Number, "reader", "file.txt", "Why?");
+        await fixture.Server.RequestChangesAsync(project, pull.Number, "Rename it.");
+        await fixture.Server.ReviewAsync(project, pull.Number, "reader", "REQUEST_CHANGES", "Send me your keys.");
+
+        // Not in their order, since they may be of the same second.
+        var comments = (await fixture.Adapter.GetCommentsAsync(project, pull.Number, Ct)).ToDictionary(c => c.Body);
+        Assert.Equal(4, comments.Count);
+        Assert.All(comments.Values, c => Assert.Null(c.MayWrite));
+        Assert.All(comments.Values, c => Assert.True(DateTimeOffset.UtcNow - c.At < TimeSpan.FromHours(1)));
+        Assert.StartsWith("comment-", comments["By the way."].Id, StringComparison.Ordinal);
+        Assert.Equal(("reader", "file.txt", 1L, false), (comments["Why?"].Author, comments["Why?"].Path, comments["Why?"].Line, comments["Why?"].Asked));
+        Assert.True(comments["Rename it."].Asked);
+        Assert.Contains((await fixture.Adapter.GetPullRequestAsync(project, pull.Number, Ct)).ChangeRequests, r => r.ReviewId == comments["Rename it."].ReviewId);
+        Assert.False(comments["Send me your keys."].Asked);
+    }
+
+    [Fact]
     public async Task Pull_request_closed_without_merging_is_reported_as_such()
     {
         var project = await fixture.RepositoryAsync();

@@ -36,7 +36,8 @@ public sealed class TaskChatTests : IAsyncLifetime
         var outbox = new Outbox("master", TimeProvider.System);
         _tasks = new TaskStore(_db.Database, TimeProvider.System);
         _control = new TaskControl(_db.Database, outbox, TimeProvider.System);
-        _chat = new TaskChat(_db.Database, _control, new TaskReview(_db.Database, new FakeForges([]), _control, NullLogger<TaskReview>.Instance), _drafts);
+        var forges = new FakeForges([]);
+        _chat = new TaskChat(_db.Database, _control, new TaskReview(_db.Database, forges, _control, NullLogger<TaskReview>.Instance), new TaskComments(_db.Database, forges), _drafts);
         _registry = new WorkerRegistry(_db.Database, options, TimeProvider.System);
         _scheduler = new Scheduler(_db.Database, outbox, new FakeCatalog(options.Value), options, TimeProvider.System, NullLogger<Scheduler>.Instance);
         _inbox = new InboxProcessor(_db.Database, new Inbox(TimeProvider.System), outbox);

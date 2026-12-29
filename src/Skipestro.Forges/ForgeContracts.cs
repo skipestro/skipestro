@@ -38,6 +38,30 @@ public sealed record ChangesRequested(long ReviewId, string Body, IReadOnlyList<
 public sealed record PullRequestStatus(PullRequestState State, IReadOnlyList<ChangesRequested> ChangeRequests);
 
 /// <summary>
+/// What somebody wrote on a pull request: a comment, one on a place in the code, or what a review says itself. Its id never changes and is no
+/// other's on the pull request. <paramref name="MayWrite"/> says whether the author may write to the repository, null if the forge does not tell.
+/// </summary>
+/// <param name="Id">What it is called by.</param>
+/// <param name="Author">Who wrote it; empty if the account is gone.</param>
+/// <param name="At">When.</param>
+/// <param name="Path">The file it is on, or null.</param>
+/// <param name="Line">The line it is on, or null.</param>
+/// <param name="Body">What it says.</param>
+/// <param name="MayWrite">Whether the author may write to the repository.</param>
+/// <param name="ReviewId">The review it belongs to, or null.</param>
+/// <param name="Asked">Whether that review is among <see cref="PullRequestStatus.ChangeRequests"/>.</param>
+public sealed record PullRequestComment(
+    string Id,
+    string Author,
+    DateTimeOffset At,
+    string? Path,
+    long? Line,
+    string Body,
+    bool? MayWrite,
+    long? ReviewId = null,
+    bool Asked = false);
+
+/// <summary>
 /// Where tasks may come from: issues, closed once their tasks are done. A project is the repository's path on the forge, e.g. <c>team/app</c>.
 /// </summary>
 /// <remarks>Every call fails with a <see cref="ForgeException"/> and nothing else, unless it was cancelled.</remarks>
@@ -73,6 +97,9 @@ public interface IForge
         CancellationToken cancellationToken);
 
     Task<PullRequestStatus> GetPullRequestAsync(string project, long number, CancellationToken cancellationToken);
+
+    /// <summary>Everything written on the pull request that says something, oldest first, whoever wrote it.</summary>
+    Task<IReadOnlyList<PullRequestComment>> GetCommentsAsync(string project, long number, CancellationToken cancellationToken);
 
     /// <summary>
     /// Merges the pull request the way its repository merges by default, if its head is still

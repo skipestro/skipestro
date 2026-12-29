@@ -1,13 +1,20 @@
 using System.Data;
+using System.Text.Json;
 using Dapper;
 
 namespace Skipestro.Master.Tasks;
 
-/// <summary>What a person wrote to a task's agent. Whoever sends it names it.</summary>
-public sealed record PersonMessage(string Id, string Text)
+/// <summary>What a person wrote to a task's agent. Whoever sends it names it. With comments of others, <paramref name="Parts"/> tells them from the person's own words.</summary>
+public sealed record PersonMessage(string Id, string Text, MessageParts? Parts = null)
 {
     public static PersonMessage New(string text) => new(Guid.NewGuid().ToString("N"), text);
 }
+
+/// <summary>What of a message its sender wrote, which may be nothing, and the comments on pull requests that go with it.</summary>
+public sealed record MessageParts(string Text, IReadOnlyList<SentComment> Comments);
+
+/// <summary>A comment on a pull request as an agent was given it, by the repository and id of <see cref="Forges.TaskCommentView"/>.</summary>
+public sealed record SentComment(string Repository, string Id, string Author, string Text);
 
 /// <summary>
 /// The messages of people in a task's log. One is unread until its worker says that the agent took it up or, for one given with
@@ -19,8 +26,8 @@ internal static class PersonMessages
     public static async Task<bool> AddAsync(IDbTransaction transaction, string taskId, PersonMessage message, bool withPrompt, DateTimeOffset at) =>
         await transaction.Connection!.ExecuteAsync(
             """
-            INSERT INTO task_events (task_id, message_id, kind, summary, text, occurred_at, with_prompt)
-            VALUES (@taskId, @Id, @kind, @summary, @text, @at, @withPrompt)
+            INSERT INTO task_events (task_id, message_id, kind, summary, text, occurred_at, with_prompt, parts)
+            VALUES (@taskId, @Id, @kind, @summary, @text, @at, @withPrompt, @parts)
             ON CONFLICT DO NOTHING
             """,
             new
@@ -32,6 +39,7 @@ internal static class PersonMessages
                 text = message.Text.Length > TaskEvents.MaxSummaryLength ? message.Text : null,
                 at = at.ToString("O"),
                 withPrompt,
+                parts = message.Parts is null ? null : JsonSerializer.Serialize(message.Parts),
             },
             transaction) > 0;
 
@@ -56,6 +64,18 @@ internal static class PersonMessages
             transaction);
         return string.Join("\n\n", texts);
     }
+
+    /// <summary>The comments the task's last session was given, or will be once it reads what waits for it.</summary>
+    public static async Task<IEnumerable<SentComment>> CommentsOfSessionAsync(IDbConnection connection, string taskId) =>
+        (await connection.QueryAsync<string>(
+            """
+            SELECT parts FROM task_events
+            WHERE task_id = @taskId AND kind = @kind AND parts IS NOT NULL
+              AND (read_at IS NULL OR read_at >= COALESCE((SELECT MAX(started_at) FROM task_sessions WHERE task_id = @taskId), ''))
+            """,
+            new { taskId, kind = TaskEvents.PersonMessage })).SelectMany(parts => PartsOf(parts)!.Comments);
+
+    public static MessageParts? PartsOf(string? parts) => parts is null ? null : JsonSerializer.Deserialize<MessageParts>(parts);
 
     /// <summary>How many characters of the task's messages no agent has read.</summary>
     public static Task<long> UnreadLengthAsync(IDbConnection connection, string taskId) =>

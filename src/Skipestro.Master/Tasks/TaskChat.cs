@@ -26,9 +26,17 @@ public sealed record ChatView(
 /// <summary>
 /// One item of a conversation, the later the higher its <paramref name="Id"/>. <paramref name="Kind"/> is one of <see cref="ChatKinds"/>;
 /// <paramref name="Detail"/> is what a tool was used on. A person's message has the <paramref name="MessageId"/> its sender gave it, and
-/// <paramref name="ReadAt"/> once the agent took it up.
+/// <paramref name="ReadAt"/> once the agent took it up; its <paramref name="Comments"/> are those on pull requests that went with it.
 /// </summary>
-public sealed record ChatItem(long Id, string Kind, string? Text, DateTimeOffset At, string? Detail = null, string? MessageId = null, DateTimeOffset? ReadAt = null);
+public sealed record ChatItem(
+    long Id,
+    string Kind,
+    string? Text,
+    DateTimeOffset At,
+    string? Detail = null,
+    string? MessageId = null,
+    DateTimeOffset? ReadAt = null,
+    IReadOnlyList<SentComment>? Comments = null);
 
 public static class ChatKinds
 {
@@ -46,7 +54,7 @@ public static class ChatKinds
 }
 
 /// <summary>Shows a task's log as a conversation with its agent, and gives the agent what a person writes there.</summary>
-public sealed class TaskChat(SqliteDatabase database, TaskControl control, TaskReview review, AgentDrafts drafts)
+public sealed class TaskChat(SqliteDatabase database, TaskControl control, TaskReview review, TaskComments comments, AgentDrafts drafts)
 {
     /// <summary>The longest message taken, and the most that may wait for an agent to read it, so that all of it fits into one message of NATS.</summary>
     public const int MaxLength = 20_000;
@@ -71,7 +79,7 @@ public sealed class TaskChat(SqliteDatabase database, TaskControl control, TaskR
 
         var rows = await connection.QueryAsync<EventRow>(
             """
-            SELECT id AS Id, message_id AS MessageId, kind AS Kind, summary AS Summary, text AS Text, occurred_at AS At, read_at AS ReadAt
+            SELECT id AS Id, message_id AS MessageId, kind AS Kind, summary AS Summary, text AS Text, occurred_at AS At, read_at AS ReadAt, parts AS Parts
             FROM task_events WHERE task_id = @id AND (id > @after OR kind = @person) ORDER BY id
             """,
             new { id, after, person = TaskEvents.PersonMessage });
@@ -104,9 +112,14 @@ public sealed class TaskChat(SqliteDatabase database, TaskControl control, TaskR
         }
 
         var text = request.Text?.Trim() ?? "";
-        if (text.Length is 0 or > MaxLength)
+        if (text.Length == 0 && request.Comments is null or [])
         {
-            return Refused(text.Length == 0 ? "The message is empty." : $"The message is longer than {MaxLength} characters.");
+            return Refused("The message is empty.");
+        }
+
+        if (text.Length > MaxLength)
+        {
+            return Refused(TooLong);
         }
 
         string? status;
@@ -128,11 +141,6 @@ public sealed class TaskChat(SqliteDatabase database, TaskControl control, TaskR
             {
                 return ReviewDecision.Done;
             }
-
-            if (await PersonMessages.UnreadLengthAsync(connection, id) + text.Length > MaxUnread)
-            {
-                return Refused("The agent has not read what it was sent before. Wait until it has.");
-            }
         }
 
         if (ClosedBy(status, stopping) is { } closed)
@@ -145,9 +153,38 @@ public sealed class TaskChat(SqliteDatabase database, TaskControl control, TaskR
             return Refused(NotWorking);
         }
 
+        var message = new PersonMessage(request.Id, text);
+        if (request.Comments is { Count: > 0 } chosen)
+        {
+            // Read anew, so that the agent is told what the forge has and not what a caller says it has.
+            var there = await comments.GetAsync(id, cancellationToken);
+            var taken = there?.Comments.Where(c => chosen.Contains(new CommentReference(c.Repository, c.Id))).ToList() ?? [];
+            if (taken.Count < chosen.Distinct().Count())
+            {
+                return Refused(there?.Error ?? "A comment was edited or deleted since. Look at the comments again.");
+            }
+
+            message = new PersonMessage(
+                request.Id,
+                TaskComments.Message(text, taken),
+                new MessageParts(text, taken.ConvertAll(c => new SentComment(c.Repository, c.Id, c.Author, c.Text))));
+            if (message.Text.Length > MaxLength)
+            {
+                return Refused(TooLong);
+            }
+        }
+
+        await using (var connection = await database.OpenAsync(cancellationToken))
+        {
+            if (await PersonMessages.UnreadLengthAsync(connection, id) + message.Text.Length > MaxUnread)
+            {
+                return Refused("The agent has not read what it was sent before. Wait until it has.");
+            }
+        }
+
         var decision = status == SwarmTaskStatus.InReview
-            ? await review.SendBackAsync(id, text, cancellationToken, request.Id)
-            : new ReviewDecision(await control.TellAsync(id, new PersonMessage(request.Id, text), request.Resume, cancellationToken));
+            ? await review.SendBackAsync(id, message, cancellationToken)
+            : new ReviewDecision(await control.TellAsync(id, message, request.Resume, cancellationToken));
         return decision is { Outcome: ControlOutcome.Done or ControlOutcome.NotFound } or { Error: not null }
             ? decision
             : Refused("The task has just changed its state. Send the message again.");
@@ -155,6 +192,8 @@ public sealed class TaskChat(SqliteDatabase database, TaskControl control, TaskR
 
     /// <summary>Why a message would set the task to work anew, which is for the person to say.</summary>
     internal const string NotWorking = "The agent is not working. Send the message with 'resume' to set it to work again.";
+
+    private static readonly string TooLong = $"The message is longer than {MaxLength} characters, its comments included.";
 
     private static string? ClosedBy(string status, bool stopping) => status switch
     {
@@ -170,7 +209,8 @@ public sealed class TaskChat(SqliteDatabase database, TaskControl control, TaskR
         var text = row.Text ?? row.Summary;
         if (row.Kind == TaskEvents.PersonMessage)
         {
-            return new ChatItem(row.Id, ChatKinds.Person, text, at, MessageId: row.MessageId, ReadAt: row.ReadAt is null ? null : Parse(row.ReadAt));
+            var parts = PersonMessages.PartsOf(row.Parts);
+            return new ChatItem(row.Id, ChatKinds.Person, parts?.Text ?? text, at, MessageId: row.MessageId, ReadAt: row.ReadAt is null ? null : Parse(row.ReadAt), Comments: parts?.Comments);
         }
 
         if (row.Kind == TaskEvents.AgentMessage)
@@ -237,5 +277,6 @@ public sealed class TaskChat(SqliteDatabase database, TaskControl control, TaskR
         public string? Text { get; init; }
         public string At { get; init; } = "";
         public string? ReadAt { get; init; }
+        public string? Parts { get; init; }
     }
 }

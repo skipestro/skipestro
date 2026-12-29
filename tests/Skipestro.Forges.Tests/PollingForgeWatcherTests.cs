@@ -122,6 +122,8 @@ public sealed class PollingForgeWatcherTests
         public Task<PullRequest> FindOrCreatePullRequestAsync(string project, string head, string baseBranch, string title, string body, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<IReadOnlyList<PullRequestComment>> GetCommentsAsync(string project, long number, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<string?> MergePullRequestAsync(string project, long number, string headCommit, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task ClosePullRequestAsync(string project, long number, CancellationToken cancellationToken) => throw new NotSupportedException();

@@ -97,11 +97,23 @@ given, by session. An order of ids would not do, since a review may get its id w
 - a task in review without a worker goes by what its last session was given, or worked-in reviews would queue it at once. A new
   review then takes all the others along into the next session's prompt.
 
+## Comments in the conversation
+
+Other comments than reviews asking for changes reach the agent only if a person picks them for a message ([tasks.md](tasks.md)). `TaskComments` lists all there are,
+as `GET /tasks/{id}/comments`, apart from the conversation itself, which must not wait for a forge.
+
+- Comments of strangers are among them, unlike reviews, since a person decides. So it has to be said who may write: GitHub tells, Forgejo does not (`MayWrite` null).
+- A comment's id on the master holds a hash of its text, and a message names only ids. An author who edits a comment after it was picked thus
+  cannot have the agent told what the person has not seen: the message is refused.
+- Skipestro's own comments are known by their text, not by their author, as the master may be signed in as a person who comments too. A new kind of comment has to be added
+  to `TaskReview.IsOwnComment`.
+- A comment counts as sent to the task's last session only, as reviews do.
+
 ## Deciding from the master
 
 `TaskReview` decides on a task in review without going to the forge (`POST /tasks/{id}/accept|send-back|decline`,
 buttons in Herdr, MCP tools): accept merges its pull requests and ends it `Done`, send back is a review
-whose remarks are also left as a comment, decline closes the pull requests and ends it `Cancelled`. The forge is
+whose remarks are also left as a comment (not the comments picked with them, which are there already), decline closes the pull requests and ends it `Cancelled`. The forge is
 called first and the task changed after, so a decision that failed halfway is made by asking again.
 
 - Only the commit the worker reported (`task_changes.commit_sha`) is merged; a branch someone moved is refused.
