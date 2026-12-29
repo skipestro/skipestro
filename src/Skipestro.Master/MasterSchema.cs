@@ -557,5 +557,15 @@ internal static class MasterSchema
             UPDATE tasks SET issue_closed = 1 WHERE issue_reported = 'done';
             ALTER TABLE tasks DROP COLUMN issue_reported;
             """),
+        new(
+            52,
+            "where releases are",
+            """
+            -- One row once the master was told, with NULL for nowhere; without it the settings say where.
+            CREATE TABLE release_source (
+                id     INTEGER PRIMARY KEY CHECK (id = 1),
+                source TEXT
+            );
+            """),
     ];
 }

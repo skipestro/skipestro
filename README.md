@@ -683,6 +683,8 @@ after its address, or an `https` address that serves the files (`http` on localh
 "Master": { "Releases": { "Source": "https://github.com/skipestro/skipestro#prereleases" } }
 ```
 
+`PUT /update/source` with `{"source": "<address>"}` sets it without a restart, and from then on the settings no longer count.
+
 The master looks there every ten minutes. The dashboard in Herdr shows its version and tells of a newer one; without
 Herdr, `GET /update` does. Installing it is for `skipestro upgrade`.
 

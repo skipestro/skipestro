@@ -194,7 +194,7 @@ public sealed class SupervisorOptions
     public TimeSpan RetryDelay { get; set; } = TimeSpan.FromMinutes(1);
 }
 
-/// <summary>Where the master looks for its own next version. The updater reads the source from the same settings file.</summary>
+/// <summary>Where the master looks for its own next version, until <c>skipestro</c> tells it the source in use.</summary>
 public sealed class ReleaseOptions
 {
     /// <summary>
