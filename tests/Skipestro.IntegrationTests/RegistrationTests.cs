@@ -10,6 +10,7 @@ using Skipestro.Messaging.Tests;
 namespace Skipestro.IntegrationTests;
 
 /// <summary>What the master answers to registrations over NATS.</summary>
+[Trait("Needs", "Docker")]
 public sealed class RegistrationTests : IAsyncLifetime
 {
     private readonly NatsServer _nats = new();

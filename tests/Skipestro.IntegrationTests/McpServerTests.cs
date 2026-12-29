@@ -13,6 +13,7 @@ using Skipestro.Tests.Shared;
 namespace Skipestro.IntegrationTests;
 
 /// <summary>Drives a master through its MCP server at /mcp, as Claude Code does, over the Streamable HTTP transport.</summary>
+[Trait("Needs", "Docker")]
 public sealed class McpServerTests : IAsyncLifetime, IDisposable
 {
     private readonly NatsServer _nats = new();

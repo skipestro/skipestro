@@ -7,6 +7,7 @@ using Skipestro.Messaging.Sqlite;
 
 namespace Skipestro.Messaging.Tests;
 
+[Trait("Needs", "Docker")]
 public sealed class NatsMessagingTests(NatsServer nats) : IClassFixture<NatsServer>
 {
     private static readonly Migration Notes = new(100, "notes", "CREATE TABLE notes (text TEXT NOT NULL);");

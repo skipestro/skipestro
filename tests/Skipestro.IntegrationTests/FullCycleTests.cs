@@ -22,6 +22,7 @@ namespace Skipestro.IntegrationTests;
 /// Runs a master and a worker against a real NATS server, with a fake herdr-core in place of the agent,
 /// and follows one hand-written task from the API to a commit pushed to its branch on the remote.
 /// </summary>
+[Trait("Needs", "Docker")]
 public sealed class FullCycleTests : IAsyncLifetime, IDisposable
 {
     private readonly NatsServer _nats = new();

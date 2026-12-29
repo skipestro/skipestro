@@ -13,6 +13,7 @@ using Skipestro.Tests.Shared;
 namespace Skipestro.IntegrationTests;
 
 /// <summary>The master's API for its catalog.</summary>
+[Trait("Needs", "Docker")]
 public sealed class CatalogApiTests : IAsyncLifetime, IDisposable
 {
     private readonly NatsServer _nats = new();

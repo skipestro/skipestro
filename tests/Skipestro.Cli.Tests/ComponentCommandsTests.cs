@@ -133,6 +133,7 @@ public sealed class ComponentCommandsTests : IDisposable
     }
 
     [Fact]
+    [Trait("Needs", "Docker")]
     public async Task Object_store_of_nats_keeps_them()
     {
         await using var nats = new NatsServer();

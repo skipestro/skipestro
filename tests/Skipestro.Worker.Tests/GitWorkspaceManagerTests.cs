@@ -185,6 +185,8 @@ public sealed class GitWorkspaceManagerTests : IDisposable
         var settings = Path.Combine(_remote.Root, "settings");
         var asks = Path.Combine(_remote.Root, "asks");
         await WriteScriptAsync(asks, $"printf '%s' \"$GIT_CONFIG_PARAMETERS\" > '{settings.Replace('\\', '/')}'; echo nobody");
+        // Goes before the setting below, even when it is empty, as some terminals leave it.
+        Environment.SetEnvironmentVariable("GIT_ASKPASS", null);
         TempGitRepository.Run(cache, "config", "core.askPass", asks.Replace('\\', '/'));
 
         TempGitRepository.Run(cache, "config", "remote.origin.pushurl", $"{own.Url}/app.git");

@@ -172,7 +172,7 @@ alphabet: make these builds on a branch.
 ## Releases
 
 `deploy/release.ps1` runs by hand on the machine with the signing key, not in CI: a job runs whatever a pull request holds, and CI
-on Linux skips what only Windows can test ([testing.md](testing.md)).
+leaves out some of what only Windows can test ([testing.md](testing.md)).
 
 - Forgejo overwrites no file of a package, so `latest` is changed file by file: the manifest goes first and comes back last. In
   between nobody finds a release, and an upgrade that was downloading fails on a missing or different file, before it has

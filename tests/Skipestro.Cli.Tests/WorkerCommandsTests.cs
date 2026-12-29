@@ -4,7 +4,7 @@ namespace Skipestro.Cli.Tests;
 
 public sealed class WorkerCommandsTests : IDisposable
 {
-    private const string Tunnel = "tunnel laptop-7 agent@192.168.1.7:2200 [ssh-ed25519 AAAAhost] []";
+    private const string Tunnel = "tunnel laptop-7 agent@192.0.2.7:2200 [ssh-ed25519 AAAAhost] []";
 
     private readonly FakeMachine _machine = new();
     private readonly FakeTerminal _terminal = new();
@@ -52,13 +52,13 @@ public sealed class WorkerCommandsTests : IDisposable
     [Fact]
     public async Task Another_address_of_a_worker_goes_into_its_description_which_stays_otherwise()
     {
-        _descriptions.Save("laptop-7", new WorkerDescription("agent@192.168.1.7", ["docs"], ["shop"], new Dictionary<string, IReadOnlyDictionary<string, string>>()));
+        _descriptions.Save("laptop-7", new WorkerDescription("agent@192.0.2.7", ["docs"], ["shop"], new Dictionary<string, IReadOnlyDictionary<string, string>>()));
 
         await _commands.AddAsync(new AddWorker("agent@laptop", Repositories: ["app"]), Ct);
 
         var description = _descriptions.Read("laptop-7");
         Assert.Equal(("agent@laptop", "docs", "shop"), (description.Target, Assert.Single(description.Repositories), Assert.Single(description.Workspaces)));
-        Assert.Contains(_terminal.Lines, l => l.Contains("agent@192.168.1.7", StringComparison.Ordinal));
+        Assert.Contains(_terminal.Lines, l => l.Contains("agent@192.0.2.7", StringComparison.Ordinal));
     }
 
     [Fact]

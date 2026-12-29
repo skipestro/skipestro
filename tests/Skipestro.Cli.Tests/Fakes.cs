@@ -139,8 +139,8 @@ internal sealed class FakeMachine : IPrograms
     public Task<ProgramResult> RunAsync(string program, IReadOnlyList<string> arguments, CancellationToken cancellationToken) =>
         Task.FromResult((program, arguments[0]) switch
         {
-            ("ssh", "-G") => Ok("user agent\nhostname 192.168.1.7\nport 2200\nidentityfile ~/.ssh/id_rsa\n"),
-            ("ssh-keygen", "-F") when arguments[1] == "[192.168.1.7]:2200" =>
+            ("ssh", "-G") => Ok("user agent\nhostname 192.0.2.7\nport 2200\nidentityfile ~/.ssh/id_rsa\n"),
+            ("ssh-keygen", "-F") when arguments[1] == "[192.0.2.7]:2200" =>
                 Ok("# Host found: line 1\n|1|abc=|def= ssh-ed25519 AAAAhost\n@revoked * ssh-rsa AAAAold\n"),
             ("ssh-keygen", "-F") => new ProgramResult(1, "", ""),
             ("ssh", _) when !Reachable => new ProgramResult(255, "", "ssh: connect to host laptop port 22: Connection timed out"),

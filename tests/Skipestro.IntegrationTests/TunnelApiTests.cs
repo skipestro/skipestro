@@ -12,6 +12,7 @@ using Skipestro.Tests.Shared;
 namespace Skipestro.IntegrationTests;
 
 /// <summary>The master's API for its tunnels to workers' machines.</summary>
+[Trait("Needs", "Docker")]
 public sealed class TunnelApiTests : IAsyncLifetime, IDisposable
 {
     private readonly NatsServer _nats = new();

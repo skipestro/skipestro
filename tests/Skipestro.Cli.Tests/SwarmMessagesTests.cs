@@ -9,6 +9,7 @@ using Skipestro.Messaging.Tests;
 
 namespace Skipestro.Cli.Tests;
 
+[Trait("Needs", "Docker")]
 public sealed class SwarmMessagesTests : IAsyncLifetime
 {
     private readonly NatsServer _nats = new();

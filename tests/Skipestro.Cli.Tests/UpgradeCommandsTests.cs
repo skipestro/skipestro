@@ -12,7 +12,7 @@ namespace Skipestro.Cli.Tests;
 /// <summary>Upgrades a command made of text files.</summary>
 public sealed class UpgradeCommandsTests : IDisposable
 {
-    private const string Package = "http://localhost:3300/api/packages/Its-my-diy/generic/skipestro";
+    private const string Package = "http://localhost:3300/api/packages/acme/generic/skipestro";
 
     private readonly string _root = Directory.CreateTempSubdirectory("skipestro upgrade ").FullName;
     private readonly FakeTerminal _terminal = new();
@@ -364,7 +364,7 @@ public sealed class UpgradeCommandsTests : IDisposable
         {
             var path = request.RequestUri!.AbsolutePath;
             Asked.Add(path);
-            if (path == "/api/v1/packages/Its-my-diy")
+            if (path == "/api/v1/packages/acme")
             {
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {

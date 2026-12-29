@@ -8,20 +8,23 @@
     'skipestro': once under its version, which is never changed again, and once as 'latest', where
     skipestro upgrade finds it and an installed master looks for newer versions to tell of (Master:Releases:Source).
 
-    Only what is on Forgejo's master is released. Run again after a failure, it goes on: an upload that was cut off is
+    Only what is on master of 'origin' is released. Run again after a failure, it goes on: an upload that was cut off is
     made anew, a version that is complete is left alone and only 'latest' is brought to it.
 
     It takes the key publish.ps1 signs with, and a token of Forgejo that may write packages.
 
 .EXAMPLE
-    pwsh deploy/release.ps1
+    pwsh deploy/release.ps1 -Url https://forge.example -Owner acme
 #>
 [CmdletBinding()]
 param(
-    [string]$Url = 'http://localhost:3300',
+    # Where Forgejo is.
+    [Parameter(Mandatory)]
+    [string]$Url,
 
     # The user or organization the package belongs to.
-    [string]$Owner = 'Its-my-diy',
+    [Parameter(Mandatory)]
+    [string]$Owner,
 
     # Holds the token, and nothing else.
     [string]$TokenFile = (Join-Path $HOME '.skipestro' 'forgejo-token'),
@@ -103,7 +106,7 @@ try {
     if ($branch -ne 'master') { throw "Releases are made of master, not of '$branch'." }
     if (git status --porcelain) { throw 'There are changes that are not committed.' }
     Invoke-Native git @('fetch', '--quiet', 'origin', 'master')
-    if ((git rev-parse HEAD) -ne (git rev-parse FETCH_HEAD)) { throw "The local master is not Forgejo's: pull or push first." }
+    if ((git rev-parse HEAD) -ne (git rev-parse FETCH_HEAD)) { throw "The local master is not that of 'origin': pull or push first." }
 
     Invoke-Native dotnet @('tool', 'restore') | Out-Null
     $version = (Invoke-Native dotnet @('tool', 'run', 'dotnet-gitversion', $root, '/output', 'json') | Out-String | ConvertFrom-Json).SemVer

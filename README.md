@@ -6,8 +6,7 @@ workers on one machine, tasks from issues on Forgejo or GitHub or entered by han
 pull requests followed through review to the merge, questions from the agent answered in its terminal, a board in Herdr that follows
 the tasks and starts failed ones again, and scripts that install the master as a Windows service and workers for a user
 of theirs, with repositories provisioning workers through hooks. How it works and why is in [wiki/](wiki/INDEX.md); work
-still to do is in the issues, ideas not yet decided on the
-[Roadmap](http://localhost:3300/Its-my-diy/Skipestro/wiki/Roadmap) wiki page.
+still to do is in the issues, ideas not yet decided on the Roadmap page of the wiki beside them.
 
 ## Layout
 
@@ -387,7 +386,7 @@ ready. The worker checks its agents and components when it starts and every `Wor
 Components are kept in a folder of their own, best a git repository, and published for all workers through the master's NATS:
 
 ```powershell
-skipestro components publish D:\Repositories\my-components   # signs them and replaces all that were published
+skipestro components publish D:\my-components   # signs them and replaces all that were published
 skipestro components list
 ```
 
@@ -565,7 +564,8 @@ skipestro upgrade             # with that folder as the source in use, see below
 It runs no tests and does not ask whether CI passed.
 
 Without a clone of the repository, unpack `cli.zip` of a [release](#signed-releases) and run the `install-cli.ps1` in it. `-Releases` names where newer versions
-are looked for; by default that is where they were before, or this project's package in Forgejo. From then on the command brings itself to newer versions, and with it the master and the
+are looked for; by default that is where they were before, and on a new machine nowhere, until
+`skipestro source add` names one. From then on the command brings itself to newer versions, and with it the master and the
 dashboard in Herdr where they are installed:
 
 ```powershell
@@ -574,7 +574,7 @@ skipestro upgrade            # to the latest version
 skipestro upgrade 0.112.0    # or to another that is no older than the installed one
 ```
 
-They come from the source in use. A source is the package in Forgejo, or a folder or address with one release, and has a name:
+They come from the source in use. A source is a package in Forgejo, or a folder or address with one release, and has a name:
 
 ```powershell
 skipestro source add local D:\Skipestro\artifacts\publish\release   # what publish.ps1 writes; it has to be signed
@@ -670,16 +670,16 @@ newer versions if its settings name an `https` address that serves the files (`h
 first installed from one do:
 
 ```json
-"Master": { "Releases": { "Source": "http://localhost:3300/api/packages/Its-my-diy/generic/skipestro/latest" } }
+"Master": { "Releases": { "Source": "https://forge.example/api/packages/acme/generic/skipestro/latest" } }
 ```
 
-That address is where `release.ps1` publishes to, the packages of Forgejo:
+That address is where `release.ps1` publishes to, the packages of a user or an organization on Forgejo:
 
 ```powershell
-pwsh deploy/release.ps1
+pwsh deploy/release.ps1 -Url https://forge.example -Owner acme
 ```
 
-It releases what is on Forgejo's `master` and nothing else: runs all tests, builds, signs, and uploads the release under its
+It releases what is on `master` of the clone's `origin` and nothing else: runs all tests, builds, signs, and uploads the release under its
 version and as `latest`. If it was cut off, run it again. It needs a Forgejo token with the scope `write:package`, of a user
 who may write to the organization, in `~\.skipestro\forgejo-token`.
 

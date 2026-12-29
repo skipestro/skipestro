@@ -9,6 +9,7 @@ using Skipestro.Messaging.Tests;
 namespace Skipestro.IntegrationTests;
 
 /// <summary>Has the worker's program check itself against a master, as before a change of its version.</summary>
+[Trait("Needs", "Docker")]
 public sealed class WorkerCheckTests : IAsyncLifetime
 {
     private readonly NatsServer _nats = new();

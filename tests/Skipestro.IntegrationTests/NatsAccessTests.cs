@@ -25,6 +25,7 @@ using Skipestro.Worker.Workspaces;
 namespace Skipestro.IntegrationTests;
 
 /// <summary>What NATS lets each node do with the file the master writes, on a server that asks for keys.</summary>
+[Trait("Needs", "Docker")]
 public sealed class NatsAccessTests : IAsyncLifetime
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("nats-access").FullName;

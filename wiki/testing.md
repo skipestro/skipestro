@@ -23,10 +23,11 @@ Those of GitHub go to github.com, in the repository `TestRepo` the bot may write
 
 ## Linux in CI, Windows here
 
-CI (`.forgejo/workflows/ci.yml`) runs the tests in a Linux container, on pull requests and on `master`. What only
+CI runs the tests on Linux, on pull requests and on `master`. What only
 Windows can do is skipped there with `Assert.SkipUnless` and its reason: the batch files standing in for workers and
-`hc`, the worker's `.exe`, folders kept by an open file. A green CI says nothing about these, so run the whole suite on
-Windows as well. An agent on a worker has fewer rights there than a person: it came by SSH with a key, so Windows lets it neither write to
+`hc`, the worker's `.exe`, folders kept by an open file. On GitHub it runs them on Windows too, but without those that need
+Docker, which starts no Linux containers there: a test that starts one carries `[Trait("Needs", "Docker")]`. What needs both, such as
+`PreparationTests`, runs in neither, so run the whole suite on a Windows machine with Docker as well. An agent on a worker has fewer rights there than a person: it came by SSH with a key, so Windows lets it neither write to
 the event log nor use DPAPI.
 
 Test processes may share the machine with a whole suite: a time limit in a test has to leave room for PowerShell to start.

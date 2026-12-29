@@ -75,7 +75,7 @@ public sealed class TunnelTests : IAsyncLifetime
 
     [Theory]
     [InlineData("agent@laptop", HostKey, 5555, null)]
-    [InlineData("agent@192.168.1.7:2200", HostKey, 5555, null)]
+    [InlineData("agent@192.0.2.7:2200", HostKey, 5555, null)]
     [InlineData("laptop", HostKey, 5555, "target")]
     [InlineData("agent@-oProxyCommand=calc", HostKey, 5555, "target")]
     [InlineData("-oProxyCommand=calc@laptop", HostKey, 5555, "target")]

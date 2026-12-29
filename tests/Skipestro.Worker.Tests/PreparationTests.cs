@@ -11,6 +11,7 @@ using Skipestro.Worker.Updates;
 namespace Skipestro.Worker.Tests;
 
 /// <summary>Prepares releases, the real worker among them, which then tries itself with the fake herdr-core.</summary>
+[Trait("Needs", "Docker")]
 public sealed class PreparationTests : IAsyncLifetime
 {
     private const string NoWorkerExe = "A release holds the worker for Windows only.";

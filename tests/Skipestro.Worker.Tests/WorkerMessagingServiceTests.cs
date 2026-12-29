@@ -12,6 +12,7 @@ using Skipestro.Worker.Execution;
 
 namespace Skipestro.Worker.Tests;
 
+[Trait("Needs", "Docker")]
 public sealed class WorkerMessagingServiceTests : IAsyncLifetime
 {
     private readonly NatsServer _nats = new();

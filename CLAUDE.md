@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Skipestro: a master node schedules coding tasks onto worker nodes; each worker runs a session of a coding agent
 (Claude Code or Qwen Code) in a herdr terminal, in a git worktree, and reports back over NATS JetStream. What the code
-does and why is in the wiki below; work still to do is in the Forgejo issues.
+does and why is in the wiki below; work still to do is in the issues.
 
 ## Wiki
 
@@ -28,7 +28,7 @@ What these commands do not show (the test platform, analyzers as errors, central
 
 ## Issues and pull requests
 
-Issues and pull requests live on the project's Forgejo (`Its-my-diy/Skipestro`) and share one number sequence.
+Issues and pull requests share one number sequence.
 
 ## Conventions
 

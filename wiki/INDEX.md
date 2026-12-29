@@ -20,8 +20,8 @@
 >   about what changed.
 
 - [build-run.md](build-run.md) — build and test platform, analyzers as errors, central package versions,
-  CI's runner, the machine's old git
-- [testing.md](testing.md) — tests against real forges, what CI on Linux leaves out, containers the tests start, helpers shared across test
+  the two CI workflows, the machine's old git
+- [testing.md](testing.md) — tests against real forges, what CI leaves out, containers the tests start, helpers shared across test
   projects, test hosts, the fake herdr-core
 - [architecture.md](architecture.md) — projects and their dependencies, SQLite schemas and migrations,
   configuration binding
@@ -43,5 +43,4 @@
 - [deployment.md](deployment.md) — the master's service, workers on other machines and the tunnels to them, the
   `skipestro` command, node configuration, versions from GitVersion, publish and install scripts
 
-Work still to do is in the Forgejo issues; ideas not yet decided are on the
-[Roadmap](http://localhost:3300/Its-my-diy/Skipestro/wiki/Roadmap) page of the Forgejo wiki.
+Work still to do is in the issues; ideas not yet decided are on the Roadmap page of the wiki beside them, which is not this one.

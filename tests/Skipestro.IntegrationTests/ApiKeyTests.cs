@@ -10,6 +10,7 @@ using Skipestro.Messaging.Tests;
 namespace Skipestro.IntegrationTests;
 
 /// <summary>Who gets at the master's API and its MCP server.</summary>
+[Trait("Needs", "Docker")]
 public sealed class ApiKeyTests : IAsyncLifetime
 {
     private readonly NatsServer _nats = new();

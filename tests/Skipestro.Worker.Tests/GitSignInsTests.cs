@@ -18,6 +18,7 @@ internal sealed class FakeSignIns(GitSignIn? signIn = null) : IGitSignIns
     }
 }
 
+[Trait("Needs", "Docker")]
 public sealed class GitSignInsTests : IAsyncLifetime
 {
     private const string Remote = "https://forge.example/team/app.git";
