@@ -28,6 +28,8 @@ internal sealed class QwenAgent(IOptions<AgentsOptions> agents, ILogger<QwenAgen
 
     public string QuestionTool => "ask_user_question";
 
+    public bool ReadsInput => true;
+
     public WorkerComponent Check()
     {
         var options = agents.Value.ByName[Name];
@@ -55,6 +57,7 @@ internal sealed class QwenAgent(IOptions<AgentsOptions> agents, ILogger<QwenAgen
             "--auth-type=openai",
             $"--model={request.Model ?? options.Model}",
             $"--include-directories={folders.SystemPrompt}",
+            $"--input-file={folders.InputFile}",
             $"--allowed-tools={string.Join(',', options.AllowedTools.Count > 0 ? options.AllowedTools : [.. DefaultTools])}",
             $"--approval-mode={options.PermissionMode ?? "auto-edit"}",
         ];

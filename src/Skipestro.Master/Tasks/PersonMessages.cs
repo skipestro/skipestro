@@ -1,0 +1,78 @@
+using System.Data;
+using Dapper;
+
+namespace Skipestro.Master.Tasks;
+
+/// <summary>What a person wrote to a task's agent. Whoever sends it names it.</summary>
+public sealed record PersonMessage(string Id, string Text)
+{
+    public static PersonMessage New(string text) => new(Guid.NewGuid().ToString("N"), text);
+}
+
+/// <summary>
+/// The messages of people in a task's log. One is unread until its worker says that the agent took it up or, for one given with
+/// the prompt of a session, until that session starts. What a run leaves unread is given with the next one.
+/// </summary>
+internal static class PersonMessages
+{
+    /// <summary>Adds a message; false if it is there already.</summary>
+    public static async Task<bool> AddAsync(IDbTransaction transaction, string taskId, PersonMessage message, bool withPrompt, DateTimeOffset at) =>
+        await transaction.Connection!.ExecuteAsync(
+            """
+            INSERT INTO task_events (task_id, message_id, kind, summary, text, occurred_at, with_prompt)
+            VALUES (@taskId, @Id, @kind, @summary, @text, @at, @withPrompt)
+            ON CONFLICT DO NOTHING
+            """,
+            new
+            {
+                taskId,
+                message.Id,
+                kind = TaskEvents.PersonMessage,
+                summary = message.Text.Length > TaskEvents.MaxSummaryLength ? message.Text[..TaskEvents.MaxSummaryLength] : message.Text,
+                text = message.Text.Length > TaskEvents.MaxSummaryLength ? message.Text : null,
+                at = at.ToString("O"),
+                withPrompt,
+            },
+            transaction) > 0;
+
+    /// <summary>The unread messages, for the prompt of the run about to begin; null if there are none.</summary>
+    public static async Task<string?> GiveWithPromptAsync(IDbTransaction transaction, string taskId)
+    {
+        var texts = (await transaction.Connection!.QueryAsync<string>(
+            """
+            SELECT COALESCE(text, summary) FROM task_events
+            WHERE task_id = @taskId AND kind = @kind AND read_at IS NULL AND with_prompt = 0 ORDER BY id
+            """,
+            new { taskId, kind = TaskEvents.PersonMessage },
+            transaction)).ToList();
+        if (texts.Count == 0)
+        {
+            return null;
+        }
+
+        await transaction.Connection!.ExecuteAsync(
+            "UPDATE task_events SET with_prompt = 1 WHERE task_id = @taskId AND kind = @kind AND read_at IS NULL",
+            new { taskId, kind = TaskEvents.PersonMessage },
+            transaction);
+        return string.Join("\n\n", texts);
+    }
+
+    /// <summary>How many characters of the task's messages no agent has read.</summary>
+    public static Task<long> UnreadLengthAsync(IDbConnection connection, string taskId) =>
+        connection.ExecuteScalarAsync<long>(
+            "SELECT COALESCE(SUM(LENGTH(COALESCE(text, summary))), 0) FROM task_events WHERE task_id = @taskId AND kind = @kind AND read_at IS NULL",
+            new { taskId, kind = TaskEvents.PersonMessage });
+
+    public static Task MarkReadAsync(IDbTransaction transaction, string taskId, string messageId, DateTimeOffset at) =>
+        transaction.Connection!.ExecuteAsync(
+            "UPDATE task_events SET read_at = @at WHERE task_id = @taskId AND kind = @kind AND message_id = @messageId AND read_at IS NULL",
+            new { taskId, messageId, kind = TaskEvents.PersonMessage, at = at.ToString("O") },
+            transaction);
+
+    /// <summary>Marks what was given with a prompt as read, now that a session has started with it.</summary>
+    public static Task MarkPromptReadAsync(IDbTransaction transaction, string taskId, DateTimeOffset at) =>
+        transaction.Connection!.ExecuteAsync(
+            "UPDATE task_events SET read_at = @at WHERE task_id = @taskId AND kind = @kind AND with_prompt = 1 AND read_at IS NULL",
+            new { taskId, kind = TaskEvents.PersonMessage, at = at.ToString("O") },
+            transaction);
+}

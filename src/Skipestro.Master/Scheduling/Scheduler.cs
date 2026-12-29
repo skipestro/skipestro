@@ -108,6 +108,7 @@ public sealed class Scheduler(
                     id = task.Id,
                 },
                 transaction);
+            var unread = await PersonMessages.GiveWithPromptAsync(transaction, task.Id);
             var model = task.Model ?? ModelFor(agent, task.Workspace is not null);
             await TaskSessions.OpenAsync(transaction, task.Id, task.Assignment, worker.Id, agent, model, timeProvider.GetUtcNow());
             await outbox.EnqueueAsync(
@@ -115,7 +116,7 @@ public sealed class Scheduler(
                 Subjects.WorkerCommands(worker.Id),
                 MessageTypes.AssignTask,
                 task.Id,
-                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories), Model: model, Assignment: task.Assignment, Agent: agent, Workspace: task.Workspace));
+                new AssignTask(task.Id, repositories, task.Title, Prompt(task, repositories, unread), Model: model, Assignment: task.Assignment, Agent: agent, Workspace: task.Workspace));
             await TaskEvents.AddAsync(transaction, task.Id, TaskEvents.Assigned, worker.Id, timeProvider.GetUtcNow());
 
             worker.Idle = false;
@@ -139,9 +140,10 @@ public sealed class Scheduler(
 
     /// <summary>
     /// The task's description, followed for a workspace task by what its working copy holds, and by the
-    /// message left for its next session: a review whose worker is gone, or a person's note on a retry.
+    /// message left for its next session: a review whose worker is gone, or a person's note on a retry. What people
+    /// wrote to its agent and none has read comes last.
     /// </summary>
-    private static string Prompt(QueuedRow task, IReadOnlyList<TaskRepository> repositories)
+    private static string Prompt(QueuedRow task, IReadOnlyList<TaskRepository> repositories, string? unread)
     {
         var prompt = new StringBuilder(task.Description);
         if (task.Workspace is not null)
@@ -152,6 +154,11 @@ public sealed class Scheduler(
         if (task.PendingMessage is not null)
         {
             prompt.Append("\n\n").Append(task.PendingMessage);
+        }
+
+        if (unread is not null)
+        {
+            prompt.Append("\n\nA person has written about this task:\n\n").Append(unread);
         }
 
         return prompt.ToString();

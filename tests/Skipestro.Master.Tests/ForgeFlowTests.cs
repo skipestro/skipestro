@@ -515,7 +515,8 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         var noted = (await CommandsAsync(MessageTypes.AssignTask))[^1].Envelope.PayloadAs<AssignTask>();
         Assert.Equal($"{task.Description}\n\n{TaskStore.RetryNote}Run the integration tests too.", noted.Description);
 
-        await ResultAsync(task.Id, 2, new TaskResult(task.Id, TaskOutcome.Failed, [], Error: "boom"));
+        await ApplyAsync(task.Id, 2, MessageTypes.TaskProgress, new TaskProgress(task.Id, ProgressKind.SessionStarted, SessionId: "s-2"));
+        await ResultAsync(task.Id, 3, new TaskResult(task.Id, TaskOutcome.Failed, [], Error: "boom"));
         Assert.Equal(RetryOutcome.Queued, await _tasks.RetryAsync(task.Id, Ct, " "));
         await _scheduler.AssignQueuedAsync(Ct);
         Assert.Equal(task.Description, (await CommandsAsync(MessageTypes.AssignTask))[^1].Envelope.PayloadAs<AssignTask>().Description);
@@ -1261,9 +1262,11 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         return task;
     }
 
-    private async Task<InboxDecision> ResultAsync(string taskId, long seq, TaskResult result) =>
+    private Task<InboxDecision> ResultAsync(string taskId, long seq, TaskResult result) => ApplyAsync(taskId, seq, MessageTypes.TaskResult, result);
+
+    private async Task<InboxDecision> ApplyAsync<T>(string taskId, long seq, string type, T payload) =>
         await _inbox.ProcessAsync(
-            new Envelope(Guid.NewGuid(), "w1", taskId, seq, MessageTypes.TaskResult, Protocol.Version, DateTimeOffset.UtcNow, ProtocolJson.ToElement(await TestEvents.CurrentAsync(_db.Database, taskId, result, Ct))),
+            new Envelope(Guid.NewGuid(), "w1", taskId, seq, type, Protocol.Version, DateTimeOffset.UtcNow, ProtocolJson.ToElement(await TestEvents.CurrentAsync(_db.Database, taskId, payload, Ct))),
             _events.HandleAsync,
             Ct);
 

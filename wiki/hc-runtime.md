@@ -25,6 +25,16 @@ before each run, never picked up again.
 
 The turn ends with the session's `Stop` hook.
 
+## What the agent writes and is told
+
+The text comes from the `MessageDisplay` hook, which both agents have but fill differently: Claude Code gives each new piece with its number and waits
+for the hook before it shows the piece, Qwen Code gives all there is so far and runs the hooks beside each other, so that an older one may end last.
+`TurnEvents` puts either together and holds back what comes after an unfinished message, so that a question does not come before the text that leads to it.
+
+Only Qwen Code takes a message in the midst of a turn, from a file it watches (`--input-file`). `hc send` is no way to do it: it types into the
+composer, where the text may stay unsent although herdr-core reports success. That a message was read is told by `UserPromptSubmit`, whose prompt is
+compared with the messages handed over, since the agent gives them no id. Whatever is unread when the turn ends, with Claude Code everything, begins one more turn.
+
 ## Questions to a person
 
 The agent asks in the terminal, as it always does, and its turn goes on once answered. Until then the task stays

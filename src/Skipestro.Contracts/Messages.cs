@@ -96,6 +96,12 @@ public sealed record AssignTask(
 public sealed record ContinueTask(string TaskId, string Message);
 
 /// <summary>
+/// Master to worker: a person's message for the agent of a task that the worker runs or is about to run. A worker that has ended the
+/// run drops it: the master, not told that it was read, gives it again with the next run.
+/// </summary>
+public sealed record TellAgent(string TaskId, string MessageId, string Text, int Assignment);
+
+/// <summary>
 /// Master to worker: the task has ended for good; drop its working copy, stopping a run that has begun first. With
 /// an <paramref name="Assignment"/>, only a copy the worker holds under that number.
 /// </summary>
@@ -123,13 +129,28 @@ public enum ProgressKind
     ToolUse,
 }
 
-/// <summary>Worker to master: something happened while a task runs.</summary>
+/// <summary>
+/// Worker to master: something happened while a task runs. The <paramref name="Summary"/> of an agent's message is the whole of it, but
+/// for one longer than <see cref="TaskResult.MaxReportLength"/>, and <paramref name="MessageId"/> that of its <see cref="MessageDraft"/>s, if there were any.
+/// The <paramref name="Detail"/> of a tool call says what it is on, such as a file or a command.
+/// </summary>
 public sealed record TaskProgress(
     string TaskId,
     ProgressKind Kind,
     string? Summary = null,
     string? SessionId = null,
-    int Assignment = 0);
+    int Assignment = 0,
+    string? MessageId = null,
+    string? Detail = null);
+
+/// <summary>Worker to master: the agent has taken up a message that came with <see cref="TellAgent"/>.</summary>
+public sealed record MessageRead(string TaskId, string MessageId, int Assignment = 0);
+
+/// <summary>
+/// Published by a worker as a core NATS message while its agent writes: all there is of the message so far. It is kept nowhere, and one that
+/// is lost does no harm, since the next has it too and the whole message comes as <see cref="TaskProgress"/>.
+/// </summary>
+public sealed record MessageDraft(string TaskId, string MessageId, string Text, int Assignment = 0);
 
 /// <summary>How a task run ended.</summary>
 public enum TaskOutcome

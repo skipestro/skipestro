@@ -91,6 +91,20 @@ internal static class WorkerSchema
             -- Null for a task on one repository alone, and for any from before.
             ALTER TABLE local_tasks ADD COLUMN workspace TEXT;
             """),
+        new(
+            18,
+            "messages for the agent",
+            """
+            -- What a person wrote to the agent of a task and it has not taken up yet, in the order it came.
+            CREATE TABLE local_messages (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                task_id    TEXT NOT NULL,
+                message_id TEXT NOT NULL,
+                assignment INTEGER NOT NULL,
+                text       TEXT NOT NULL,
+                UNIQUE (task_id, message_id)
+            );
+            """),
     ];
 }
 

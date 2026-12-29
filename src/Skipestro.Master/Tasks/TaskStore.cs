@@ -199,6 +199,11 @@ public sealed class TaskStore(SqliteDatabase database, TimeProvider timeProvider
 
         await connection.ExecuteAsync("DELETE FROM task_changes WHERE task_id = @id", new { id }, transaction);
         await TaskEvents.AddAsync(transaction, id, TaskEvents.Retried, string.IsNullOrWhiteSpace(note) ? null : note.Trim(), timeProvider.GetUtcNow());
+        if (!string.IsNullOrWhiteSpace(note))
+        {
+            await PersonMessages.AddAsync(transaction, id, PersonMessage.New(note.Trim()), withPrompt: true, timeProvider.GetUtcNow());
+        }
+
         await transaction.CommitAsync(cancellationToken);
         return RetryOutcome.Queued;
     }

@@ -26,6 +26,9 @@ public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> 
             case MessageTypes.ContinueTask:
                 await ContinueAsync(envelope.PayloadAs<ContinueTask>(), transaction);
                 break;
+            case MessageTypes.TellAgent:
+                await TellAsync(envelope.PayloadAs<TellAgent>(), transaction);
+                break;
             case MessageTypes.ReleaseTask:
                 await ReleaseAsync(envelope.PayloadAs<ReleaseTask>(), transaction);
                 break;
@@ -75,6 +78,7 @@ public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> 
 
         if (stored > 0)
         {
+            await LocalMessages.DropAsync(transaction, assign.TaskId, before: assign.Assignment);
             logger.LogInformation("Accepted task {TaskId}: {Title}", assign.TaskId, assign.Title);
             return;
         }
@@ -119,6 +123,28 @@ public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> 
             logger.LogWarning("Cannot continue task {TaskId}: it is not a finished task of this worker.", command.TaskId);
             return;
         }
+    }
+
+    /// <summary>
+    /// Keeps a message until the agent takes it up. Once the run has ended nothing here would give it to the agent, while the master, which
+    /// learns with the result that it was not read, does.
+    /// </summary>
+    private async Task TellAsync(TellAgent command, IDbTransaction transaction)
+    {
+        var held = await transaction.Connection!.ExecuteScalarAsync<long>(
+            """
+            SELECT COUNT(*) FROM local_tasks
+            WHERE task_id = @TaskId AND ((status IN (@pending, @running) AND assignment = @Assignment) OR replacement IS NOT NULL)
+            """,
+            new { command.TaskId, command.Assignment, pending = LocalTaskStatus.Pending, running = LocalTaskStatus.Running },
+            transaction);
+        if (held == 0)
+        {
+            logger.LogInformation("A message for task {TaskId} is left to the master: no run of it goes on here.", command.TaskId);
+            return;
+        }
+
+        await LocalMessages.AddAsync(transaction, command);
     }
 
     /// <summary>
@@ -215,6 +241,7 @@ public sealed class WorkerCommandApplier(Outbox outbox, IOptions<WorkerOptions> 
                 "UPDATE local_tasks SET status = @finished, updated_at = @now WHERE task_id = @TaskId",
                 new { command.TaskId, finished = LocalTaskStatus.Finished, now = Now() },
                 transaction);
+            await LocalMessages.DropAsync(transaction, command.TaskId);
         }
 
         await outbox.EnqueueAsync(

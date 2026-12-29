@@ -78,9 +78,10 @@ public sealed class TaskReview(SqliteDatabase database, IForgeRegistry forges, T
 
     /// <summary>
     /// Sends the task back to its session with remarks, or to the queue if its worker is gone. The remarks are also
-    /// left as a comment on its pull requests, for whoever reads them later.
+    /// left as a comment on its pull requests, for whoever reads them later. In the conversation with the agent they stand under
+    /// <paramref name="messageId"/>.
     /// </summary>
-    public Task<ReviewDecision> SendBackAsync(string id, string? remarks, CancellationToken cancellationToken) =>
+    public Task<ReviewDecision> SendBackAsync(string id, string? remarks, CancellationToken cancellationToken, string? messageId = null) =>
         DecideAsync(
             id,
             async changes =>
@@ -90,7 +91,12 @@ public sealed class TaskReview(SqliteDatabase database, IForgeRegistry forges, T
                     return Refused("Say what is to be changed.");
                 }
 
-                var outcome = await control.SendBackAsync(id, Remarks + remarks.Trim(), null, cancellationToken);
+                var outcome = await control.SendBackAsync(
+                    id,
+                    Remarks + remarks.Trim(),
+                    null,
+                    cancellationToken,
+                    messageId is null ? PersonMessage.New(remarks.Trim()) : new PersonMessage(messageId, remarks.Trim()));
                 if (outcome != ControlOutcome.Done)
                 {
                     return new ReviewDecision(outcome);

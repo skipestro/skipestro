@@ -11,7 +11,7 @@ internal static class HookEvents
 {
     public const string Command = "hook";
 
-    private static readonly string[] Events = ["SessionStart", "PreToolUse", "Notification", "Stop", "StopFailure"];
+    private static readonly string[] Events = ["SessionStart", "UserPromptSubmit", "MessageDisplay", "PreToolUse", "Notification", "Stop", "StopFailure"];
 
     private static string Program => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Skipestro.Worker.exe" : "Skipestro.Worker");
 

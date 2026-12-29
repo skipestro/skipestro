@@ -448,6 +448,7 @@ public sealed class MasterTests : IAsyncLifetime
                 ("Continued", "In its session on w1."),
                 ("Result:Failed", "Broke."),
                 ("Retried", "Try the other way."),
+                ("PersonMessage", "Try the other way."),
             ],
             (await _tasks.GetEventsAsync(task.Id, Ct)).Select(e => (e.Kind, e.Summary)));
     }

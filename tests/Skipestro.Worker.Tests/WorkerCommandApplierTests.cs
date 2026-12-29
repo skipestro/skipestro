@@ -194,6 +194,46 @@ public sealed class WorkerCommandApplierTests
         await using var connection = await db.Database.OpenAsync(Ct);
         Assert.Null(await connection.ExecuteScalarAsync<string?>("SELECT replacement FROM local_tasks"));
     }
+
+    [Theory]
+    [InlineData(LocalTaskStatus.Pending, 1, 1)]
+    [InlineData(LocalTaskStatus.Running, 1, 1)]
+    [InlineData(LocalTaskStatus.Running, 2, 0)]
+    [InlineData(LocalTaskStatus.Stopping, 1, 0)]
+    [InlineData(LocalTaskStatus.Finished, 1, 0)]
+    public async Task Message_is_kept_only_for_a_run_that_can_still_give_it_to_its_agent(string status, int assignment, int kept)
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        await ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main", "agent/t1")], "Fix", "", Assignment: 1));
+        await SetStatusAsync(db, status);
+
+        await ApplyAsync(db, MessageTypes.TellAgent, new TellAgent("t1", "p-1", "Rename it.", assignment));
+
+        Assert.Equal(kept, await MessagesAsync(db));
+    }
+
+    [Fact]
+    public async Task Message_goes_with_the_stop_of_a_task_not_yet_started_or_with_a_newer_assignment()
+    {
+        await using var db = await TestDatabase.CreateAsync([.. WorkerSchema.Migrations]);
+        var assign = new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main", "agent/t1")], "Fix", "", Assignment: 1);
+        await ApplyAsync(db, MessageTypes.AssignTask, assign);
+        await ApplyAsync(db, MessageTypes.TellAgent, new TellAgent("t1", "p-1", "Rename it.", 1));
+        await ApplyAsync(db, MessageTypes.CancelTask, new CancelTask("t1"));
+        Assert.Equal(0, await MessagesAsync(db));
+
+        await ApplyAsync(db, MessageTypes.AssignTask, assign with { Assignment = 2 });
+        await ApplyAsync(db, MessageTypes.TellAgent, new TellAgent("t1", "p-2", "Rename it.", 2));
+        await ApplyAsync(db, MessageTypes.AssignTask, assign with { Assignment = 3 });
+        Assert.Equal(0, await MessagesAsync(db));
+    }
+
+    private static async Task<long> MessagesAsync(TestDatabase db)
+    {
+        await using var connection = await db.Database.OpenAsync(Ct);
+        return await connection.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM local_messages");
+    }
+
     private Task AssignAsync(TestDatabase db) =>
         ApplyAsync(db, MessageTypes.AssignTask, new AssignTask("t1", [new TaskRepository("app", "ssh://forge/app.git", "main", "agent/t1")], "Fix", ""));
 

@@ -21,6 +21,7 @@ public sealed class MasterMessagingService(
     WorkerRegistry registry,
     WorkerReconciler reconciler,
     GitSignIns signIns,
+    AgentDrafts drafts,
     ILogger<MasterMessagingService> logger) : BackgroundService
 {
     private static readonly TimeSpan ConnectRetryDelay = TimeSpan.FromSeconds(1);
@@ -40,6 +41,7 @@ public sealed class MasterMessagingService(
             AnswerChecksAsync(stoppingToken),
             AnswerGitSignInsAsync(stoppingToken),
             RecordHeartbeatsAsync(stoppingToken),
+            FollowDraftsAsync(stoppingToken),
             EnvelopeConsumer.RunAsync(consumer, inboxProcessor, eventHandler.HandleAsync, logger, stoppingToken, senderOf: Subjects.EventSender));
     }
 
@@ -69,6 +71,30 @@ public sealed class MasterMessagingService(
             catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
             {
                 logger.LogWarning(ex, "Could not record the heartbeat of worker {WorkerId}.", workerId);
+            }
+        }
+    }
+
+    /// <summary>Keeps up with what agents are writing. Whose agent it is the subject tells, as for a heartbeat.</summary>
+    private async Task FollowDraftsAsync(CancellationToken stoppingToken)
+    {
+        await foreach (var message in nats.SubscribeAsync(
+            Subjects.AllDrafts,
+            serializer: NatsRawSerializer<byte[]>.Default,
+            cancellationToken: stoppingToken))
+        {
+            if (Subjects.DraftSender(message.Subject) is not { } workerId)
+            {
+                continue;
+            }
+
+            try
+            {
+                drafts.Set(workerId, ProtocolJson.Deserialize<MessageDraft>(message.Data ?? []));
+            }
+            catch (JsonException)
+            {
+                logger.LogDebug("Malformed draft from {WorkerId} ignored.", workerId);
             }
         }
     }

@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-using System.Text.Json.Nodes;
+using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Skipestro.Contracts;
 using Skipestro.Worker.Components;
@@ -62,12 +62,13 @@ internal sealed class HcAgentRuntime(
 
         _transcript = null;
         var folder = Directory.CreateTempSubdirectory("skipestro-session-").FullName;
+        var folders = new TurnFolders(folder, Path.Combine(folder, "events"), Path.Combine(folder, "system-prompt"));
         string? terminal = null;
         try
         {
-            terminal = await StartAsync(agent, request, folder, cancellationToken);
+            terminal = await StartAsync(agent, request, folders, cancellationToken);
             logger.LogInformation("Session of {Directory} runs in terminal {Terminal}.", request.WorkingDirectory, terminal);
-            await foreach (var agentEvent in FollowAsync(agent, terminal, folder, cancellationToken))
+            await foreach (var agentEvent in FollowAsync(agent, request, terminal, folders, cancellationToken))
             {
                 if (agentEvent.IsFinal && _transcript is not null)
                 {
@@ -87,19 +88,18 @@ internal sealed class HcAgentRuntime(
         }
     }
 
-    private async Task<string> StartAsync(ITerminalAgent agent, AgentRunRequest request, string folder, CancellationToken cancellationToken)
+    private async Task<string> StartAsync(ITerminalAgent agent, AgentRunRequest request, TurnFolders folders, CancellationToken cancellationToken)
     {
-        var folders = new TurnFolders(
-            folder,
-            Directory.CreateDirectory(Path.Combine(folder, "events")).FullName,
-            Directory.CreateDirectory(Path.Combine(folder, "system-prompt")).FullName);
+        Directory.CreateDirectory(folders.Events);
+        Directory.CreateDirectory(folders.SystemPrompt);
+        await File.WriteAllTextAsync(folders.InputFile, "", cancellationToken);
 
         // The component of an agent is what runs the session, or another it has no use for.
         var tools = components.ReadInstalled().Where(t => agents.All(a => a.Name != t.Name)).ToList();
         await File.WriteAllTextAsync(folders.SystemPromptFile, AgentRules.With(tools), cancellationToken);
         if (request.Prompt.Length > LongestPromptArgument)
         {
-            folders = folders with { Prompt = Directory.CreateDirectory(Path.Combine(folder, "prompt")).FullName };
+            folders = folders with { Prompt = Directory.CreateDirectory(Path.Combine(folders.Files, "prompt")).FullName };
             var promptFile = Path.Combine(folders.Prompt, "message.md");
             await File.WriteAllTextAsync(promptFile, request.Prompt, cancellationToken);
             request = request with { Prompt = $"This message was too long to pass directly. Read all of it from `{promptFile}` and act on it as if it stood here." };
@@ -129,13 +129,17 @@ internal sealed class HcAgentRuntime(
     }
 
     /// <summary>Turns what the hooks report into events until the turn ends, or the terminal does.</summary>
-    private async IAsyncEnumerable<AgentEvent> FollowAsync(ITerminalAgent agent, string terminal, string folder, [EnumeratorCancellation] CancellationToken cancellationToken)
+    private async IAsyncEnumerable<AgentEvent> FollowAsync(
+        ITerminalAgent agent,
+        AgentRunRequest request,
+        string terminal,
+        TurnFolders folders,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var events = Path.Combine(folder, "events");
+        var turn = new TurnEvents(agent.QuestionTool, request.WorkingDirectory);
         var started = TimeProvider.System.GetTimestamp();
         var checkedAt = started;
-        string? sessionId = null;
-        string? lastTool = null;
+        var handed = new HashSet<string>(StringComparer.Ordinal);
 
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -152,28 +156,30 @@ internal sealed class HcAgentRuntime(
                 checkedAt = TimeProvider.System.GetTimestamp();
             }
 
-            foreach (var input in HookEvents.Collect(events))
+            turn.Add(HookEvents.Collect(folders.Events));
+            foreach (var agentEvent in turn.Take())
             {
-                _transcript = (string?)input["transcript_path"] ?? _transcript;
-                foreach (var agentEvent in Translate(input, agent.QuestionTool, sessionId, lastTool))
+                _transcript = turn.Transcript ?? _transcript;
+                yield return agentEvent;
+                if (agentEvent.IsFinal)
                 {
-                    sessionId = agentEvent.SessionId ?? sessionId;
-                    lastTool = agentEvent.Name ?? lastTool;
-                    yield return agentEvent;
-                    if (agentEvent.IsFinal)
-                    {
-                        yield break;
-                    }
+                    yield break;
                 }
+            }
+
+            _transcript = turn.Transcript ?? _transcript;
+            if (agent.ReadsInput && request.Messages is not null && turn.SessionId is not null)
+            {
+                await HandOverAsync(request.Messages, handed, turn, folders.InputFile, cancellationToken);
             }
 
             if (ended is not null)
             {
-                yield return new AgentEvent(AgentEvent.Error, sessionId, Message: ended);
+                yield return new AgentEvent(AgentEvent.Error, turn.SessionId, Message: ended);
                 yield break;
             }
 
-            if (sessionId is null && TimeProvider.System.GetElapsedTime(started) >= options.Value.StartTimeout)
+            if (turn.SessionId is null && TimeProvider.System.GetElapsedTime(started) >= options.Value.StartTimeout)
             {
                 yield return new AgentEvent(AgentEvent.Error, Message: await NotStartedAsync(terminal, cancellationToken));
                 yield break;
@@ -182,48 +188,44 @@ internal sealed class HcAgentRuntime(
             await Task.Delay(PollInterval, CancellationToken.None);
         }
 
-        yield return new AgentEvent(AgentEvent.Cancelled, sessionId);
+        yield return new AgentEvent(AgentEvent.Cancelled, turn.SessionId);
     }
 
-    /// <summary>The events of one hook's input, given the session and the last tool known so far.</summary>
-    private static IEnumerable<AgentEvent> Translate(JsonNode input, string questionTool, string? sessionId, string? lastTool)
+    /// <summary>Gives the agent what a person has written since the last call. What it does not take up before its turn ends stays unread.</summary>
+    private async Task HandOverAsync(
+        Func<CancellationToken, Task<IReadOnlyList<PersonMessage>>> messages,
+        HashSet<string> handed,
+        TurnEvents turn,
+        string inputFile,
+        CancellationToken cancellationToken)
     {
-        var session = (string?)input["session_id"];
-        var text = (string?)input["last_assistant_message"];
-        switch ((string?)input["hook_event_name"])
+        try
         {
-            // Also sent when the session's context is compacted.
-            case "SessionStart" when session != sessionId:
-                yield return new AgentEvent(AgentEvent.SessionStarted, session);
-                break;
-
-            case "PreToolUse":
-                var tool = (string?)input["tool_name"];
-                yield return new AgentEvent(AgentEvent.ToolUse, Name: tool);
-                if (tool == questionTool)
+            foreach (var message in await messages(cancellationToken))
+            {
+                if (handed.Contains(message.Id))
                 {
-                    yield return new AgentEvent(AgentEvent.AgentMessage, Text: TerminalWait.Question);
+                    continue;
                 }
 
-                break;
-
-            // A question is followed by one too, though it needs no permission.
-            case "Notification" when (string?)input["notification_type"] == "permission_prompt" && lastTool != questionTool:
-                yield return new AgentEvent(AgentEvent.AgentMessage, Text: TerminalWait.Permission + (string?)input["message"]);
-                break;
-
-            case "Stop":
-                if (!string.IsNullOrWhiteSpace(text))
+                // In one write, as the agent may read the file at any time.
+                var line = JsonSerializer.SerializeToUtf8Bytes(new { type = "submit", text = message.Text });
+                await using (var file = new FileStream(inputFile, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
                 {
-                    yield return new AgentEvent(AgentEvent.AgentMessage, Text: text);
+                    await file.WriteAsync((byte[])[.. line, (byte)'\n'], CancellationToken.None);
                 }
 
-                yield return new AgentEvent(AgentEvent.Result, session, text, IsError: false, Subtype: "success");
-                break;
-
-            case "StopFailure":
-                yield return new AgentEvent(AgentEvent.Result, session, text, IsError: true, Subtype: (string?)input["error"]);
-                break;
+                handed.Add(message.Id);
+                turn.Expect(message);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The loop that called ends the turn.
+        }
+        catch (IOException ex)
+        {
+            logger.LogWarning(ex, "Could not hand a message to the agent; trying again.");
         }
     }
 

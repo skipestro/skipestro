@@ -107,6 +107,7 @@ public sealed class NatsAccess(IOptions<MasterOptions> options)
         [
             Subjects.AllEventsOf(id),
             Subjects.WorkerHeartbeat(id),
+            Subjects.WorkerDraft(id),
             Subjects.Registration(id),
             Subjects.Check(id),
             Subjects.GitSignIn(id),

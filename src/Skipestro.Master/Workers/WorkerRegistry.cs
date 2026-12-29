@@ -145,7 +145,7 @@ public sealed class WorkerRegistry(SqliteDatabase database, IOptions<MasterOptio
             LEFT JOIN tasks t ON t.id = (SELECT t2.id FROM tasks t2 JOIN task_sessions s ON s.task_id = t2.id AND s.ended_at IS NULL
                                          WHERE s.worker_id = w.id AND t2.status IN @occupying
                                          ORDER BY t2.updated_at DESC LIMIT 1)
-            LEFT JOIN task_events e ON e.id = (SELECT MAX(id) FROM task_events WHERE task_id = t.id)
+            LEFT JOIN task_events e ON e.id = (SELECT MAX(id) FROM task_events WHERE task_id = t.id AND kind <> 'PersonMessage')
             ORDER BY w.id
             """,
             new

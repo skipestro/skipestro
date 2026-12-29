@@ -101,19 +101,27 @@ public sealed class QwenAgentTests : IDisposable
     }
 
     [Fact]
+    public async Task Message_written_during_the_turn_is_handed_to_the_agent_and_reported_as_read()
+    {
+        var events = await RunAsync("talk", new AgentRunRequest("qwen", "Fix it", _root, Messages: _ => Task.FromResult<IReadOnlyList<PersonMessage>>([new PersonMessage("p-1", "Файл \"a\".\nВсё.")])));
+
+        // On a slow machine the first message may be whole by the time the worker looks.
+        Assert.All(events.Where(e => e.Type == AgentEvent.Draft), d => Assert.Equal(("m-1", "Which"), (d.MessageId, d.Text)));
+        Assert.Equal(
+            [
+                (AgentEvent.SessionStarted, null, null),
+                (AgentEvent.AgentMessage, "m-1", "Which file?"),
+                (AgentEvent.MessageRead, "p-1", null),
+                (AgentEvent.AgentMessage, null, "Heard: Файл \"a\".\nВсё."),
+                (AgentEvent.Result, null, "Heard: Файл \"a\".\nВсё."),
+            ],
+            events.Where(e => e.Type != AgentEvent.Draft).Select(e => (e.Type, e.MessageId, e.Text)));
+    }
+
+    [Fact]
     public async Task Hooks_of_the_session_become_events_until_its_turn_ends()
     {
-        _options.Environment["FAKE_HC_MODE"] = "success";
-        var hcOptions = Options.Create(new HcOptions { Command = "dotnet", Arguments = [Path.Combine(AppContext.BaseDirectory, "Skipestro.FakeHc.dll"), Path.Combine(_root, "requests.log")] });
-        await using var hc = new HcClient(hcOptions, NullLogger<HcClient>.Instance);
-        using var components = new TestComponents();
-        var runtime = new HcAgentRuntime(hc, hcOptions, [Agent()], components.Checker(), Options.Create(new WorkerOptions { Id = "w1" }), NullLogger<HcAgentRuntime>.Instance);
-
-        var events = new List<AgentEvent>();
-        await foreach (var agentEvent in runtime.RunAsync(new AgentRunRequest("qwen", "Fix it", _root), Ct))
-        {
-            events.Add(agentEvent);
-        }
+        var events = await RunAsync("success", new AgentRunRequest("qwen", "Fix it", _root));
 
         var shown = events.Where(e => e.Type is AgentEvent.ToolUse or AgentEvent.AgentMessage).Select(e => e.Name ?? e.Text);
         Assert.Equal(
@@ -135,6 +143,23 @@ public sealed class QwenAgentTests : IDisposable
 
         Assert.Equal([("u-1", "m", 3L), ("u-3", "m", 4L)], agent.ReadUsage(transcript).Select(u => (u.MessageId!, u.Model!, u.InputTokens!.Value)));
         Assert.Empty(agent.ReadUsage(transcript));
+    }
+
+    private async Task<List<AgentEvent>> RunAsync(string mode, AgentRunRequest request)
+    {
+        _options.Environment["FAKE_HC_MODE"] = mode;
+        var hcOptions = Options.Create(new HcOptions { Command = "dotnet", Arguments = [Path.Combine(AppContext.BaseDirectory, "Skipestro.FakeHc.dll"), Path.Combine(_root, "requests.log")] });
+        await using var hc = new HcClient(hcOptions, NullLogger<HcClient>.Instance);
+        using var components = new TestComponents();
+        var runtime = new HcAgentRuntime(hc, hcOptions, [Agent()], components.Checker(), Options.Create(new WorkerOptions { Id = "w1" }), NullLogger<HcAgentRuntime>.Instance);
+
+        var events = new List<AgentEvent>();
+        await foreach (var agentEvent in runtime.RunAsync(request, Ct))
+        {
+            events.Add(agentEvent);
+        }
+
+        return events;
     }
 
     private QwenAgent Agent() =>

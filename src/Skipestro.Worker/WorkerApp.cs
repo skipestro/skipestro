@@ -52,6 +52,7 @@ public static class WorkerApp
         AddAgents(builder, options);
         builder.Services.AddSingleton<WorkerCommandApplier>();
         builder.Services.AddSingleton<WorkerGate>();
+        builder.Services.AddSingleton<IDraftSender, DraftSender>();
         builder.Services.AddHostedService<WorkerMessagingService>();
         builder.Services.AddHostedService<TaskExecutor>();
         return builder.Build();

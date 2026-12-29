@@ -105,6 +105,19 @@ public sealed class FullCycleTests : IAsyncLifetime, IDisposable
             var run = (await client.GetFromJsonAsync<TaskRunView>($"/tasks/{task.Id}/runs/{Assert.Single(details.Runs).Number}", ApiJson, ct))!;
             Assert.Equal(("Done on haiku.", change.CommitSha), (run.Report, Assert.Single(run.Changes).CommitSha));
 
+            // Written to in review, the agent works again once told that it may.
+            var chat = (await client.GetFromJsonAsync<ChatView>($"/tasks/{task.Id}/chat", ApiJson, ct))!;
+            Assert.Equal((ChatKinds.Task, "Write fake-agent.txt."), (chat.Items[0].Kind, chat.Items[0].Text));
+            Assert.Contains(chat.Items, i => i is { Kind: ChatKinds.Agent, Text: "Done on haiku." });
+            var message = new SendMessageRequest("p-1", "Once more.");
+            Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync($"/tasks/{task.Id}/messages", message, ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync($"/tasks/{task.Id}/messages", message with { Resume = true }, ct)).StatusCode);
+            await WaitUntilAsync(
+                async () => (await client.GetFromJsonAsync<ChatView>($"/tasks/{task.Id}/chat?after={chat.Items[^1].Id}", ApiJson, ct))!
+                    is { Status: SwarmTaskStatus.InReview } later && later.Items.Any(i => i is { Kind: ChatKinds.Person, MessageId: "p-1", ReadAt: not null }),
+                ct);
+            Assert.EndsWith("Once more.", _repo.Git("show", $"{change.Branch}:fake-agent.txt").TrimEnd(), StringComparison.Ordinal);
+
             var workerList = await client.GetStringAsync(new Uri("/workers", UriKind.Relative), TestContext.Current.CancellationToken);
             Assert.Contains("\"components\":[{\"name\":\"claude\",\"kind\":\"agent\",\"version\":null,\"detail\":\"API key\"", workerList, StringComparison.Ordinal);
 

@@ -79,21 +79,55 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
             id,
             [SwarmTaskStatus.Stopped],
             requireConfirmed: true,
+            CarryOnAsync,
+            cancellationToken);
+
+    /// <summary>
+    /// Gives a person's message to the agent of a task: one that is queued has it in its prompt, one at work in the midst of its turn or as the
+    /// next, and one that was stopped carries on with it, if <paramref name="resume"/> says that it may.
+    /// A task in review is sent back with it instead (<see cref="SendBackAsync"/>).
+    /// </summary>
+    public Task<ControlOutcome> TellAsync(string id, PersonMessage message, bool resume, CancellationToken cancellationToken) =>
+        ControlAsync(
+            id,
+            resume
+                ? [SwarmTaskStatus.Queued, SwarmTaskStatus.Assigned, SwarmTaskStatus.Running, SwarmTaskStatus.Stopped]
+                : [SwarmTaskStatus.Queued, SwarmTaskStatus.Assigned, SwarmTaskStatus.Running],
+            requireConfirmed: true,
             async (tx, task) =>
             {
-                if (task.WorkerId is not null && task.SessionId is not null)
+                if (!await PersonMessages.AddAsync(tx, id, message, withPrompt: false, timeProvider.GetUtcNow()))
                 {
-                    await SetAsync(tx, id, SwarmTaskStatus.Assigned);
-                    await SendAsync(tx, task.WorkerId, MessageTypes.ContinueTask, id, new ContinueTask(id, ContinueMessage));
-                    await RecordAsync(tx, id, TaskEvents.Continued, $"In its session on {task.WorkerId}.");
+                    return;
                 }
-                else
+
+                if (task.Status == SwarmTaskStatus.Stopped)
                 {
-                    await QueueAsync(tx, task);
-                    await RecordAsync(tx, id, TaskEvents.Continued, "Queued again: no session had started.");
+                    await CarryOnAsync(tx, task);
+                }
+                else if (task.WorkerId is not null)
+                {
+                    await SendAsync(tx, task.WorkerId, MessageTypes.TellAgent, id, new TellAgent(id, message.Id, message.Text, (int)task.Assignment));
                 }
             },
             cancellationToken);
+
+    /// <summary>Carries a stopped task on, with what a person wrote and its agent has not read; one that is queued gets it from the scheduler.</summary>
+    private async Task CarryOnAsync(IDbTransaction tx, ControlRow task)
+    {
+        if (task.WorkerId is not null && task.SessionId is not null)
+        {
+            await SetAsync(tx, task.Id, SwarmTaskStatus.Assigned);
+            var unread = await PersonMessages.GiveWithPromptAsync(tx, task.Id);
+            await SendAsync(tx, task.WorkerId, MessageTypes.ContinueTask, task.Id, new ContinueTask(task.Id, unread is null ? ContinueMessage : $"{ContinueMessage}\n\n{unread}"));
+            await RecordAsync(tx, task.Id, TaskEvents.Continued, $"In its session on {task.WorkerId}.");
+        }
+        else
+        {
+            await QueueAsync(tx, task);
+            await RecordAsync(tx, task.Id, TaskEvents.Continued, "Queued again: no session had started.");
+        }
+    }
 
     /// <summary>Drops the working copy and the session of a stopped task and queues it to be planned anew.</summary>
     public Task<ControlOutcome> RequeueAsync(string id, CancellationToken cancellationToken) =>
@@ -131,13 +165,24 @@ public sealed class TaskControl(SqliteDatabase database, Outbox outbox, TimeProv
     /// <param name="message">What the session is told.</param>
     /// <param name="reviews">The reviews on its pull requests the message holds, or null if it holds none.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
-    public Task<ControlOutcome> SendBackAsync(string id, string message, IReadOnlyList<GivenReview>? reviews, CancellationToken cancellationToken) =>
+    /// <param name="said">What of the message a person wrote, for the conversation to show; null if it is none of theirs.</param>
+    public Task<ControlOutcome> SendBackAsync(
+        string id,
+        string message,
+        IReadOnlyList<GivenReview>? reviews,
+        CancellationToken cancellationToken,
+        PersonMessage? said = null) =>
         ControlAsync(
             id,
             [SwarmTaskStatus.InReview],
             requireConfirmed: false,
             async (tx, task) =>
             {
+                if (said is not null && !await PersonMessages.AddAsync(tx, id, said, withPrompt: true, timeProvider.GetUtcNow()))
+                {
+                    return;
+                }
+
                 await RecordAsync(tx, id, TaskEvents.ReviewRequested, message);
                 var report = task.WorkerId is null ? await SessionRuns.ReportWithoutChangesAsync(tx, id) : null;
                 await tx.Connection!.ExecuteAsync(
