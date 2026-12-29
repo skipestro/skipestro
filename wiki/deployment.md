@@ -113,7 +113,7 @@ It is installed per person, in their profile, and `skipestro upgrade` replaces i
 is installed follows the version of the command. So an upgrade that was cut short goes on when it is run again.
 
 - Windows lets nobody overwrite the files of a running program or rename their folder, but rename the files. So they are moved aside, and a later run removes them.
-- The list of versions comes from the API of GitHub or Forgejo and is not signed. The release fetched is, and has to be of the version asked for.
+- The list of versions comes from the API of GitHub and is not signed. The release fetched is, and has to be of the version asked for.
 - Whether pre-releases on GitHub count is part of the source's address (`#prereleases`). The next version of the command, the installer and the
   master are told an address and nothing else.
 - GitHub answers 60 requests an hour without a token, for all programs behind one address. So looking for the newest version takes one request,
@@ -186,14 +186,7 @@ the same one without that mark, so what was tried is what is published.
   that follow.
 - CI leaves out the tests that need both Windows and Docker ([testing.md](testing.md)): run them before a release becomes a public one.
 - GitHub may refuse a job's token to release a commit that changes `.github/workflows`. The release of the next commit has the same changes.
-
-`deploy/release.ps1` publishes to Forgejo instead. It runs by hand on the machine with the key, as Forgejo limits no secret to a branch.
-
-- Forgejo overwrites no file of a package, so `latest` is changed file by file: the manifest goes first and comes back last. In
-  between nobody finds a release, and an upgrade that was downloading fails on a missing or different file, before it has
-  touched anything. Keep that order, and that `MasterInstallation` fetches and unpacks all before it stops the master.
-- The feed sends no token. The packages of a public organization can be read without one, even though the repository is private: by
-  whoever reaches this Forgejo, which includes the workers' machines through their tunnels.
+- An upgrade may be cut off or find a wrong file. Keep that `MasterInstallation` fetches and unpacks all before it stops the master.
 
 ## Updates of workers
 

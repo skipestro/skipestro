@@ -134,7 +134,7 @@ var source = new Option<string?>("--source")
     Description = "The name of a source of releases, or an address or folder with them; by default the source in use.",
 };
 var sourceName = new Argument<string>("name") { Description = "The source's name." };
-var sourceLocation = new Argument<string>("location") { Description = "A repository on GitHub, a package in Forgejo, or a folder or address with a release." };
+var sourceLocation = new Argument<string>("location") { Description = "A repository on GitHub, or a folder or address with a release." };
 var preReleases = new Option<bool>("--prereleases") { Description = "Take the pre-releases on GitHub too, which every commit on master gets." };
 var listSources = new Command("list", "List the sources; a * marks the one in use.");
 listSources.SetAction((_, _) => RunSourcesAsync(sources =>

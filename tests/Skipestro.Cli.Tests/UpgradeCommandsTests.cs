@@ -12,12 +12,13 @@ namespace Skipestro.Cli.Tests;
 /// <summary>Upgrades a command made of text files.</summary>
 public sealed class UpgradeCommandsTests : IDisposable
 {
-    private const string Package = "http://localhost:3300/api/packages/acme/generic/skipestro";
+    private const string Repository = "https://github.com/acme/skipestro";
+    private const string All = $"{Repository}#prereleases";
 
     private readonly string _root = Directory.CreateTempSubdirectory("skipestro upgrade ").FullName;
     private readonly FakeTerminal _terminal = new();
     private readonly NextCommand _next = new();
-    private readonly FakeForge _forge = new();
+    private readonly FakeGitHub _gitHub = new();
     private readonly FakeElevation _elevation = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -34,7 +35,7 @@ public sealed class UpgradeCommandsTests : IDisposable
 
     public void Dispose()
     {
-        _forge.Dispose();
+        _gitHub.Dispose();
         Directory.Delete(_root, recursive: true);
     }
 
@@ -178,12 +179,11 @@ public sealed class UpgradeCommandsTests : IDisposable
     }
 
     [Fact]
-    public async Task Package_of_Forgejo_has_several_versions()
+    public async Task Repository_on_GitHub_has_several_versions()
     {
         using var latest = Release("2.0.0");
-        _forge.Folders["latest"] = _forge.Folders["2.0.0"] = latest.Folder;
-        // With the version, as the master's settings name it.
-        new CliSettings(_root).SaveSource($"{Package}/latest");
+        _gitHub.Folders["release-2.0.0"] = latest.Folder;
+        new CliSettings(_root).SaveSource(All);
         var commands = Create(latest.Trust);
 
         await commands.ListAsync(null, Ct);
@@ -192,27 +192,26 @@ public sealed class UpgradeCommandsTests : IDisposable
         Assert.Equal(["  2.0.0  newer", "  1.10.0  newer", "  1.0.0  installed", "  0.9.0"], _terminal.Lines.Where(l => l.StartsWith("  ", StringComparison.Ordinal)));
         Assert.Contains("master      1.0.0", _terminal.Lines);
         Assert.Contains("dashboard   not installed", _terminal.Lines);
-        Assert.Contains($"{new Uri(Package).AbsolutePath}/2.0.0/cli.zip", _forge.Asked);
-        Assert.Equal(["upgrade", "2.0.0", "--source", Package], Assert.Single(_next.Runs));
+        Assert.Contains("/acme/skipestro/releases/download/release-2.0.0/cli.zip", _gitHub.Asked);
+        Assert.Equal(["upgrade", "2.0.0", "--source", All], Assert.Single(_next.Runs));
     }
 
     [Fact]
     public async Task Pre_releases_on_GitHub_are_taken_if_the_source_was_added_with_them()
     {
-        const string repository = "https://github.com/acme/skipestro";
         using var release = Release("2.0.0");
-        _forge.Folders["release-2.0.0"] = release.Folder;
+        _gitHub.Folders["release-2.0.0"] = release.Folder;
         var sources = Sources(release.Trust);
-        await sources.AddAsync("ci", repository, Ct, preReleases: true);
-        await sources.AddAsync("stable", repository, Ct);
+        await sources.AddAsync("ci", Repository, Ct, preReleases: true);
+        await sources.AddAsync("stable", Repository, Ct);
         Assert.StartsWith("There is no release yet", _terminal.Lines[^1], StringComparison.Ordinal);
         await Assert.ThrowsAsync<CliException>(() => sources.AddAsync("folder", release.Folder, Ct, preReleases: true));
 
         await Create(release.Trust).UpgradeAsync(null, null, [], Ct);
 
         // The next version is told of the pre-releases too, and through it the master.
-        Assert.Equal(["upgrade", "2.0.0", "--source", $"{repository}#prereleases"], Assert.Single(_next.Runs));
-        Assert.Equal($"{repository}#prereleases", new ReleaseSource($"{repository}#prereleases", _forge.Http).ForMaster);
+        Assert.Equal(["upgrade", "2.0.0", "--source", All], Assert.Single(_next.Runs));
+        Assert.Equal(All, new ReleaseSource(All, _gitHub.Http).ForMaster);
         await Create(release.Trust, "2.0.0").UpgradeAsync("2.0.0", "ci", [], Ct);
     }
 
@@ -221,11 +220,11 @@ public sealed class UpgradeCommandsTests : IDisposable
     {
         using var release = Release("2.0.0");
         var sources = Sources(release.Trust);
-        await sources.AddAsync("forge", $"{Package}/latest", Ct);
+        await sources.AddAsync("ci", $"{Repository}/releases", Ct);
         await sources.AddAsync("local", release.Folder, Ct);
         _terminal.Lines.Clear();
         sources.List();
-        Assert.Equal([$"* forge  {Package}", $"  local  {release.Folder}"], _terminal.Lines);
+        Assert.Equal([$"* ci  {Repository}", $"  local  {release.Folder}"], _terminal.Lines);
 
         await Create(release.Trust).UpgradeAsync(null, "Local", [], Ct);
         sources.Use("local");
@@ -234,7 +233,7 @@ public sealed class UpgradeCommandsTests : IDisposable
         Assert.Equal(2, _next.Runs.Count);
 
         var unknown = await Assert.ThrowsAsync<CliException>(() => Create(release.Trust).UpgradeAsync(null, "locla", [], Ct));
-        Assert.Contains("only forge, local", unknown.Message, StringComparison.Ordinal);
+        Assert.Contains("only ci, local", unknown.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -262,13 +261,13 @@ public sealed class UpgradeCommandsTests : IDisposable
     public async Task Source_of_before_there_were_names_gets_one_and_stays_in_use()
     {
         using var release = Release("2.0.0");
-        Write("cli.json", $$"""{ "source": "{{Package}}" }""");
+        Write("cli.json", $$"""{ "source": "{{All}}" }""");
 
         await Sources(release.Trust).AddAsync("local", release.Folder, Ct);
 
         var settings = new CliSettings(_root);
-        Assert.Equal([new NamedSource("forgejo", Package), new NamedSource("local", release.Folder)], settings.ReadSources());
-        Assert.Equal(Package, settings.ReadSource());
+        Assert.Equal([new NamedSource("github", All), new NamedSource("local", release.Folder)], settings.ReadSources());
+        Assert.Equal(All, settings.ReadSource());
     }
 
     [Fact]
@@ -279,13 +278,13 @@ public sealed class UpgradeCommandsTests : IDisposable
         Write("installed/Cli/program.txt", "0.9.0");
         Write("installed/Cli/gone.txt", "old");
 
-        Create(release.Trust).Install(target, $"{Package}/latest");
+        Create(release.Trust).Install(target, All);
 
         Assert.Equal("1.0.0", Read("installed/Cli/program.txt"));
         Assert.Equal("only in the old one", Read("installed/Cli/worker/gone.txt"));
         Assert.False(File.Exists(Path.Combine(target, "gone.txt")));
         Assert.Equal("1.0.0", Read("Cli/program.txt"));
-        Assert.Equal(Package, new CliSettings(_root).ReadSource());
+        Assert.Equal(All, new CliSettings(_root).ReadSource());
         Assert.Throws<CliException>(() => Create(release.Trust).Install(Folder, null));
     }
 
@@ -307,10 +306,10 @@ public sealed class UpgradeCommandsTests : IDisposable
         using var client = new MasterClient(new Uri("http://localhost:1"), new MasterKey(Path.Combine(_root, "none")));
         var points = new RestorePointCommands(
             _terminal, _next, command, Store, client, client, master, new WorkerRestore(_next, _terminal), dashboard, AnswerAsync, TimeProvider.System);
-        return new(_terminal, _next, command, new CliSettings(_root), trust, _forge.Http, AnswerAsync, master, dashboard, points);
+        return new(_terminal, _next, command, new CliSettings(_root), trust, _gitHub.Http, AnswerAsync, master, dashboard, points);
     }
 
-    private SourceCommands Sources(ReleaseTrust trust) => new(_terminal, new CliSettings(_root), trust, _forge.Http);
+    private SourceCommands Sources(ReleaseTrust trust) => new(_terminal, new CliSettings(_root), trust, _gitHub.Http);
 
     private RestorePointStore Store => new(Path.Combine(_root, "restore-point"));
 
@@ -369,10 +368,10 @@ public sealed class UpgradeCommandsTests : IDisposable
             throw new InvalidOperationException(program);
     }
 
-    /// <summary>Forgejo's packages and a repository on GitHub: lists of versions, and the files of some from folders.</summary>
-    private sealed class FakeForge : HttpMessageHandler
+    /// <summary>A repository on GitHub: its list of releases, and the files of some from folders.</summary>
+    private sealed class FakeGitHub : HttpMessageHandler
     {
-        public FakeForge() => Http = new HttpClient(this, disposeHandler: false);
+        public FakeGitHub() => Http = new HttpClient(this, disposeHandler: false);
 
         public HttpClient Http { get; }
 
@@ -384,25 +383,17 @@ public sealed class UpgradeCommandsTests : IDisposable
         {
             var path = request.RequestUri!.AbsolutePath;
             Asked.Add(path);
-            if (path == "/api/v1/packages/acme")
+            if (path == "/repos/acme/skipestro/releases")
             {
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent(
                         """
-                        [{"name":"skipestro","version":"1.0.0"},{"name":"skipestro","version":"latest"},{"name":"skipestro-more","version":"9.0.0"},
-                         {"name":"skipestro","version":"0.9.0"},{"name":"skipestro","version":"1.10.0"},{"name":"skipestro","version":"2.0.0"}]
+                        [{"tag_name":"release-1.0.0","prerelease":true},{"tag_name":"v9.0.0","prerelease":true},{"tag_name":"release-0.9.0","prerelease":true},
+                         {"tag_name":"release-1.10.0","prerelease":true},{"tag_name":"release-2.0.0","prerelease":true}]
                         """,
                         System.Text.Encoding.UTF8,
                         "application/json"),
-                };
-            }
-
-            if (path == "/repos/acme/skipestro/releases")
-            {
-                return new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent("""[{"tag_name":"release-2.0.0","draft":false,"prerelease":true}]""", System.Text.Encoding.UTF8, "application/json"),
                 };
             }
 
