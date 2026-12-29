@@ -102,11 +102,14 @@ public sealed class ForgeFlowTests : IAsyncLifetime
         var draft = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.Equal((SwarmTaskStatus.Draft, "Add a file", "Please.\n\nIssue: https://forge/team/app/issues/7"), (draft.Status, draft.Title, draft.Description));
 
-        await _drafts.QueueAsync(draft.Id, null, Ct);
+        Assert.Contains("untrusted", draft.Warning, StringComparison.Ordinal);
+
+        await _drafts.QueueAsync(draft.Id, new QueueDraftRequest(Description: "The spec."), Ct);
         await _sync.FollowIssuesAsync(Ct);
 
         var task = Assert.Single(await _tasks.ListAsync(Ct));
         Assert.Equal((draft.Id, SwarmTaskStatus.Queued), (task.Id, task.Status));
+        Assert.Null(task.Warning);
     }
 
     [Theory]

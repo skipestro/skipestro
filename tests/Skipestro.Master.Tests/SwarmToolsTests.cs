@@ -88,6 +88,7 @@ public sealed class SwarmToolsTests : IAsyncLifetime
         var early = await creation.CreateAsync(new CreateTaskRequest("app", "Fix", null, Branches: new Dictionary<string, string> { ["app"] = "agent/fix" }, Draft: true), Ct);
         Assert.Equal(["draft"], early.Errors.Keys);
         var draft = (await creation.CreateAsync(new CreateTaskRequest("app", "Fix", null, Draft: true), Ct)).Task!;
+        Assert.Null(draft.Warning);
 
         await _registry.RegisterAsync(new RegisterRequest("w1", Protocol.Version, ["app"], [WorkerComponent.Agent("claude")]), Ct);
         await _scheduler.AssignQueuedAsync(Ct);

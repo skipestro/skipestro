@@ -17,6 +17,10 @@ HTTP, stateless, with the API's key ([deployment.md](deployment.md)) (`Master:Mc
   states (then with the last run's report) or its timeout (at most 10 minutes, so a client's own call timeout is not hit; the caller calls again),
   reporting progress meanwhile, and returns it with the log events after the caller's cursor.
 
+The text of an issue may be anybody's, and an agent that reads it here has the rights of the person it works for. So a draft of an issue comes with
+`TaskView.Warning`; a tool that gives out more of what strangers wrote, such as comments, needs the like. It only makes an injection less likely to
+work: what holds is that a person approves the spec and accepts the result.
+
 A refusal is an `McpException` carrying the API's reason.
 
 It is registered for interactive sessions in user scope outside this repository, never in a committed `.mcp.json`,
